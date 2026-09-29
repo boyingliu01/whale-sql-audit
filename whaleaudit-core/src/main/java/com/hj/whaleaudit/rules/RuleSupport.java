@@ -79,6 +79,9 @@ abstract class RuleSupport {
             SQLDeleteStatement d = (SQLDeleteStatement) root;
             walkTableSource(d.getTableSource(), w);
             walkExpr(d.getWhere(), w);
+        } else {
+            // 未识别的语句根（DDL/方言语句等）：规则不下钻，计入覆盖审计（G4）
+            RuleAuditHook.notifyUnknownNode(root.getClass());
         }
     }
 
@@ -106,6 +109,9 @@ abstract class RuleSupport {
             SQLUnionQuery u = (SQLUnionQuery) q;
             walkQueryNode(u.getLeft(), w);
             walkQueryNode(u.getRight(), w);
+        } else {
+            // 未识别的查询节点：不下降，计入覆盖审计（G4）
+            RuleAuditHook.notifyUnknownNode(q.getClass());
         }
     }
 
@@ -123,6 +129,9 @@ abstract class RuleSupport {
             walkQuery(((SQLSubqueryTableSource) ts).getSelect(), w);
         } else if (ts instanceof SQLUnionQueryTableSource) {
             walkQueryNode(((SQLUnionQueryTableSource) ts).getUnion(), w);
+        } else {
+            // 未识别的表源：不下降，计入覆盖审计（G4）
+            RuleAuditHook.notifyUnknownNode(ts.getClass());
         }
     }
 
@@ -188,8 +197,21 @@ abstract class RuleSupport {
             walkExpr(b.getEndExpr(), w);
         } else if (e instanceof SQLCastExpr) {
             walkExpr(((SQLCastExpr) e).getExpr(), w);
+        } else if (!isKnownLeaf(e)) {
+            // 未识别的容器节点：不下降（宁可漏判走观测），计入覆盖审计（G4）。
+            // 已知叶子（字面量/列引用/占位符等）本就无需下钻，不计。
+            RuleAuditHook.notifyUnknownNode(e.getClass());
         }
-        // 其余（字面量、列引用、方言特有节点）为叶子
+    }
+
+    /** walkExpr 已知叶子白名单：这些类型本就按叶子处理，不算未知节点 */
+    private static boolean isKnownLeaf(SQLExpr e) {
+        return e instanceof com.alibaba.druid.sql.ast.expr.SQLLiteralExpr
+                || e instanceof com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr
+                || e instanceof com.alibaba.druid.sql.ast.expr.SQLPropertyExpr
+                || e instanceof com.alibaba.druid.sql.ast.expr.SQLVariantRefExpr
+                || e instanceof com.alibaba.druid.sql.ast.expr.SQLAllColumnExpr
+                || e instanceof com.alibaba.druid.sql.ast.expr.SQLDefaultExpr;
     }
 
     /** 递归收集目标表名（UPDATE/DELETE 白名单判定用）；子查询内的表不收集 */
@@ -220,6 +242,9 @@ abstract class RuleSupport {
             walkQueryNode((SQLSelectQuery) o, w);
         } else if (o instanceof SQLExpr) {
             walkExpr((SQLExpr) o, w);
+        } else {
+            // 未识别的节点类型：计入覆盖审计（G4）
+            RuleAuditHook.notifyUnknownNode(o.getClass());
         }
     }
 

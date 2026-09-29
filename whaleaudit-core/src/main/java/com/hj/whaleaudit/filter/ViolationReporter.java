@@ -1,0 +1,117 @@
+package com.hj.whaleaudit.filter;
+
+import com.hj.whaleaudit.api.Violation;
+import com.hj.whaleaudit.cache.NegativeCache;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.LongSupplier;
+
+/**
+ * 违规/解析失败限流上报（设计 §3.5）。
+ *
+ * <ul>
+ *   <li>违规 → {@code whale.audit.violation} logger（WARN 级）：首见详报（结构化单行，
+ *       含 ruleId/level/fingerprint/dbType/tables/desc）；同模板后续命中 5 分钟窗口
+ *       限流 1 条 + 抑制计数，窗口过期后下一命中重新输出并携带上一窗口抑制数；</li>
+ *   <li>解析失败 → {@code whale.audit.parse} logger（WARN 级，避免触发应用侧错误
+ *       告警联动），同样按 SQL 哈希限流。</li>
+ * </ul>
+ *
+ * <p>限流键口径：与模板缓存键同源——模板 = 参数化指纹；再叠加 ruleId/dbType 维度
+ * （同一模板不同规则的违规互不抑制）。</p>
+ *
+ * <p><b>并发口径</b>：所有状态访问 synchronized 在 reporter 实例上。理由：上报发生在
+ * 违规/解析失败路径，QPS 低（正常流量不触发），实例级互斥的锁开销可忽略；不引入
+ * ConcurrentHashMap 复杂度，保持 core 零依赖。窗口计数最终一致即可（日志限流口径）。</p>
+ */
+public class ViolationReporter {
+
+    /** 限流窗口：5 分钟 */
+    public static final long WINDOW_MILLIS = 300_000L;
+
+    private static final Logger VIOLATION_LOG = LoggerFactory.getLogger("whale.audit.violation");
+    private static final Logger PARSE_LOG = LoggerFactory.getLogger("whale.audit.parse");
+
+    /** 解析失败样例 SQL 截断长度（避免日志超长） */
+    private static final int SAMPLE_SQL_MAX_LEN = 200;
+
+    private final Map<String, Window> windows = new HashMap<String, Window>();
+    private final LongSupplier clock;
+
+    private static final class Window {
+        long start;
+        long suppressed;
+        long lastSuppressed;
+    }
+
+    public ViolationReporter() {
+        this(System::currentTimeMillis);
+    }
+
+    /** 测试可注入时钟 */
+    public ViolationReporter(LongSupplier clock) {
+        this.clock = clock;
+    }
+
+    /**
+     * 上报一条违规。
+     *
+     * @return true=实际输出日志（首见或窗口过期后的新首条）；false=窗口内被限流抑制
+     */
+    public synchronized boolean report(Violation v) {
+        String key = v.getRuleId() + '|' + v.getDbType() + '|' + v.getSqlFingerprint();
+        Window w = rollIfExpired(windows.get(key));
+        if (w != null) {
+            w.suppressed++;
+            return false;
+        }
+        Window fresh = new Window();
+        fresh.start = now();
+        fresh.lastSuppressed = w == null ? 0 : w.suppressed;
+        windows.put(key, fresh);
+
+        VIOLATION_LOG.warn("whaleAudit violation | ruleId={} | level={} | fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}",
+                v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                v.getTables(), v.getViolationDesc(), fresh.lastSuppressed);
+        return true;
+    }
+
+    /**
+     * 上报一次解析失败（WARN 级，按原始 SQL 哈希限流）。
+     *
+     * @return true=实际输出日志；false=窗口内被限流抑制
+     */
+    public synchronized boolean reportParseFailure(String sql, String reason) {
+        String key = NegativeCache.keyOf(sql);
+        Window w = rollIfExpired(windows.get(key));
+        if (w != null) {
+            w.suppressed++;
+            return false;
+        }
+        Window fresh = new Window();
+        fresh.start = now();
+        fresh.lastSuppressed = w == null ? 0 : w.suppressed;
+        windows.put(key, fresh);
+
+        String sample = sql.length() > SAMPLE_SQL_MAX_LEN
+                ? sql.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : sql;
+        PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
+                reason, sample.replace('\n', ' '), fresh.lastSuppressed);
+        return true;
+    }
+
+    /** 窗口存在且未过期返回它（调用方抑制计数）；否则返回 null（调用方新建窗口） */
+    private Window rollIfExpired(Window w) {
+        if (w != null && now() - w.start < WINDOW_MILLIS) {
+            return w;
+        }
+        return null;
+    }
+
+    private long now() {
+        return clock.getAsLong();
+    }
+}
