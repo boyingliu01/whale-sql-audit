@@ -19,6 +19,7 @@ import com.hj.whaleaudit.config.AuditConfig;
 import com.hj.whaleaudit.config.RuleConfigLoader;
 import com.hj.whaleaudit.fingerprint.SqlFingerprints;
 import com.hj.whaleaudit.metrics.AuditMetrics;
+import com.hj.whaleaudit.probe.DbTypeProbe;
 import com.hj.whaleaudit.probe.InternalSqlMarker;
 import com.hj.whaleaudit.rules.RuleAuditHook;
 import com.hj.whaleaudit.rules.Whale005DeepPagination;
@@ -36,6 +37,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * whaleAudit 核心 Filter：在 Druid filter 链中对程序侧 SQL 做 AST 级规范审计。
@@ -58,6 +60,11 @@ import java.util.concurrent.TimeUnit;
  * （warn 日志 / shadow 计数 / error 抛 SQLException(vendorCode=93001,
  * SQLState=WA001, 消息含规则 ID+指纹)）。</p>
  *
+ * <p><b>dbType 首连校验（设计 §5）</b>：物理建连回调触发 {@link DbTypeProbe}
+ * 降级链探测（每数据源仅一次，AtomicBoolean 防重入）；探测 SQL 经
+ * {@link InternalSqlMarker} 标记，跳过自审计与指标计数。MISMATCHED →
+ * ERROR 日志 + probeMismatch 指标（不拒绝启动）；UNKNOWN → 单次 WARN。</p>
+ *
  * <p><b>fail-open 硬性要求</b>：解析失败、规则执行异常（每规则独立 try-catch）、
  * 缓存异常、任何审计器内部异常 → 一律放行 + 计数 + 日志，绝不让审计器自身故障
  * 影响业务 SQL。</p>
@@ -78,6 +85,12 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     /** 值敏感规则（cacheable=false）登记处，与 Whale005DeepPagination.CACHEABLE 标记对齐 */
     private static final Set<String> NON_CACHEABLE_RULES = Collections.singleton(Whale005DeepPagination.ID);
+
+    /** dbType 首连校验（设计 §5 降级链）：每 Filter 实例（= 每数据源）仅执行一次 */
+    private final DbTypeProbe dbTypeProbe = new DbTypeProbe();
+
+    /** 首连探测防重入：并发建连时仅一个线程真正执行探测 */
+    private final AtomicBoolean probeOnce = new AtomicBoolean(false);
 
     private volatile RuleConfigLoader loader;
     private volatile TemplateCache templateCache;
@@ -210,6 +223,47 @@ public class WhaleAuditFilter extends FilterAdapter {
     // ------------------------------------------------------------------
     // 回调覆盖（签名 = druid 1.2.25 Filter 接口真实方法）
     // ------------------------------------------------------------------
+
+    // ---- 物理建连：首连触发 dbType 探测（设计 §5，每数据源仅一次） ----
+
+    /**
+     * 物理建连回调。真实连接由链尾完成（chain 返回后连接可用），
+     * 首次建连时用该连接做 dbType 校验。探测绝不影响建连结果：
+     * 探测自身异常按 fail-open 吞掉（计数 + WARN），不向建连方传播。
+     */
+    @Override
+    public com.alibaba.druid.proxy.jdbc.ConnectionProxy connection_connect(
+            FilterChain chain, Properties info) throws SQLException {
+        com.alibaba.druid.proxy.jdbc.ConnectionProxy conn = chain.connection_connect(info);
+        try {
+            if (probeOnce.compareAndSet(false, true)) {
+                runDbTypeProbe(conn);
+            }
+        } catch (Throwable t) {
+            // 探测不影响连接可用性：fail-open
+            failOpen(t);
+        }
+        return conn;
+    }
+
+    /** 首连 dbType 校验：MISMATCHED → ERROR 日志 + 指标告警计数（不拒绝启动）；UNKNOWN 单次 WARN（probe 内部） */
+    private void runDbTypeProbe(com.alibaba.druid.proxy.jdbc.ConnectionProxy conn) {
+        if (conn == null || loader == null) {
+            return;
+        }
+        DbType dbType = loader.current().getAuditConfig().getDbType();
+        DbTypeProbe.ProbeResult result = dbTypeProbe.probe(conn, dbType);
+        if (result.getStatus() == DbTypeProbe.Status.MISMATCHED) {
+            AuditMetrics m = metrics;
+            if (m != null) {
+                m.incProbeMismatch();
+            }
+            LOG.error("whaleAudit dbType 探测不匹配: 配置 dbType={}, 实际产品=\"{}\", 探测方式={}, "
+                            + "解析方言与真实库可能不符（仅告警，不影响启动/连接）",
+                    dbType, result.getProductName(), result.getMethod());
+        }
+        // UNKNOWN 的降级链与单次 WARN 由 DbTypeProbe 内部处理
+    }
 
     // ---- PreparedStatement 创建 ----
 

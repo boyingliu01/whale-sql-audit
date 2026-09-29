@@ -43,6 +43,9 @@ public interface AuditMetricsMXBean {
     /** 未知 AST 节点计数（G4）：键 = 节点简单类名 */
     Map<String, Long> getUnknownNodeCounts();
 
+    /** dbType 探测不匹配次数（配置 dbType 与真实库产品不符，仅告警不阻断） */
+    long getProbeMismatchCount();
+
     /** 立即输出一次周期汇总日志 */
     void logSummary();
 }

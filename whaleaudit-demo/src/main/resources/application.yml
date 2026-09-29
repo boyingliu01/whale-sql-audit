@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: whaleaudit-demo
+  datasource:
+    url: jdbc:h2:mem:whaleaudit-demo;MODE=MySQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+# =====================================================================
+# Druid filter 链序（设计 §6 推荐链序：stat,whaleAudit,wall）
+#   stat        —— Druid 内置统计监控
+#   whaleAudit  —— 企业 SQL 规范语义规则（本项目，经 META-INF/druid-filter.properties
+#                  以短名 whaleAudit 注册，可直接出现在 filters= 中）
+#   wall        —— Druid SQL 防火墙（WallFilter）
+# 链序理由：whaleAudit 注册在 wall 之前，wall 阻断的 SQL 也先进入审计观测；
+# 此链序下同一 SQL 会被 whaleAudit 与 wall 各解析一次（性能基线按双解析叠加口径）。
+# =====================================================================
+#
+# ======================== §4.1 规则归属矩阵结论（G3） ========================
+#   无 WHERE 的 UPDATE/DELETE      —— wall 内置 deleteWhereNoneCheck 为唯一 owner
+#                                     （开箱即用 + 生产验证）。本 demo 的 WH001 配置为
+#                                     warn 观测（见 whale-audit.properties），仅统一违规
+#                                     指标口径，不重复阻断。demo 场景 2 通过外部配置文件
+#                                     运行期切换 WH001=error 演示阻断语义。
+#   TRUNCATE/DROP/多语句/SELECT INTO OUTFILE 等语句级开关 —— wall owner，保持开启
+#   注入检测（恒真/UNION/注释注入） —— wall owner，保持开启
+#   企业 SQL 规范语义规则（裸 SELECT *、深分页、函数包裹列等）—— whaleAudit owner
+#   注意：WH001 与 wall 双开 error 属配置错误；需 whaleAudit 阻断时切
+#   whale.audit.rule.WH001.level=error 并关闭 wall 对应开关（二选一）。
+# =====================================================================
+druid:
+  filters: stat,whaleAudit,wall
+
+# =====================================================================
+# whaleAudit 配置（经 JDBC connectProperties 注入，三级覆盖中优先级最高：
+#   classpath 默认 ← 外部文件(whale.audit.config.path) ← JDBC 参数同名键）
+# =====================================================================
+whale:
+  audit:
+    # dev 环境：error 级规则可真实阻断；env=prod 时强制 shadow=true（G1 fail-closed）
+    env: dev
+    # shadow 不配置 → 出厂默认 true（观测先行：error 只计数不阻断）
+    data-source-id: demo   # JMX ObjectName whale.audit:type=Metrics,ds="demo"

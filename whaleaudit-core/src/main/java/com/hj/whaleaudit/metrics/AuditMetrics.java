@@ -46,6 +46,8 @@ public class AuditMetrics implements AuditMetricsMXBean {
     private final AtomicLong cacheMisses = new AtomicLong();
     private final AtomicLong cacheEvictions = new AtomicLong();
     private final AtomicLong internalErrorCount = new AtomicLong();
+    /** dbType 探测不匹配（首连校验发现配置方言与真实库不符） */
+    private final AtomicLong probeMismatchCount = new AtomicLong();
 
     /** 违规量：键 = ruleId|level（如 WH002|WARN） */
     private final ConcurrentMap<String, AtomicLong> violationCounts = new ConcurrentHashMap<String, AtomicLong>();
@@ -117,6 +119,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
     /** 审计器内部异常（fail-open 时同步计数） */
     public void incInternalError() {
         internalErrorCount.incrementAndGet();
+    }
+
+    /** dbType 探测不匹配计数（首连校验告警，不阻断） */
+    public void incProbeMismatch() {
+        probeMismatchCount.incrementAndGet();
     }
 
     /** 未知 AST 节点计数（G4，经 RuleAuditHook 注入） */
@@ -212,11 +219,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
         double rate = total == 0 ? 0.0 : (double) parseFailCount.get() / total;
         LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
                         + "parseFail={}({}), negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
-                        + "callbackGap={}, internalErr={}, unknownNodes={}",
+                        + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
                 dataSourceId, total, violationCounts, shadowCount.get(), blockedCount.get(),
                 parseFailCount.get(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
                 negativeCacheHits.get(), cacheHits.get(), cacheMisses.get(), cacheEvictions.get(),
-                callbackCoverageGapCount.get(), internalErrorCount.get(), unknownNodeCounts);
+                callbackCoverageGapCount.get(), internalErrorCount.get(), probeMismatchCount.get(), unknownNodeCounts);
         if (rate > PARSE_FAIL_RATE_WARN_THRESHOLD) {
             LOG.warn("whaleAudit parse-fail 率 {} 超过 {} 阈值（审计覆盖率塌缩信号，检查方言配置与未支持语法）",
                     String.format(Locale.ROOT, "%.1f%%", rate * 100),
@@ -289,6 +296,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
     @Override
     public long getInternalErrorCount() {
         return internalErrorCount.get();
+    }
+
+    @Override
+    public long getProbeMismatchCount() {
+        return probeMismatchCount.get();
     }
 
     @Override

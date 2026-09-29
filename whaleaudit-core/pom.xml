@@ -54,4 +54,14 @@
         </dependency>
         <!-- slf4j 绑定统一用 logback-classic（违规日志捕获需要 ListAppender），不再引入 slf4j-simple -->
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- 覆盖率仅 core 启用（任务 4）：prepare-agent/report/check，无硬阈值 -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
 </project>

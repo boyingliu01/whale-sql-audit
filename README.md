@@ -1,0 +1,196 @@
+# whaleAudit
+
+Druid Filter 形态的 SQL 审计组件：在连接池 filter 链中对**程序侧 SQL** 做 AST 级企业 SQL 规范检查（WH001–WH008）。
+warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException（阻断）。与 WallFilter 并存互补。
+
+设计文档：`docs/design-whaleAudit-v2.md`；增量约束：`../spec/Delphi外部评审-增量约束注入.md`（G1–G5）。
+
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，4 场景可重放 harness，CI 可跑）。
+- Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
+
+## 1. Quick Start
+
+### 方式 A：`filters=` 短名（非 Spring / 通用）
+
+core 的 `META-INF/druid-filter.properties` 已注册短名 `whaleAudit`，任何能配 Druid `filters=` 的接入点直接用：
+
+```properties
+# Druid 数据源配置（推荐链序：whaleAudit 在 wall 之前，wall 阻断的 SQL 也先被审计观测）
+druid.filters=stat,whaleAudit,wall
+```
+
+JDBC 参数（ConnectProperties）注入配置（三级覆盖中优先级最高，见 §4）：
+
+```properties
+whale.audit.env=dev
+whale.audit.dataSourceId=app1        # 可选：JMX ObjectName 区分多数据源
+whale.audit.rule.WH001.level=warn    # 可选：规则级别覆盖
+```
+
+### 方式 B：Spring `@Bean` 双接入
+
+```java
+@Bean(destroyMethod = "close")
+public DruidDataSource dataSource() throws SQLException {
+    DruidDataSource ds = new DruidDataSource();
+    ds.setUrl(...); ds.setUsername(...); ds.setPassword(...);
+    ds.setFilters("stat,whaleAudit,wall");      // 短名注册，无需手工 addFilter
+    Properties p = new Properties();
+    p.setProperty("whale.audit.env", "dev");
+    p.setProperty(WhaleAuditFilter.KEY_DATA_SOURCE_ID, "app1");
+    ds.setConnectProperties(p);
+    ds.init();
+    return ds;
+}
+```
+
+也可 `new WhaleAuditFilter()` 后 `druidDataSource.addFilter(...)` 手工挂链（等价）。
+
+### 应用侧捕获审计阻断（vendorCode=93001 / SQLState=WA001）
+
+```java
+try {
+    stmt.executeUpdate("DELETE FROM t");        // 无 WHERE，WH001=error 时被阻断
+} catch (SQLException e) {
+    if (e.getErrorCode() == 93001 || "WA001".equals(e.getSQLState())) {
+        // whaleAudit 审计阻断：开发期规范问题（改 SQL），勿走 DB 故障重试/告警链路
+        // e.getMessage() 含 ruleId + 参数化指纹
+    } else {
+        // 真实数据库故障：按既有故障处理链路
+    }
+}
+```
+
+完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 4 场景 harness）。
+
+## 2. 覆盖范围矩阵（G2 措辞修正）
+
+覆盖口径：**V9 / Java / Druid 程序侧 SQL**。其余通道不在本组件拦截范围内，责任通道与补偿控制如下：
+
+| 范围 | 是否覆盖 | 责任通道 / 补偿控制 |
+|---|---|---|
+| V9 / Java / Druid 连接池程序侧 SQL | ✅ | whaleAudit（本组件） |
+| V8 存量应用 | ❌ | 不在本通道；治理团队异步审查（库级旁路补偿控制） |
+| 非 Java 应用 | ❌ | 不在本通道；治理团队异步审查 |
+| 绕过连接池直连（原生 JDBC/CLI/驱动直连） | ❌ | 不在本通道；治理团队异步审查 |
+| 定时任务 / ETL | ❌ | 不在本通道；治理团队异步审查 |
+| 库内对象（存储过程/触发器/函数内部 SQL） | ❌ | 不在本通道；治理团队异步审查 |
+
+> 补偿控制说明：上述 ❌ 项以**治理团队异步审查**作为库级旁路补偿控制，whaleAudit 不宣称覆盖。
+
+### 阶段 0 拦截面核验 Checklist
+
+上线前（阶段 0）逐项核验，任何一项不满足即存在审计盲区：
+
+- [ ] 扫描 V9 全部应用的数据源配置，确认 Druid `filters=` 链中含 `whaleAudit`（覆盖率 = 已接入数据源数 / V9 数据源总数，目标 100%）；
+- [ ] 盘点并登记**非 Druid 连接池直连**的通道（原生 DriverManager、其他连接池、CLI 工具、脚本），明确归属治理团队异步审查台账；
+- [ ] 盘点定时任务 / ETL 作业的连接方式，逐一标注通道归属（whaleAudit / 异步审查）；
+- [ ] 抽样验证 dbtool / iDMS 的 SQL 拦截率（抽查平台侧审计记录与实际执行 SQL 的比例），未覆盖部分登记补偿控制；
+- [ ] 确认 V8 存量应用清单已移交治理团队异步审查，且无新增 V8 接入。
+
+## 3. 安全边界（G5）
+
+**whaleAudit 是形态门禁，不是值级注入防护**：AST 检查 SQL 形态，绑定变量值不参与检查；
+注入防护由 wall 的文本注入检测按 §4.1 归属矩阵负责（同样不覆盖值级攻击）。
+
+## 4. 配置参考
+
+三级覆盖（低 → 高）：classpath `whale-audit.properties` → 外部文件（系统属性 `whale.audit.config.path` 指定）→ JDBC 参数同名键。
+非法值 fail-fast 拒绝启动；热加载失败保留旧配置。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `whale.audit.enabled` | `true` | 全局 kill switch；`false` 热生效直接放行（观测期误伤止血） |
+| `whale.audit.env` | `prod`（保守） | dev / test / prod（大小写不敏感）；无法识别的值按 prod 处理并 WARN |
+| `whale.audit.shadow` | `true` | 影子模式：error 级规则只计数不阻断；**出厂默认 true**；env=prod 强制 true，显式 prod+shadow=false fail-fast 拒绝启动（G1 fail-closed） |
+| `whale.audit.dbtype` | `mysql` | 方言：oracle / mysql / postgresql；与真实库不符由首连探测告警（ERROR 日志 + probeMismatch 指标，不拒绝启动） |
+| `whale.audit.cacheMaxEntries` | `10000` | 模板缓存容量（LRU 有界） |
+| `whale.audit.negativeCacheMaxEntries` | `1000` | 负缓存容量（解析失败结论） |
+| `whale.audit.negativeCacheTtlSeconds` | `300` | 负缓存 TTL（秒） |
+| `whale.audit.parseFailAction` | `ALLOW` | 解析失败处置：ALLOW（fail-open 放行 + WARN）/ BLOCK（按 93001/WA001 语义阻断） |
+| `whale.audit.rule.<ID>.level` | 见下 | 规则级别：warn / error / off |
+| `whale.audit.rule.<ID>.enabled` | `true` | 规则开关 |
+| `whale.audit.rule.<ID>.shadow` | `false` | 规则级 shadow（prod 强制 true） |
+| `whale.audit.rule.<ID>.tableWhitelist` | 空 | 表名白名单（逗号分隔，大小写不敏感），如 WH001 逃生门 |
+| `whale.audit.rule.<ID>.<param>` | — | 规则参数，如 `whale.audit.rule.WH005.maxOffset=10000` |
+| `whale.audit.dataSourceId` | `default` | 数据源标识（进 JMX ObjectName；仅 JDBC 参数可配） |
+| `whale.audit.config.path`（系统属性） | — | 外部配置文件路径（热加载来源） |
+
+MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）、WH002=warn、WH003=error、WH004=warn、WH005=warn、WH006=warn、WH007=warn、WH008=off。
+热加载：外部文件 30s 定时检测 + 手动触发（`WhaleAuditFilter.reload()`，可挂 JMX）；变更即时生效并整体失效缓存。
+规则与 wall 的重叠归属（唯一 owner 原则）见设计文档 §4.1 及 `whaleaudit-demo/src/main/resources/application.yml` 注释。
+
+## 5. 运维
+
+### JMX
+
+ObjectName：`whale.audit:type=Metrics,ds=<dataSourceId>`（多数据源不冲突）；注册失败降级为仅周期日志，不阻断。
+MXBean：`com.hj.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
+
+### 指标清单
+
+| 指标 | 含义 |
+|---|---|
+| `TotalEvaluations` | 评估总量（kill switch / 内部标记跳过的不计） |
+| `ViolationCounts` | 违规量，键 `ruleId|level`（如 `WH002|WARN`） |
+| `ShadowCount` | error 级未真实阻断的 shadow 观测计数 |
+| `BlockedCount` | 真实抛 SQLException 阻断次数 |
+| `ParseFailCount` / `ParseFailRate` | 解析失败次数 / 占比（>5% WARN：覆盖率塌缩信号） |
+| `CallbackCoverageGapCount` | 取不到 SQL 的回调调用（盲区信号，非 0 需排查） |
+| `NegativeCacheHits` | 负缓存命中数 |
+| `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
+| `InternalErrorCount` | 审计器内部异常（fail-open 同步计数，应恒为 0） |
+| `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符） |
+| `UnknownNodeCounts` | 未知 AST 节点计数（G4，非 0 即 Druid 升级引入新节点需补规则） |
+
+周期汇总日志：5 分钟一次（`whaleAudit metrics[ds=...]` 单行全量）。
+
+### 日志限流语义
+
+- `whale.audit.violation`（WARN）：违规上报。首见详报（结构化单行：ruleId/level/fingerprint/dbType/tables/desc/suppressedBefore）；同模板（参数化指纹 × ruleId × dbType）**5 分钟窗口限流 1 条**，窗口过期后下一命中重新输出并携带上一窗口抑制数；
+- `whale.audit.parse`（WARN）：解析失败上报。按原始 SQL 哈希限流，同样 5 分钟窗口 1 条。用 WARN 而非 ERROR，避免触发应用侧错误告警联动；
+- 首连 dbType 探测：MISMATCHED → ERROR 日志 + `ProbeMismatchCount`（不拒绝启动）；UNKNOWN → 单次 WARN（降级链全部失败时）。
+
+### 上线三阶段节奏与退出判据
+
+| 阶段 | 动作 | 退出判据 |
+|---|---|---|
+| 阶段 0 shadow | `shadow=true`（出厂默认），error 规则只计数不阻断；完成 §2 拦截面核验 Checklist | 核验清单全过 + 指标观测正常 |
+| 阶段 1 全量 warn 观测 | 保持观测 ≥ **2 周** | 量化退出判据：parse-fail 率 < **5%** 且高危规则（error 级）误报数连续 **7 天 = 0** |
+| 阶段 2 逐规则切 error | 每条规则独立灰度切 `level=error`（配合 `shadow=false`，仅 dev/test 可真实阻断；见 G1） | 每规则误报 0 后进入下一规则 |
+
+应急止血：kill switch `whale.audit.enabled=false` 热生效；或单规则 `level=warn`/`shadow=true` 热加载降级。
+
+## 6. 规则回归用例集（G4）
+
+`whaleaudit-core/src/test/resources/regression/wh001-008-cases.properties`：每条规则的正/反例 SQL 数据文件，
+由 `RegressionCasesTest` 数据驱动执行。
+
+**Druid 升级必跑**：`mvn -pl whaleaudit-core test`（回归用例集 + 全量单测）。配套防静默漏判：`UnknownNodeCounts`
+指标非 0 即告警（语句遍历遇到规则未覆写的 AST 节点类型）。
+
+## 7. 测试与构建
+
+```bash
+# core 全量测试（286 例，含回归用例集）
+mvn -pl whaleaudit-core test
+
+# demo 测试（Spring Boot 上下文装配 + 4 场景断言重放）
+mvn -pl whaleaudit-demo test
+
+# 全模块安装
+mvn install -DskipTests
+
+# 覆盖率（core，jacoco 0.8.12）：行/分支覆盖率报告，不设硬阈值
+mvn -pl whaleaudit-core verify
+# 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
+```
+
+demo 可独立运行（4 场景断言失败 → 退出码非 0）：
+
+```bash
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.1.0-SNAPSHOT.jar          # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.1.0-SNAPSHOT.jar scenario2 # 单场景重放
+```
+
+当前 core 覆盖率基线（mvn verify 产出）：**行 83.6%、分支 73.5%、指令 84.8%**。
