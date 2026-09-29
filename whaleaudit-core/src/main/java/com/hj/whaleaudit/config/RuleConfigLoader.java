@@ -1,0 +1,386 @@
+package com.hj.whaleaudit.config;
+
+import com.alibaba.druid.DbType;
+import com.hj.whaleaudit.api.RuleConfig;
+import com.hj.whaleaudit.api.ViolationLevel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * 三级覆盖配置加载器。
+ *
+ * <p>优先级：classpath 默认（whale-audit.properties）
+ * ← 外部文件（系统属性 {@code whale.audit.config.path} 指定）
+ * ← JDBC 参数 Properties 同名键覆盖。</p>
+ *
+ * <p>非法值 fail-fast 抛 {@link IllegalArgumentException}；
+ * {@link #reload()} 热加载失败时保留旧配置并返回 false。</p>
+ */
+public final class RuleConfigLoader {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RuleConfigLoader.class);
+
+    public static final String DEFAULT_CLASSPATH_RESOURCE = "whale-audit.properties";
+    public static final String SYS_PROP_CONFIG_PATH = "whale.audit.config.path";
+
+    public static final String KEY_ENABLED = "whale.audit.enabled";
+    public static final String KEY_SHADOW = "whale.audit.shadow";
+    public static final String KEY_DB_TYPE = "whale.audit.dbtype";
+    public static final String KEY_CACHE_MAX_ENTRIES = "whale.audit.cacheMaxEntries";
+    public static final String KEY_NEG_CACHE_MAX_ENTRIES = "whale.audit.negativeCacheMaxEntries";
+    public static final String KEY_NEG_TTL_SECONDS = "whale.audit.negativeCacheTtlSeconds";
+    public static final String KEY_PARSE_FAIL_ACTION = "whale.audit.parseFailAction";
+    public static final String RULE_KEY_PREFIX = "whale.audit.rule.";
+
+    private static final Set<String> SUPPORTED_DB_TYPES;
+
+    static {
+        Set<String> s = new LinkedHashSet<String>();
+        s.add(DbType.oracle.name());
+        s.add(DbType.mysql.name());
+        s.add(DbType.postgresql.name());
+        SUPPORTED_DB_TYPES = Collections.unmodifiableSet(s);
+    }
+
+    /** MVP 规则默认级别（设计 §4） */
+    private static final Map<String, ViolationLevel> DEFAULT_RULE_LEVELS;
+
+    static {
+        Map<String, ViolationLevel> m = new LinkedHashMap<String, ViolationLevel>();
+        m.put("WH001", ViolationLevel.ERROR);
+        m.put("WH002", ViolationLevel.WARN);
+        m.put("WH003", ViolationLevel.ERROR);
+        m.put("WH004", ViolationLevel.WARN);
+        m.put("WH005", ViolationLevel.WARN);
+        m.put("WH006", ViolationLevel.WARN);
+        m.put("WH007", ViolationLevel.WARN);
+        m.put("WH008", ViolationLevel.OFF);
+        DEFAULT_RULE_LEVELS = Collections.unmodifiableMap(m);
+    }
+
+    private static final String PROP_LEVEL = "level";
+    private static final String PROP_ENABLED = "enabled";
+    private static final String PROP_SHADOW = "shadow";
+    private static final String PROP_TABLE_WHITELIST = "tableWhitelist";
+
+    private final String classpathResource;
+    private final Properties jdbcParams;
+
+    private volatile LoadedConfig current;
+    private long versionCounter = 0;
+
+    public RuleConfigLoader() {
+        this(null);
+    }
+
+    public RuleConfigLoader(Properties jdbcParams) {
+        this(DEFAULT_CLASSPATH_RESOURCE, jdbcParams);
+    }
+
+    /** 包内可见构造器，供测试注入自定义 classpath 资源名 */
+    RuleConfigLoader(String classpathResource, Properties jdbcParams) {
+        this.classpathResource = classpathResource;
+        this.jdbcParams = jdbcParams;
+    }
+
+    /** 加载（或首次调用后的当前）配置；每次成功调用 configVersion 递增 */
+    public synchronized LoadedConfig load() {
+        this.current = doLoad();
+        return this.current;
+    }
+
+    /**
+     * 热加载：重新读取外部文件等来源构建新配置。
+     * 成功则整体替换并返回 true；失败保留旧配置返回 false。
+     */
+    public synchronized boolean reload() {
+        try {
+            this.current = doLoad();
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warn("whaleAudit 配置热加载失败，保留旧配置 (version={})",
+                    this.current == null ? 0 : this.current.getAuditConfig().getConfigVersion(), e);
+            return false;
+        }
+    }
+
+    /** 当前配置（未加载过时触发首次加载） */
+    public LoadedConfig current() {
+        LoadedConfig c = this.current;
+        if (c == null) {
+            synchronized (this) {
+                c = this.current;
+                if (c == null) {
+                    c = load();
+                }
+            }
+        }
+        return c;
+    }
+
+    private LoadedConfig doLoad() {
+        Properties merged = new Properties();
+        // ① classpath 默认
+        loadFromClasspath(merged);
+        // ② 外部文件覆盖
+        String path = System.getProperty(SYS_PROP_CONFIG_PATH);
+        if (path != null && !path.trim().isEmpty()) {
+            loadFromFile(merged, path.trim());
+        }
+        // ③ JDBC 参数同名键覆盖
+        if (jdbcParams != null) {
+            for (String name : jdbcParams.stringPropertyNames()) {
+                String value = jdbcParams.getProperty(name);
+                if (value != null) {
+                    merged.setProperty(name, value);
+                }
+            }
+        }
+        versionCounter++;
+        return build(merged, versionCounter);
+    }
+
+    private void loadFromClasspath(Properties merged) {
+        InputStream in = Thread.currentThread().getContextClassLoader() == null
+                ? RuleConfigLoader.class.getResourceAsStream("/" + classpathResource)
+                : Thread.currentThread().getContextClassLoader().getResourceAsStream(classpathResource);
+        if (in == null) {
+            in = RuleConfigLoader.class.getResourceAsStream("/" + classpathResource);
+        }
+        if (in == null) {
+            return;
+        }
+        try {
+            merged.load(in);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("classpath 配置 " + classpathResource + " 读取失败", e);
+        } finally {
+            closeQuietly(in);
+        }
+    }
+
+    private void loadFromFile(Properties merged, String path) {
+        File file = new File(path);
+        if (!file.isFile()) {
+            LOG.warn("whaleAudit 外部配置文件不存在，跳过: {}", path);
+            return;
+        }
+        InputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            merged.load(in);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("外部配置文件读取失败: " + path, e);
+        } finally {
+            closeQuietly(in);
+        }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        try {
+            in.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private LoadedConfig build(Properties props, long configVersion) {
+        boolean enabled = parseBoolean(KEY_ENABLED, props, true);
+        boolean shadow = parseBoolean(KEY_SHADOW, props, true);
+        DbType dbType = parseDbType(props);
+        int cacheMaxEntries = parsePositiveInt(KEY_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_CACHE_MAX_ENTRIES);
+        int negCacheMaxEntries = parsePositiveInt(KEY_NEG_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES);
+        int negTtlSeconds = parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
+        AuditConfig.ParseFailAction parseFailAction = parseFailAction(props);
+
+        AuditConfig auditConfig = new AuditConfig(enabled, shadow, dbType,
+                cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction, configVersion);
+
+        Map<String, RuleConfig> rules = buildRuleConfigs(props);
+        return new LoadedConfig(auditConfig, rules);
+    }
+
+    private Map<String, RuleConfig> buildRuleConfigs(Properties props) {
+        Map<String, Map<String, String>> byRule = new TreeMap<String, Map<String, String>>();
+        for (String key : props.stringPropertyNames()) {
+            if (!key.startsWith(RULE_KEY_PREFIX)) {
+                continue;
+            }
+            String rest = key.substring(RULE_KEY_PREFIX.length());
+            int dot = rest.indexOf('.');
+            if (dot <= 0 || dot == rest.length() - 1) {
+                throw new IllegalArgumentException("非法规则配置键: " + key);
+            }
+            String ruleId = rest.substring(0, dot);
+            String prop = rest.substring(dot + 1);
+            if (prop.indexOf('.') >= 0) {
+                // 形如 whale.audit.rule.WH001.table.x 的键：整体作为参数名
+            }
+            Map<String, String> m = byRule.get(ruleId);
+            if (m == null) {
+                m = new LinkedHashMap<String, String>();
+                byRule.put(ruleId, m);
+            }
+            m.put(prop, props.getProperty(key));
+        }
+
+        Map<String, RuleConfig> rules = new LinkedHashMap<String, RuleConfig>();
+        // 已知规则即使无配置也给默认 RuleConfig
+        for (String known : DEFAULT_RULE_LEVELS.keySet()) {
+            Map<String, String> m = byRule.remove(known);
+            rules.put(known, buildRuleConfig(known, m));
+        }
+        // 未知规则 ID：有 level 就接受，无 level fail-fast
+        for (Map.Entry<String, Map<String, String>> e : byRule.entrySet()) {
+            rules.put(e.getKey(), buildRuleConfig(e.getKey(), e.getValue()));
+        }
+        return rules;
+    }
+
+    private RuleConfig buildRuleConfig(String ruleId, Map<String, String> m) {
+        if (m == null) {
+            m = Collections.emptyMap();
+        }
+        ViolationLevel level;
+        String levelStr = m.get(PROP_LEVEL);
+        if (levelStr != null) {
+            level = parseLevel(ruleId, levelStr);
+        } else {
+            ViolationLevel def = DEFAULT_RULE_LEVELS.get(ruleId);
+            if (def == null) {
+                throw new IllegalArgumentException("规则 " + ruleId + " 缺少 " + RULE_KEY_PREFIX + ruleId + "." + PROP_LEVEL + " 配置");
+            }
+            level = def;
+        }
+        boolean enabled = parseRuleBoolean(ruleId, PROP_ENABLED, m.get(PROP_ENABLED), true);
+        boolean shadow = parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
+
+        Set<String> whitelist = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        String wl = m.get(PROP_TABLE_WHITELIST);
+        if (wl != null && !wl.trim().isEmpty()) {
+            for (String t : wl.split(",")) {
+                if (!t.trim().isEmpty()) {
+                    whitelist.add(t.trim());
+                }
+            }
+        }
+
+        Map<String, String> params = new LinkedHashMap<String, String>();
+        for (Map.Entry<String, String> e : m.entrySet()) {
+            String k = e.getKey();
+            if (PROP_LEVEL.equals(k) || PROP_ENABLED.equals(k) || PROP_SHADOW.equals(k) || PROP_TABLE_WHITELIST.equals(k)) {
+                continue;
+            }
+            params.put(k, e.getValue());
+        }
+        return new RuleConfig(ruleId, level, shadow, enabled, whitelist, params);
+    }
+
+    private static ViolationLevel parseLevel(String ruleId, String value) {
+        try {
+            return ViolationLevel.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("规则 " + ruleId + " level 非法值: " + value, e);
+        }
+    }
+
+    private static boolean parseRuleBoolean(String ruleId, String prop, String value, boolean defaultValue) {
+        if (value == null || value.trim().isEmpty()) {
+            return defaultValue;
+        }
+        String v = value.trim();
+        if ("true".equalsIgnoreCase(v) || "false".equalsIgnoreCase(v)) {
+            return Boolean.parseBoolean(v);
+        }
+        throw new IllegalArgumentException("规则 " + ruleId + " " + prop + " 非法布尔值: " + value);
+    }
+
+    private static boolean parseBoolean(String key, Properties props, boolean defaultValue) {
+        String v = props.getProperty(key);
+        if (v == null || v.trim().isEmpty()) {
+            return defaultValue;
+        }
+        if ("true".equalsIgnoreCase(v.trim()) || "false".equalsIgnoreCase(v.trim())) {
+            return Boolean.parseBoolean(v.trim());
+        }
+        throw new IllegalArgumentException(key + " 非法布尔值: " + v);
+    }
+
+    private static DbType parseDbType(Properties props) {
+        String v = props.getProperty(KEY_DB_TYPE);
+        if (v == null || v.trim().isEmpty()) {
+            return DbType.mysql;
+        }
+        String name = v.trim().toLowerCase(Locale.ROOT);
+        if (!SUPPORTED_DB_TYPES.contains(name)) {
+            throw new IllegalArgumentException(KEY_DB_TYPE + " 非法值: " + v + "（支持 " + SUPPORTED_DB_TYPES + "）");
+        }
+        return DbType.valueOf(name);
+    }
+
+    private static int parsePositiveInt(String key, Properties props, int defaultValue) {
+        String v = props.getProperty(key);
+        if (v == null || v.trim().isEmpty()) {
+            return defaultValue;
+        }
+        int value;
+        try {
+            value = Integer.parseInt(v.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + " 非法整数值: " + v, e);
+        }
+        if (value <= 0) {
+            throw new IllegalArgumentException(key + " 必须为正整数: " + v);
+        }
+        return value;
+    }
+
+    private static AuditConfig.ParseFailAction parseFailAction(Properties props) {
+        String v = props.getProperty(KEY_PARSE_FAIL_ACTION);
+        if (v == null || v.trim().isEmpty()) {
+            return AuditConfig.ParseFailAction.ALLOW;
+        }
+        try {
+            return AuditConfig.ParseFailAction.valueOf(v.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(KEY_PARSE_FAIL_ACTION + " 非法值: " + v, e);
+        }
+    }
+
+    /** 一次成功加载的不可变结果：全局配置 + 规则配置表 */
+    public static final class LoadedConfig {
+
+        private final AuditConfig auditConfig;
+        private final Map<String, RuleConfig> rules;
+
+        private LoadedConfig(AuditConfig auditConfig, Map<String, RuleConfig> rules) {
+            this.auditConfig = auditConfig;
+            this.rules = Collections.unmodifiableMap(rules);
+        }
+
+        public AuditConfig getAuditConfig() {
+            return auditConfig;
+        }
+
+        public Map<String, RuleConfig> getRules() {
+            return rules;
+        }
+
+        public RuleConfig getRuleConfig(String ruleId) {
+            return rules.get(ruleId);
+        }
+    }
+}
