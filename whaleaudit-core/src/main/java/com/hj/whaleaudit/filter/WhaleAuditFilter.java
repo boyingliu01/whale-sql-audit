@@ -22,14 +22,12 @@ import com.hj.whaleaudit.metrics.AuditMetrics;
 import com.hj.whaleaudit.probe.DbTypeProbe;
 import com.hj.whaleaudit.probe.InternalSqlMarker;
 import com.hj.whaleaudit.rules.RuleAuditHook;
-import com.hj.whaleaudit.rules.Whale005DeepPagination;
 import com.hj.whaleaudit.rules.WhaleRules;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
@@ -82,9 +80,6 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     /** 外部配置文件热加载检测间隔（设计 §5：30s + 手动 JMX 触发） */
     static final long RELOAD_CHECK_SECONDS = 30;
-
-    /** 值敏感规则（cacheable=false）登记处，与 Whale005DeepPagination.CACHEABLE 标记对齐 */
-    private static final Set<String> NON_CACHEABLE_RULES = Collections.singleton(Whale005DeepPagination.ID);
 
     /** dbType 首连校验（设计 §5 降级链）：每 Filter 实例（= 每数据源）仅执行一次 */
     private final DbTypeProbe dbTypeProbe = new DbTypeProbe();
@@ -578,8 +573,10 @@ public class WhaleAuditFilter extends FilterAdapter {
         metrics.incCacheMiss();
         List<Violation> cacheableOut = new ArrayList<Violation>();
         violations = runRules(st, dbType, lc, false, cacheableOut);
-        // 解析成功的语句写正缓存（仅可缓存规则的结论）
+        // 解析成功的语句写正缓存（仅可缓存规则的结论）；LRU 淘汰按差值同步到指标
+        long evictionsBefore = templateCache.getEvictions();
         templateCache.put(key, cacheableOut);
+        metrics.incCacheEviction(templateCache.getEvictions() - evictionsBefore);
         return dispose(violations, lc, ac, fingerprint);
     }
 
@@ -597,7 +594,7 @@ public class WhaleAuditFilter extends FilterAdapter {
             if (rc == null || !rc.isEnabled() || rc.getLevel() == ViolationLevel.OFF) {
                 continue;
             }
-            boolean cacheable = !NON_CACHEABLE_RULES.contains(rule.id());
+            boolean cacheable = rule.cacheable();
             if (onlyUncacheable && cacheable) {
                 continue;
             }

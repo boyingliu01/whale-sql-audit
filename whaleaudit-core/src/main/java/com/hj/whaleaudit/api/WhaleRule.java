@@ -31,4 +31,13 @@ public interface WhaleRule {
      * @return 违规列表（无违规返回空列表，不返回 null）
      */
     List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg);
+
+    /**
+     * 结论是否可入模板缓存。默认 true；值敏感规则（结论依赖字面量参数值，
+     * 参数化指纹相同结论可能不同，如 WH005 深分页）覆写返回 false，
+     * 缓存层据此跳过其模板缓存并保证每次实判。
+     */
+    default boolean cacheable() {
+        return true;
+    }
 }

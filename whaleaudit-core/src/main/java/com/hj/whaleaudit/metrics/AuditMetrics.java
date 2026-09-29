@@ -116,6 +116,13 @@ public class AuditMetrics implements AuditMetricsMXBean {
         cacheEvictions.incrementAndGet();
     }
 
+    /** 按差值增量计数（filter 层依据 TemplateCache LRU 淘汰计数同步） */
+    public void incCacheEviction(long delta) {
+        if (delta > 0) {
+            cacheEvictions.addAndGet(delta);
+        }
+    }
+
     /** 审计器内部异常（fail-open 时同步计数） */
     public void incInternalError() {
         internalErrorCount.incrementAndGet();

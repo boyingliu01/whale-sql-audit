@@ -59,6 +59,12 @@ public class Whale005DeepPagination implements WhaleRule {
         return ID;
     }
 
+    /** 值敏感规则：结论依赖字面量 offset，不参与模板缓存（唯一声明处，经接口暴露） */
+    @Override
+    public boolean cacheable() {
+        return CACHEABLE;
+    }
+
     @Override
     public Set<Class<? extends SQLObject>> nodeTypes() {
         return Collections.<Class<? extends SQLObject>>singleton(SQLSelectStatement.class);

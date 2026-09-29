@@ -285,9 +285,6 @@ public final class RuleConfigLoader {
             }
             String ruleId = rest.substring(0, dot);
             String prop = rest.substring(dot + 1);
-            if (prop.indexOf('.') >= 0) {
-                // 形如 whale.audit.rule.WH001.table.x 的键：整体作为参数名
-            }
             Map<String, String> m = byRule.get(ruleId);
             if (m == null) {
                 m = new LinkedHashMap<String, String>();

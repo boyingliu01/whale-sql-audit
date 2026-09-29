@@ -456,4 +456,30 @@ class WhaleAuditFilterIntegrationTest {
         assertThat(p99Ms).isLessThan(1000.0);
         assertThat(arr.length).isEqualTo(threads * opsPerThread);
     }
+
+    // ---------- 场景 10：LRU 淘汰同步到 CacheEvictions 指标 ----------
+
+    @Test
+    void cacheEvictionSyncedToMetrics() throws Exception {
+        Properties overrides = new Properties();
+        overrides.setProperty(RuleConfigLoader.KEY_CACHE_MAX_ENTRIES, "1");
+        Harness h = harness("s10", overrides, "");
+        initTable(h);
+
+        assertThat(h.metrics.getCacheEvictions()).isEqualTo(0);
+
+        Connection conn = h.ds.getConnection();
+        try {
+            Statement st = conn.createStatement();
+            st.executeQuery("SELECT id FROM t WHERE id = 1").close(); // 写入模板 #1
+            st.executeQuery("SELECT id FROM t WHERE id = 2").close(); // 写入模板 #2 → LRU 淘汰 #1
+            st.close();
+        } finally {
+            conn.close();
+        }
+
+        // 缓存层真实淘汰发生，且指标同步计数（修复前指标恒为 0）
+        assertThat(h.filter.templateCache().getEvictions()).isGreaterThan(0);
+        assertThat(h.metrics.getCacheEvictions()).isGreaterThan(0);
+    }
 }
