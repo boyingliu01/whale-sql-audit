@@ -13,12 +13,24 @@ public final class AuditConfig {
         BLOCK
     }
 
+    /**
+     * 运行环境（G1 fail-closed 防护）。
+     * 配置键 whale.audit.env：dev / test / prod（大小写不敏感）；
+     * 缺省按 prod（保守口径）；无法识别的值按 prod 处理并 WARN。
+     */
+    public enum Env {
+        DEV,
+        TEST,
+        PROD
+    }
+
     public static final int DEFAULT_CACHE_MAX_ENTRIES = 10000;
     public static final int DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES = 1000;
     public static final int DEFAULT_NEGATIVE_CACHE_TTL_SECONDS = 300;
 
     private final boolean enabled;
     private final boolean shadow;
+    private final Env env;
     private final DbType dbType;
     private final int cacheMaxEntries;
     private final int negativeCacheMaxEntries;
@@ -29,6 +41,7 @@ public final class AuditConfig {
 
     public AuditConfig(boolean enabled,
                        boolean shadow,
+                       Env env,
                        DbType dbType,
                        int cacheMaxEntries,
                        int negativeCacheMaxEntries,
@@ -37,6 +50,7 @@ public final class AuditConfig {
                        long configVersion) {
         this.enabled = enabled;
         this.shadow = shadow;
+        this.env = env == null ? Env.PROD : env;
         this.dbType = dbType;
         this.cacheMaxEntries = cacheMaxEntries;
         this.negativeCacheMaxEntries = negativeCacheMaxEntries;
@@ -51,6 +65,18 @@ public final class AuditConfig {
 
     public boolean isShadow() {
         return shadow;
+    }
+
+    public Env getEnv() {
+        return env;
+    }
+
+    /**
+     * 阻断是否真实生效（error 级规则会真正抛 SQLException）。
+     * env=prod 恒为 false（prod 强制 shadow=true，G1 fail-closed）。
+     */
+    public boolean isBlockingEffective() {
+        return !shadow && env != Env.PROD;
     }
 
     public DbType getDbType() {
@@ -79,7 +105,7 @@ public final class AuditConfig {
 
     @Override
     public String toString() {
-        return "AuditConfig{enabled=" + enabled + ", shadow=" + shadow + ", dbType=" + dbType
+        return "AuditConfig{enabled=" + enabled + ", shadow=" + shadow + ", env=" + env + ", dbType=" + dbType
                 + ", cacheMaxEntries=" + cacheMaxEntries + ", negativeCacheMaxEntries=" + negativeCacheMaxEntries
                 + ", negativeCacheTtlSeconds=" + negativeCacheTtlSeconds
                 + ", parseFailAction=" + parseFailAction + ", configVersion=" + configVersion + '}';

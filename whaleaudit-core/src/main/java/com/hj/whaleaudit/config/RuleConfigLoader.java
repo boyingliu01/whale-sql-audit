@@ -39,6 +39,7 @@ public final class RuleConfigLoader {
 
     public static final String KEY_ENABLED = "whale.audit.enabled";
     public static final String KEY_SHADOW = "whale.audit.shadow";
+    public static final String KEY_ENV = "whale.audit.env";
     public static final String KEY_DB_TYPE = "whale.audit.dbtype";
     public static final String KEY_CACHE_MAX_ENTRIES = "whale.audit.cacheMaxEntries";
     public static final String KEY_NEG_CACHE_MAX_ENTRIES = "whale.audit.negativeCacheMaxEntries";
@@ -199,21 +200,79 @@ public final class RuleConfigLoader {
 
     private LoadedConfig build(Properties props, long configVersion) {
         boolean enabled = parseBoolean(KEY_ENABLED, props, true);
-        boolean shadow = parseBoolean(KEY_SHADOW, props, true);
+        AuditConfig.Env env = parseEnv(props);
+        boolean shadow = resolveShadow(props, env);
         DbType dbType = parseDbType(props);
         int cacheMaxEntries = parsePositiveInt(KEY_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_CACHE_MAX_ENTRIES);
         int negCacheMaxEntries = parsePositiveInt(KEY_NEG_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES);
         int negTtlSeconds = parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
         AuditConfig.ParseFailAction parseFailAction = parseFailAction(props);
 
-        AuditConfig auditConfig = new AuditConfig(enabled, shadow, dbType,
+        AuditConfig auditConfig = new AuditConfig(enabled, shadow, env, dbType,
                 cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction, configVersion);
 
-        Map<String, RuleConfig> rules = buildRuleConfigs(props);
+        Map<String, RuleConfig> rules = buildRuleConfigs(props, env);
         return new LoadedConfig(auditConfig, rules);
     }
 
-    private Map<String, RuleConfig> buildRuleConfigs(Properties props) {
+    /**
+     * G1 fail-closed：解析运行环境。
+     * 缺省按 prod（保守）；dev/test/prod 大小写不敏感；无法识别的值按 prod 处理并 WARN。
+     */
+    private AuditConfig.Env parseEnv(Properties props) {
+        String v = props.getProperty(KEY_ENV);
+        if (v == null || v.trim().isEmpty()) {
+            return AuditConfig.Env.PROD;
+        }
+        String name = v.trim().toLowerCase(Locale.ROOT);
+        if ("dev".equals(name)) {
+            return AuditConfig.Env.DEV;
+        }
+        if ("test".equals(name)) {
+            return AuditConfig.Env.TEST;
+        }
+        if ("prod".equals(name)) {
+            return AuditConfig.Env.PROD;
+        }
+        LOG.warn("whaleAudit {} 无法识别的值: {}（支持 dev/test/prod），按 prod 处理（fail-closed）", KEY_ENV, v);
+        return AuditConfig.Env.PROD;
+    }
+
+    /**
+     * G1 fail-closed：shadow 解析与 prod 强制。
+     * <ul>
+     *   <li>出厂默认 shadow=true：用户未显式配置时解析为 true 并记 INFO 日志；</li>
+     *   <li>env=prod 强制 shadow=true（无视用户配置）；</li>
+     *   <li>用户显式 prod+shadow=false → fail-fast 抛 {@link IllegalArgumentException} 拒绝启动。</li>
+     * </ul>
+     */
+    private boolean resolveShadow(Properties props, AuditConfig.Env env) {
+        String raw = props.getProperty(KEY_SHADOW);
+        boolean explicit = raw != null && !raw.trim().isEmpty();
+        boolean shadow = explicit ? parseStrictBoolean(KEY_SHADOW, raw) : true;
+        if (!explicit) {
+            LOG.info("whaleAudit {} 未显式配置，出厂默认 shadow=true（保守）", KEY_SHADOW);
+        }
+        if (env == AuditConfig.Env.PROD) {
+            if (explicit && !shadow) {
+                throw new IllegalArgumentException(
+                        "fail-closed: " + KEY_ENV + "=prod 禁止 " + KEY_SHADOW + "=false，拒绝启动"
+                                + "（如需观测期灰度请使用 dev/test 环境）");
+            }
+            shadow = true;
+        }
+        return shadow;
+    }
+
+    private static boolean parseStrictBoolean(String key, String raw) {
+        String v = raw.trim();
+        if ("true".equalsIgnoreCase(v) || "false".equalsIgnoreCase(v)) {
+            return Boolean.parseBoolean(v);
+        }
+        throw new IllegalArgumentException(key + " 非法布尔值: " + raw);
+    }
+
+    private Map<String, RuleConfig> buildRuleConfigs(Properties props, AuditConfig.Env env) {
         Map<String, Map<String, String>> byRule = new TreeMap<String, Map<String, String>>();
         for (String key : props.stringPropertyNames()) {
             if (!key.startsWith(RULE_KEY_PREFIX)) {
@@ -241,16 +300,16 @@ public final class RuleConfigLoader {
         // 已知规则即使无配置也给默认 RuleConfig
         for (String known : DEFAULT_RULE_LEVELS.keySet()) {
             Map<String, String> m = byRule.remove(known);
-            rules.put(known, buildRuleConfig(known, m));
+            rules.put(known, buildRuleConfig(known, m, env));
         }
         // 未知规则 ID：有 level 就接受，无 level fail-fast
         for (Map.Entry<String, Map<String, String>> e : byRule.entrySet()) {
-            rules.put(e.getKey(), buildRuleConfig(e.getKey(), e.getValue()));
+            rules.put(e.getKey(), buildRuleConfig(e.getKey(), e.getValue(), env));
         }
         return rules;
     }
 
-    private RuleConfig buildRuleConfig(String ruleId, Map<String, String> m) {
+    private RuleConfig buildRuleConfig(String ruleId, Map<String, String> m, AuditConfig.Env env) {
         if (m == null) {
             m = Collections.emptyMap();
         }
@@ -266,7 +325,12 @@ public final class RuleConfigLoader {
             level = def;
         }
         boolean enabled = parseRuleBoolean(ruleId, PROP_ENABLED, m.get(PROP_ENABLED), true);
-        boolean shadow = parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
+        boolean ruleShadow = parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
+        // G1 fail-closed：prod 环境规则级 shadow 一律强制 true（纵深防御，不 fail-fast）
+        boolean shadow = env == AuditConfig.Env.PROD ? true : ruleShadow;
+        if (env == AuditConfig.Env.PROD && ruleShadow != shadow) {
+            LOG.warn("whaleAudit 规则 {} 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）", ruleId);
+        }
 
         Set<String> whitelist = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         String wl = m.get(PROP_TABLE_WHITELIST);

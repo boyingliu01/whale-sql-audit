@@ -59,7 +59,8 @@ class RuleConfigLoaderTest {
         assertThat(loaded.getRuleConfig("WH007").getLevel()).isEqualTo(ViolationLevel.WARN);
         assertThat(loaded.getRuleConfig("WH008").getLevel()).isEqualTo(ViolationLevel.OFF);
         assertThat(loaded.getRuleConfig("WH001").isEnabled()).isTrue();
-        assertThat(loaded.getRuleConfig("WH001").isShadow()).isFalse();
+        // G1 fail-closed：未配置 env 时按 prod 处理，规则级 shadow 被强制为 true
+        assertThat(loaded.getRuleConfig("WH001").isShadow()).isTrue();
     }
 
     // ---------- ① classpath 级 ----------
@@ -227,8 +228,13 @@ class RuleConfigLoaderTest {
 
     @Test
     void shadowSwitch() {
-        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, props("whale.audit.shadow", "false"));
-        assertThat(loader.load().getAuditConfig().isShadow()).isFalse();
+        // G1：shadow=false 仅在非 prod 环境允许（dev/test 显式声明）
+        Properties p = props("whale.audit.env", "dev");
+        p.setProperty("whale.audit.shadow", "false");
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, p);
+        RuleConfigLoader.LoadedConfig loaded = loader.load();
+        assertThat(loaded.getAuditConfig().isShadow()).isFalse();
+        assertThat(loaded.getAuditConfig().isBlockingEffective()).isTrue();
     }
 
     @Test

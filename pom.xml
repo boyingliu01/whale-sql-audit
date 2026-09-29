@@ -25,6 +25,7 @@
 
         <druid.version>1.2.25</druid.version>
         <slf4j.version>1.7.36</slf4j.version>
+        <commons-lang3.version>3.12.0</commons-lang3.version>
         <junit-jupiter.version>5.10.2</junit-jupiter.version>
         <assertj.version>3.25.3</assertj.version>
         <mockito.version>4.11.0</mockito.version>
@@ -37,6 +38,18 @@
                 <groupId>com.alibaba</groupId>
                 <artifactId>druid</artifactId>
                 <version>${druid.version}</version>
+            </dependency>
+            <!--
+              Druid 1.2.25 的 SQLExprParser.parseSelectItemIdentifier 返回值/方法体使用
+              org.apache.commons.lang3.tuple.Pair，但该依赖在其 pom 中声明为 optional：
+              特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）
+              在无 commons-lang3 时抛 NoClassDefFoundError。故 whaleaudit-core 显式声明，
+              属对设计"零其他运行时依赖"的有据偏离（见批次报告）。
+            -->
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-lang3</artifactId>
+                <version>${commons-lang3.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>
