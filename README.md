@@ -5,7 +5,7 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 
 设计文档：`docs/design-whaleAudit-v2.md`；增量约束：`../spec/Delphi外部评审-增量约束注入.md`（G1–G5）。
 
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，4 场景可重放 harness，CI 可跑）。
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，5 场景可重放 harness，CI 可跑）。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
 
 ## 1. Quick Start
@@ -61,7 +61,7 @@ try {
 }
 ```
 
-完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 4 场景 harness）。
+完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 5 场景 harness）。
 
 ## 2. 覆盖范围矩阵（G2 措辞修正）
 

@@ -79,10 +79,11 @@ public class GovernanceController implements GovernanceControllerMXBean {
             name = null;
         }
         this.objectName = name;
-        boolean stateLoaded = loadState();
-        if (stateLoaded) {
-            // REQ-G5：重启加载后自动以当前计数重拍基线（刚启动=0）——仅内存生效，
-            // 不回写状态文件，旧持久化基线值保留为审计留痕（盲评 M1 修复）
+        loadState();
+        if (baselineCaptured) {
+            // REQ-G5：重启恢复 captured=true 后自动以当前计数重拍基线（刚启动=0）——仅内存生效，
+            // 不回写状态文件，旧持久化基线值保留为审计留痕（盲评 M1 修复）。
+            // 门控用 captured 而非 anyValid：仅含 override 的状态文件不触发重拍（走查 A minor）
             recaptureBaselineInMemory();
             LOG.info("whaleAudit 治理状态已从文件恢复，基线已自动重拍（仅内存，旧基线留痕）: ds={}", this.dataSourceId);
         }
@@ -155,6 +156,8 @@ public class GovernanceController implements GovernanceControllerMXBean {
         RuleConfigLoader.LoadedConfig lc = loader == null ? null : loader.current();
         Map<String, RuleConfig> rules = lc == null ? null : lc.getRules();
         AuditConfig ac = lc == null ? null : lc.getAuditConfig();
+        // captured 循环外快照：并发 capture/reset 时保证单份 rollup 口径一致（走查 A/B minor）
+        boolean capturedSnapshot = this.baselineCaptured;
 
         if (rules != null) {
             for (RuleConfig rc : rules.values()) {
@@ -162,15 +165,14 @@ public class GovernanceController implements GovernanceControllerMXBean {
                 totalWarn += current;
                 RuleGovernance phase = effectiveGovernance(rc);
                 ViolationLevel effective = resolveEffectiveLevel(rc, ac);
-                boolean captured = this.baselineCaptured;
-                long baseline = captured && baselines.containsKey(rc.getRuleId())
+                long baseline = capturedSnapshot && baselines.containsKey(rc.getRuleId())
                         ? baselines.get(rc.getRuleId()) : 0L;
-                long increment = captured ? Math.max(0L, current - baseline) : current;
+                long increment = capturedSnapshot ? Math.max(0L, current - baseline) : current;
                 Boolean cleared;
                 if (phase == RuleGovernance.ENFORCED) {
                     cleared = null; // N/A：真实阻断已开，清除判定不再适用
                 } else {
-                    cleared = captured ? increment == 0L : null;
+                    cleared = capturedSnapshot ? increment == 0L : null;
                 }
                 if (phase == RuleGovernance.ENFORCED) {
                     enforcedCount++;
@@ -179,10 +181,10 @@ public class GovernanceController implements GovernanceControllerMXBean {
                     clearedCount++;
                 }
                 statuses.add(new RuleGovernanceStatus(rc.getRuleId(), rc.getLevel(), effective,
-                        phase.name(), current, baseline, captured, increment, cleared));
+                        phase.name(), current, baseline, capturedSnapshot, increment, cleared));
             }
         }
-        return new GovernanceRollup(statuses, totalWarn, clearedCount, enforcedCount, baselineCaptured);
+        return new GovernanceRollup(statuses, totalWarn, clearedCount, enforcedCount, capturedSnapshot);
     }
 
     @Override
@@ -240,6 +242,11 @@ public class GovernanceController implements GovernanceControllerMXBean {
             overrides.remove(ruleId); // 清除 override，恢复跟随文件配置
         } else {
             throw new IllegalArgumentException("治理阶段非法值: " + phase + "（支持 baseline/enforced/auto）");
+        }
+        // S10：未知 ruleId 容忍（孤儿无害），但提示可能的拼写错误（走查 C m3）
+        RuleConfig rc = loader == null ? null : loader.current().getRuleConfig(ruleId);
+        if (rc == null && !"auto".equals(p)) {
+            LOG.warn("whaleAudit setRuleGovernance 规则 {} 不在当前规则集中（override 已记录，孤儿无害）", ruleId);
         }
         persistState();
     }
@@ -328,7 +335,13 @@ public class GovernanceController implements GovernanceControllerMXBean {
         if (tpl == null || tpl.trim().isEmpty()) {
             return null;
         }
-        String expanded = tpl.trim().replace("{ds}", dataSourceId);
+        String trimmed = tpl.trim();
+        if (!trimmed.contains("{ds}")) {
+            // 多数据源共用固定路径会互相覆盖治理状态（走查 A minor：运行期提示）
+            LOG.warn("whaleAudit {} 路径未含 {{ds}} 占位符，同 JVM 多数据源将共用同一状态文件: {}",
+                    SYS_PROP_STATE_PATH, trimmed);
+        }
+        String expanded = trimmed.replace("{ds}", dataSourceId);
         return Paths.get(expanded);
     }
 

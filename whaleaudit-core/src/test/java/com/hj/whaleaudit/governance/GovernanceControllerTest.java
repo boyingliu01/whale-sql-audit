@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * GovernanceController 单元测试（specification REQ-G3~G7，
- * AC-102/301/401/501/601/701）：
+ * AC-102, AC-301, AC-401, AC-501, AC-601, AC-701）：
  * 有效级别解析矩阵、运行期 override、rollup 归并、基线快照+增量、
  * 重启自动重拍、状态文件持久化（{ds} 模板/原子写/损坏降级）、JMX 注册注销。
  */

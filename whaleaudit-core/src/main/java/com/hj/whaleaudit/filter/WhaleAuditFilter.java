@@ -701,9 +701,12 @@ public class WhaleAuditFilter extends FilterAdapter {
         AuditMetrics m = metrics;
         GovernanceController gc = this.governanceController;
         for (Violation v : violations) {
-            // 有效级别解析（fail-open 判空守卫：gc 缺失回退配置级别）
+            // 有效级别解析（fail-open 判空守卫：gc 缺失或解析 null 回退配置级别，绝不静默丢弃）
             RuleConfig rc = lc.getRuleConfig(v.getRuleId());
             ViolationLevel eff = gc == null ? v.getLevel() : gc.resolveEffectiveLevel(rc, ac);
+            if (eff == null) {
+                eff = v.getLevel(); // rc 未知（理论不可达）时 fail-open 回退，杜绝 ruleId|null 计数
+            }
             if (m != null) {
                 m.incViolation(v.getRuleId(), eff);
             }
