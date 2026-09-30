@@ -54,10 +54,14 @@ class ViolationReporterTest {
     }
 
     private Violation violation(String ruleId) {
+        return violation(ruleId, "SELECT * FROM t WHERE id = ?");
+    }
+
+    private Violation violation(String ruleId, String fingerprint) {
         return Violation.builder()
                 .ruleId(ruleId)
                 .level(ViolationLevel.WARN)
-                .sqlFingerprint("SELECT * FROM t WHERE id = ?")
+                .sqlFingerprint(fingerprint)
                 .dbType("mysql")
                 .tables(Collections.singletonList("t"))
                 .violationDesc("裸 SELECT *")
@@ -119,5 +123,52 @@ class ViolationReporterTest {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
             assertThat(event.getFormattedMessage()).contains("parse-fail");
         }
+    }
+
+    // ---------- F2：窗口表有界（容量上限 + 惰性清理 + 淘汰计数） ----------
+
+    @Test
+    void windowsBoundedByCapacityWithEvictions() {
+        ViolationReporter bounded = new ViolationReporter(5, clock::get);
+        for (int i = 0; i < 20; i++) {
+            // 20 个不同限流键（不同指纹）灌入超过上限
+            bounded.report(violation("WH002", "fp-" + i));
+        }
+        assertThat(bounded.windowCount()).isLessThanOrEqualTo(5);
+        assertThat(bounded.getEvictions()).isGreaterThan(0);
+    }
+
+    @Test
+    void expiredWindowsCleanedLazilyWithoutEvictionCount() {
+        ViolationReporter bounded = new ViolationReporter(3, clock::get);
+        for (int i = 0; i < 3; i++) {
+            bounded.report(violation("WH002", "fp-" + i));
+        }
+        assertThat(bounded.getEvictions()).isEqualTo(0);
+
+        // 窗口全部过期后再灌入新键：惰性清理过期窗口，不计入淘汰
+        clock.addAndGet(ViolationReporter.WINDOW_MILLIS + 1);
+        bounded.report(violation("WH002", "fp-new"));
+        assertThat(bounded.windowCount()).isEqualTo(1);
+        assertThat(bounded.getEvictions()).isEqualTo(0);
+    }
+
+    @Test
+    void defaultCapacityIsBounded() {
+        assertThat(reporter.getMaxWindows()).isEqualTo(ViolationReporter.DEFAULT_MAX_WINDOWS);
+        assertThat(ViolationReporter.DEFAULT_MAX_WINDOWS).isEqualTo(5000);
+    }
+
+    @Test
+    void overCapacityStillSuppresseActiveWindowFirst() {
+        // 淘汰最旧后，活跃窗口的限流语义不受影响
+        ViolationReporter bounded = new ViolationReporter(2, clock::get);
+        bounded.report(violation("WH002", "fp-a"));
+        bounded.report(violation("WH002", "fp-b"));
+        bounded.report(violation("WH002", "fp-c")); // 触发淘汰 fp-a
+        assertThat(bounded.windowCount()).isEqualTo(2);
+
+        // fp-b 窗口仍在：同模板命中被限流
+        assertThat(bounded.report(violation("WH002", "fp-b"))).isFalse();
     }
 }

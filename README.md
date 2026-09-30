@@ -108,6 +108,7 @@ try {
 | `whale.audit.negativeCacheMaxEntries` | `1000` | 负缓存容量（解析失败结论） |
 | `whale.audit.negativeCacheTtlSeconds` | `300` | 负缓存 TTL（秒） |
 | `whale.audit.parseFailAction` | `ALLOW` | 解析失败处置：ALLOW（fail-open 放行 + WARN）/ BLOCK（按 93001/WA001 语义阻断） |
+| `whale.audit.summaryLogEnabled` | `true` | 周期指标汇总日志开关；`false` 时不调度汇总线程（5 分钟一次的 metrics 汇总） |
 | `whale.audit.rule.<ID>.level` | 见下 | 规则级别：warn / error / off |
 | `whale.audit.rule.<ID>.enabled` | `true` | 规则开关 |
 | `whale.audit.rule.<ID>.shadow` | `false` | 规则级 shadow（prod 强制 true） |

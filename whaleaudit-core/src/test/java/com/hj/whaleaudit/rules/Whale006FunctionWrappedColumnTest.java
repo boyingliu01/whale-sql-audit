@@ -95,4 +95,24 @@ class Whale006FunctionWrappedColumnTest extends RuleTestSupport {
     void pgLowerFunctionIsViolation() {
         assertThat(check(rule, "SELECT * FROM t WHERE LOWER(name) = 'abc'", DbType.postgresql, warnCfg("WH006"))).hasSize(1);
     }
+
+    // ---------- F4：越界上下文不再误报（仅 WHERE 上下文判定） ----------
+
+    @Test
+    void havingAggregateIsNotViolation() {
+        // COUNT 是 SQLAggregateExpr（extends SQLMethodInvokeExpr），且位于 HAVING 上下文
+        assertThat(check(rule, "SELECT a FROM t GROUP BY a HAVING COUNT(id) > 1", DbType.mysql, warnCfg("WH006"))).isEmpty();
+    }
+
+    @Test
+    void joinOnFunctionIsNotViolation() {
+        // JOIN ON 条件不在 WHERE 上下文
+        assertThat(check(rule, "SELECT t.a FROM t JOIN u ON UPPER(u.b) = ?", DbType.mysql, warnCfg("WH006"))).isEmpty();
+    }
+
+    @Test
+    void updateWhereFunctionStillIsViolation() {
+        // UPDATE/DELETE 的 WHERE 同属 WHERE 上下文，仍判违规
+        assertThat(check(rule, "UPDATE t SET a = 1 WHERE DATE(create_time) = '2026-01-01'", DbType.mysql, warnCfg("WH006"))).hasSize(1);
+    }
 }

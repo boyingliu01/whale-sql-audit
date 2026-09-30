@@ -45,6 +45,7 @@ public final class RuleConfigLoader {
     public static final String KEY_NEG_CACHE_MAX_ENTRIES = "whale.audit.negativeCacheMaxEntries";
     public static final String KEY_NEG_TTL_SECONDS = "whale.audit.negativeCacheTtlSeconds";
     public static final String KEY_PARSE_FAIL_ACTION = "whale.audit.parseFailAction";
+    public static final String KEY_SUMMARY_LOG_ENABLED = "whale.audit.summaryLogEnabled";
     public static final String RULE_KEY_PREFIX = "whale.audit.rule.";
 
     private static final Set<String> SUPPORTED_DB_TYPES;
@@ -83,6 +84,8 @@ public final class RuleConfigLoader {
 
     private volatile LoadedConfig current;
     private long versionCounter = 0;
+    /** 上次成功加载的 merged 配置内容签名（F3：仅内容真实变化时递增 configVersion） */
+    private String lastMergedSignature;
 
     public RuleConfigLoader() {
         this(null);
@@ -151,8 +154,23 @@ public final class RuleConfigLoader {
                 }
             }
         }
-        versionCounter++;
+        // F3：仅当合并后的配置内容（外部文件 + JDBC 参数覆盖后）与上次真实不同时递增版本，
+        // 避免 30s 周期 reload 把无变化加载误判为新版本（清空缓存 + 缓存键漂移）
+        String signature = mergedSignature(merged);
+        if (this.current == null || !signature.equals(lastMergedSignature)) {
+            versionCounter++;
+            lastMergedSignature = signature;
+        }
         return build(merged, versionCounter);
+    }
+
+    /** merged Properties 的内容摘要：键排序后 key=value 逐行拼接（注释/顺序变化不影响） */
+    private static String mergedSignature(Properties merged) {
+        StringBuilder sb = new StringBuilder(256);
+        for (String name : new TreeSet<String>(merged.stringPropertyNames())) {
+            sb.append(name).append('=').append(merged.getProperty(name)).append('\n');
+        }
+        return sb.toString();
     }
 
     private void loadFromClasspath(Properties merged) {
@@ -207,9 +225,11 @@ public final class RuleConfigLoader {
         int negCacheMaxEntries = parsePositiveInt(KEY_NEG_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES);
         int negTtlSeconds = parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
         AuditConfig.ParseFailAction parseFailAction = parseFailAction(props);
+        boolean summaryLogEnabled = parseBoolean(KEY_SUMMARY_LOG_ENABLED, props, true);
 
         AuditConfig auditConfig = new AuditConfig(enabled, shadow, env, dbType,
-                cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction, configVersion);
+                cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction,
+                summaryLogEnabled, configVersion);
 
         Map<String, RuleConfig> rules = buildRuleConfigs(props, env);
         return new LoadedConfig(auditConfig, rules);
@@ -352,7 +372,7 @@ public final class RuleConfigLoader {
 
     private static ViolationLevel parseLevel(String ruleId, String value) {
         try {
-            return ViolationLevel.valueOf(value.trim().toUpperCase());
+            return ViolationLevel.valueOf(value.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("规则 " + ruleId + " level 非法值: " + value, e);
         }
@@ -415,7 +435,7 @@ public final class RuleConfigLoader {
             return AuditConfig.ParseFailAction.ALLOW;
         }
         try {
-            return AuditConfig.ParseFailAction.valueOf(v.trim().toUpperCase());
+            return AuditConfig.ParseFailAction.valueOf(v.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(KEY_PARSE_FAIL_ACTION + " 非法值: " + v, e);
         }

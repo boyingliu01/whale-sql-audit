@@ -94,6 +94,8 @@ public class WhaleAuditFilter extends FilterAdapter {
     private volatile ViolationReporter reporter;
     private volatile ScheduledExecutorService scheduler;
     private volatile String druidVersion = VERSION.getVersionNumber();
+    /** 周期汇总日志任务是否已调度（F5 开关观测口） */
+    private volatile boolean summaryLogScheduled;
 
     public WhaleAuditFilter() {
     }
@@ -144,22 +146,33 @@ public class WhaleAuditFilter extends FilterAdapter {
                     scheduledReloadCheck();
                 }
             }, RELOAD_CHECK_SECONDS, RELOAD_CHECK_SECONDS, TimeUnit.SECONDS);
-            scheduler.scheduleWithFixedDelay(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        AuditMetrics mm = metrics;
-                        if (mm != null) {
-                            mm.logSummary();
+            // F5：汇总日志受 summaryLogEnabled 开关控制（默认 true），false 不调度
+            if (ac.isSummaryLogEnabled()) {
+                scheduler.scheduleWithFixedDelay(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            AuditMetrics mm = metrics;
+                            if (mm != null) {
+                                mm.logSummary();
+                            }
+                        } catch (Throwable t) {
+                            LOG.debug("whaleAudit 指标汇总异常: {}", t.toString());
                         }
-                    } catch (Throwable t) {
-                        LOG.debug("whaleAudit 指标汇总异常: {}", t.toString());
                     }
-                }
-            }, AuditMetrics.SUMMARY_PERIOD_MINUTES, AuditMetrics.SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
+                }, AuditMetrics.SUMMARY_PERIOD_MINUTES, AuditMetrics.SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
+                this.summaryLogScheduled = true;
+            }
 
             LOG.info("whaleAudit filter 初始化完成: {}", ac);
         } catch (Throwable t) {
+            // M4：初始化失败时回收已创建的调度线程池
+            ScheduledExecutorService s = this.scheduler;
+            this.scheduler = null;
+            if (s != null) {
+                s.shutdownNow();
+            }
+            this.summaryLogScheduled = false;
             // 初始化失败 → 全量 fail-open：所有回调直接放行
             this.loader = null;
             LOG.error("whaleAudit filter 初始化失败，所有 SQL 直接放行（fail-open）", t);
@@ -202,9 +215,18 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
     }
 
+    /**
+     * 配置内容签名（F3）：仅由配置内容构成，排除 configVersion——版本号只在内容
+     * 变化时递增（RuleConfigLoader 侧守卫），签名不含版本可保证无变化 reload
+     * 比对恒等，缓存不被周期性误清。
+     */
     private String configSignature() {
         RuleConfigLoader.LoadedConfig lc = loader.current();
-        return lc.getAuditConfig().toString() + lc.getRules();
+        AuditConfig ac = lc.getAuditConfig();
+        return String.valueOf(ac.isEnabled()) + '|' + ac.isShadow() + '|' + ac.getEnv() + '|' + ac.getDbType()
+                + '|' + ac.getCacheMaxEntries() + '|' + ac.getNegativeCacheMaxEntries()
+                + '|' + ac.getNegativeCacheTtlSeconds() + '|' + ac.getParseFailAction()
+                + '|' + ac.isSummaryLogEnabled() + '|' + lc.getRules();
     }
 
     private void scheduledReloadCheck() {
@@ -563,20 +585,27 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
         String key = TemplateCache.buildKey(dbType, druidVersion, ac.getConfigVersion(), fingerprint);
         List<Violation> cached = templateCache.get(key);
+        AuditMetrics m = metrics;
         if (cached != null) {
             // 缓存命中：按缓存结论处置 + 值敏感规则（WH005）每次实判
-            metrics.incCacheHit();
+            if (m != null) {
+                m.incCacheHit();
+            }
             List<Violation> all = new ArrayList<Violation>(cached);
             all.addAll(runRules(st, dbType, lc, true, null));
             return dispose(all, lc, ac, fingerprint);
         }
-        metrics.incCacheMiss();
+        if (m != null) {
+            m.incCacheMiss();
+        }
         List<Violation> cacheableOut = new ArrayList<Violation>();
         violations = runRules(st, dbType, lc, false, cacheableOut);
         // 解析成功的语句写正缓存（仅可缓存规则的结论）；LRU 淘汰按差值同步到指标
         long evictionsBefore = templateCache.getEvictions();
         templateCache.put(key, cacheableOut);
-        metrics.incCacheEviction(templateCache.getEvictions() - evictionsBefore);
+        if (m != null) {
+            m.incCacheEviction(templateCache.getEvictions() - evictionsBefore);
+        }
         return dispose(violations, lc, ac, fingerprint);
     }
 
@@ -638,8 +667,11 @@ public class WhaleAuditFilter extends FilterAdapter {
     private SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig lc,
                                  AuditConfig ac, String fingerprint) {
         SQLException block = null;
+        AuditMetrics m = metrics;
         for (Violation v : violations) {
-            metrics.incViolation(v.getRuleId(), v.getLevel());
+            if (m != null) {
+                m.incViolation(v.getRuleId(), v.getLevel());
+            }
             Violation enriched = withFingerprint(v, fingerprint);
             if (v.getLevel() == ViolationLevel.WARN) {
                 reporter.report(enriched);
@@ -647,7 +679,9 @@ public class WhaleAuditFilter extends FilterAdapter {
                 RuleConfig rc = lc.getRuleConfig(v.getRuleId());
                 boolean effective = ac.isBlockingEffective() && rc != null && !rc.isShadow();
                 if (effective) {
-                    metrics.incBlocked();
+                    if (m != null) {
+                        m.incBlocked();
+                    }
                     reporter.report(enriched);
                     block = new SQLException(
                             "whaleAudit 阻断 | ruleId=" + v.getRuleId()
@@ -658,7 +692,9 @@ public class WhaleAuditFilter extends FilterAdapter {
                             BLOCK_SQLSTATE, BLOCK_VENDOR_CODE);
                 } else {
                     // shadow / prod 强制观测：只计数不阻断
-                    metrics.incShadow();
+                    if (m != null) {
+                        m.incShadow();
+                    }
                     reporter.report(enriched);
                 }
             }
@@ -685,12 +721,25 @@ public class WhaleAuditFilter extends FilterAdapter {
                 .build();
     }
 
-    /** 解析失败处置：默认 ALLOW；配置 BLOCK 时阻断（同 93001/WA001 语义） */
+    /**
+     * 解析失败处置：默认 ALLOW；配置 BLOCK 且阻断真实生效（isBlockingEffective）时
+     * 阻断（同 93001/WA001 语义）。prod/shadow 强制观测（G1）时降级：不阻断，
+     * warn 记录 + shadow 计数（与违规 error 处置同口径）。
+     */
     private SQLException parseFailResult(AuditConfig ac, String sql) {
         if (ac.getParseFailAction() == AuditConfig.ParseFailAction.BLOCK) {
-            return new SQLException(
-                    "whaleAudit 阻断（解析失败，parseFailAction=BLOCK） | sample=\"" + truncate(sql) + "\"",
-                    BLOCK_SQLSTATE, BLOCK_VENDOR_CODE);
+            if (ac.isBlockingEffective()) {
+                return new SQLException(
+                        "whaleAudit 阻断（解析失败，parseFailAction=BLOCK） | sample=\"" + truncate(sql) + "\"",
+                        BLOCK_SQLSTATE, BLOCK_VENDOR_CODE);
+            }
+            // prod 只观测不阻断（G1）：降级为 shadow 计数 + warn 日志
+            AuditMetrics m = metrics;
+            if (m != null) {
+                m.incShadow();
+            }
+            LOG.warn("whaleAudit 解析失败配置 parseFailAction=BLOCK，但阻断未生效（prod/shadow 强制观测），"
+                    + "降级放行 | sample=\"{}\"", truncate(sql));
         }
         return null;
     }
@@ -722,6 +771,11 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     public AuditMetrics getMetrics() {
         return metrics;
+    }
+
+    /** 周期汇总日志任务是否已调度（summaryLogEnabled=false 时为 false） */
+    boolean summaryLogScheduled() {
+        return summaryLogScheduled;
     }
 
     TemplateCache templateCache() {

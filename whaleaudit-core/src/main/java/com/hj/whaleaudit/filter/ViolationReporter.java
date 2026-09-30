@@ -5,7 +5,8 @@ import com.hj.whaleaudit.cache.NegativeCache;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
@@ -38,8 +39,19 @@ public class ViolationReporter {
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
 
-    private final Map<String, Window> windows = new HashMap<String, Window>();
+    /** 窗口表默认容量上限（防指纹基数爆炸时无界增长） */
+    public static final int DEFAULT_MAX_WINDOWS = 5000;
+
+    /**
+     * 限流窗口表：LinkedHashMap(accessOrder=true) LRU 有界。
+     * 超上限时先惰性清理已过期窗口，仍超则淘汰最旧（最久未访问）窗口。
+     */
+    private final LinkedHashMap<String, Window> windows =
+            new LinkedHashMap<String, Window>(16, 0.75f, true);
+    private final int maxWindows;
     private final LongSupplier clock;
+
+    private long evictions;
 
     private static final class Window {
         long start;
@@ -48,11 +60,24 @@ public class ViolationReporter {
     }
 
     public ViolationReporter() {
-        this(System::currentTimeMillis);
+        this(DEFAULT_MAX_WINDOWS, System::currentTimeMillis);
+    }
+
+    public ViolationReporter(int maxWindows) {
+        this(maxWindows, System::currentTimeMillis);
     }
 
     /** 测试可注入时钟 */
     public ViolationReporter(LongSupplier clock) {
+        this(DEFAULT_MAX_WINDOWS, clock);
+    }
+
+    /** 容量上限可配 + 测试可注入时钟 */
+    public ViolationReporter(int maxWindows, LongSupplier clock) {
+        if (maxWindows <= 0) {
+            throw new IllegalArgumentException("maxWindows 必须为正整数: " + maxWindows);
+        }
+        this.maxWindows = maxWindows;
         this.clock = clock;
     }
 
@@ -72,6 +97,7 @@ public class ViolationReporter {
         fresh.start = now();
         fresh.lastSuppressed = w == null ? 0 : w.suppressed;
         windows.put(key, fresh);
+        enforceCapacity();
 
         VIOLATION_LOG.warn("whaleAudit violation | ruleId={} | level={} | fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}",
                 v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
@@ -95,6 +121,7 @@ public class ViolationReporter {
         fresh.start = now();
         fresh.lastSuppressed = w == null ? 0 : w.suppressed;
         windows.put(key, fresh);
+        enforceCapacity();
 
         String sample = sql.length() > SAMPLE_SQL_MAX_LEN
                 ? sql.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : sql;
@@ -109,6 +136,44 @@ public class ViolationReporter {
             return w;
         }
         return null;
+    }
+
+    /**
+     * 容量守卫（F2）：超上限时先清理全部已过期窗口（不计淘汰），仍超则淘汰最旧
+     * （accessOrder 下迭代序 = 最久未访问优先）。调用方持有实例锁，无需额外同步。
+     */
+    private void enforceCapacity() {
+        if (windows.size() <= maxWindows) {
+            return;
+        }
+        long now = now();
+        Iterator<Map.Entry<String, Window>> it = windows.entrySet().iterator();
+        while (it.hasNext()) {
+            if (now - it.next().getValue().start >= WINDOW_MILLIS) {
+                it.remove(); // 过期窗口：惰性清理，不算淘汰
+            }
+        }
+        while (windows.size() > maxWindows) {
+            Iterator<Map.Entry<String, Window>> eldest = windows.entrySet().iterator();
+            eldest.next();
+            eldest.remove();
+            evictions++;
+        }
+    }
+
+    /** 当前窗口数（观测/测试用） */
+    public synchronized int windowCount() {
+        return windows.size();
+    }
+
+    /** 容量上限 */
+    public int getMaxWindows() {
+        return maxWindows;
+    }
+
+    /** 淘汰计数：超上限且惰性清理后仍超时被移出的窗口数 */
+    public synchronized long getEvictions() {
+        return evictions;
     }
 
     private long now() {

@@ -28,7 +28,9 @@ import java.util.Set;
  * <p>判定口径（设计 §4）：WHERE 条件中函数调用（含聚合，{@link SQLMethodInvokeExpr}
  * 及其子类 {@link SQLAggregateExpr}）的<b>直接参数</b>为列引用
  * （{@link SQLIdentifierExpr}/{@link SQLPropertyExpr}）时判违规——函数包裹导致列上
- * 索引失效。嵌套函数只报最内层直接包裹者一处。</p>
+ * 索引失效。嵌套函数只报最内层直接包裹者一处。仅判定 WHERE 上下文（F4）：
+ * HAVING（如 {@code HAVING COUNT(id) > 1}）与 JOIN ON（如 {@code ON UPPER(u.b) = ?}）
+ * 中的聚合/函数不参与索引选择，不判。UPDATE/DELETE 的 WHERE 同属 WHERE 上下文仍判。</p>
  *
  * <p>豁免与边界：无参函数（{@code NOW()} / Oracle {@code SYSDATE}→OracleSysdateExpr）
  * 不含列参数不判；Oracle {@code (+)} 外连接（OracleOuterExpr 包裹，非函数）不判；
@@ -58,6 +60,10 @@ public class Whale006FunctionWrappedColumn implements WhaleRule {
         RuleSupport.walkStatement(root, new RuleSupport.Walker() {
             @Override
             void onExpr(SQLExpr e) {
+                // F4：仅 WHERE 上下文判定——HAVING/JOIN ON 中的聚合与函数不参与索引选择
+                if (currentExprContext() != RuleSupport.Walker.ExprContext.WHERE) {
+                    return;
+                }
                 if (!(e instanceof SQLMethodInvokeExpr)) {
                     // CAST / PGTypeCastExpr / OracleOuterExpr 等均非函数调用，不判
                     return;

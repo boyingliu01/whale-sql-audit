@@ -82,4 +82,47 @@ class RuleSupportUnknownNodeTest {
         com.alibaba.druid.sql.ast.SQLExpr unknown = mock(com.alibaba.druid.sql.ast.SQLExpr.class);
         RuleSupport.walkExpr(unknown, new RuleSupport.Walker());
     }
+
+    @Test
+    void pgBooleanExprIsKnownLeaf() {
+        // M3：PG WHERE a = TRUE 的 SQLBooleanExpr 不再计 unknown（G4 信号污染）。
+        // 定点遍历 WHERE 表达式子树（整句 walk 会触达表源等非表达式节点，超出本测试口径）。
+        final AtomicInteger count = new AtomicInteger();
+        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            @Override
+            public void onUnknownNode(String nodeType) {
+                count.incrementAndGet();
+            }
+        });
+
+        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
+                .parseSingleStatement("SELECT * FROM t WHERE a = TRUE", com.alibaba.druid.DbType.postgresql);
+        com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
+                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
+                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+        RuleSupport.walkExpr(block.getWhere(), new RuleSupport.Walker());
+
+        assertThat(count.get()).isZero();
+    }
+
+    @Test
+    void oracleOuterExprIsKnownLeaf() {
+        // M3：Oracle (+) 的 OracleOuterExpr 不再计 unknown（定点遍历 WHERE 表达式子树）
+        final AtomicInteger count = new AtomicInteger();
+        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            @Override
+            public void onUnknownNode(String nodeType) {
+                count.incrementAndGet();
+            }
+        });
+
+        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
+                .parseSingleStatement("SELECT * FROM t WHERE e.col(+) IS NOT NULL", com.alibaba.druid.DbType.oracle);
+        com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
+                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
+                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+        RuleSupport.walkExpr(block.getWhere(), new RuleSupport.Walker());
+
+        assertThat(count.get()).isZero();
+    }
 }

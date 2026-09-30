@@ -311,6 +311,61 @@ class RuleConfigLoaderTest {
         assertThat(c1.getAuditConfig().getConfigVersion()).isEqualTo(1L);
     }
 
+    // ---------- F3：无变化 reload 不递增 configVersion ----------
+
+    @Test
+    void reloadWithoutChangeKeepsVersion() throws IOException {
+        File ext = newFile("whale-nochange.properties");
+        write(ext, RULE_KEY_PREFIX + "WH001.level=warn\n");
+        System.setProperty(SYS_PROP, ext.getAbsolutePath());
+
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+        loader.current();
+        long v1 = loader.current().getAuditConfig().getConfigVersion();
+
+        // 无变化 reload 两次：版本不变
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getAuditConfig().getConfigVersion()).isEqualTo(v1);
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getAuditConfig().getConfigVersion()).isEqualTo(v1);
+
+        // 外部文件真实改动：版本递增
+        write(ext, RULE_KEY_PREFIX + "WH001.level=error\n");
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getAuditConfig().getConfigVersion()).isEqualTo(v1 + 1);
+    }
+
+    @Test
+    void commentOnlyChangeKeepsVersion() throws IOException {
+        // Properties 注释行不进入 merged 内容：内容签名不变 → 版本不递增
+        File ext = newFile("whale-comment.properties");
+        write(ext, RULE_KEY_PREFIX + "WH001.level=warn\n");
+        System.setProperty(SYS_PROP, ext.getAbsolutePath());
+
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+        loader.current();
+        long v1 = loader.current().getAuditConfig().getConfigVersion();
+
+        write(ext, "# just a comment\n" + RULE_KEY_PREFIX + "WH001.level=warn\n");
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getAuditConfig().getConfigVersion()).isEqualTo(v1);
+    }
+
+    // ---------- F5：summaryLogEnabled 配置 ----------
+
+    @Test
+    void summaryLogEnabledDefaultsTrue() {
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+        assertThat(loader.load().getAuditConfig().isSummaryLogEnabled()).isTrue();
+    }
+
+    @Test
+    void summaryLogEnabledParsesFalse() {
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH,
+                props(RuleConfigLoader.KEY_SUMMARY_LOG_ENABLED, "false"));
+        assertThat(loader.load().getAuditConfig().isSummaryLogEnabled()).isFalse();
+    }
+
     // ---------- helpers ----------
 
     private static final String RULE_KEY_PREFIX = RuleConfigLoader.RULE_KEY_PREFIX;

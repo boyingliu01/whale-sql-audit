@@ -391,6 +391,106 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
+    // ---------- F1：parseFailAction=BLOCK 受 prod shadow 不变量约束 ----------
+
+    @Test
+    void prodParseFailBlockDegradesToShadowInsteadOfBlocking() throws Exception {
+        // prod 强制 shadow=true → isBlockingEffective()=false → BLOCK 降级：不抛异常，shadow 计数
+        Properties overrides = new Properties();
+        overrides.setProperty("whale.audit.env", "prod");
+        overrides.setProperty("whale.audit.shadow", "true"); // 显式 true，避免与 harness 默认 false 触发 G1 fail-fast
+        overrides.setProperty(RuleConfigLoader.KEY_PARSE_FAIL_ACTION, "BLOCK");
+        Harness h = harness("f1a", overrides, "");
+        initTable(h);
+
+        Connection conn = h.ds.getConnection();
+        try {
+            Statement st = conn.createStatement();
+            long parseFails = h.metrics.getParseFailCount();
+            long shadows = h.metrics.getShadowCount();
+
+            try {
+                st.execute("BEGIN plsql_proc(1); END;"); // mysql 方言解析失败
+            } catch (SQLException e) {
+                // 允许 H2 语法错误，但绝不可能是审计阻断（G1：prod 只观测不阻断）
+                assertThat(e.getErrorCode()).isNotEqualTo(93001);
+                assertThat(e.getSQLState()).isNotEqualTo("WA001");
+            }
+            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 1);
+            assertThat(h.metrics.getShadowCount()).isEqualTo(shadows + 1);
+            st.close();
+        } finally {
+            conn.close();
+        }
+    }
+
+    @Test
+    void parseFailBlockThrowsWhenBlockingEffective() throws Exception {
+        // test 环境 + shadow=false → 阻断真实生效 → 解析失败按 93001/WA001 抛出
+        Properties overrides = new Properties();
+        overrides.setProperty(RuleConfigLoader.KEY_PARSE_FAIL_ACTION, "BLOCK");
+        Harness h = harness("f1b", overrides, "");
+        initTable(h);
+
+        Connection conn = h.ds.getConnection();
+        try {
+            Statement st = conn.createStatement();
+            assertThatThrownBy(() -> st.execute("BEGIN plsql_proc(1); END;"))
+                    .isInstanceOf(SQLException.class)
+                    .satisfies(e -> {
+                        SQLException se = (SQLException) e;
+                        assertThat(se.getErrorCode()).isEqualTo(93001);
+                        assertThat(se.getSQLState()).isEqualTo("WA001");
+                    });
+            st.close();
+        } finally {
+            conn.close();
+        }
+    }
+
+    // ---------- F3：无变化 reload 不清缓存 ----------
+
+    @Test
+    void noChangeReloadDoesNotClearCaches() throws Exception {
+        Harness h = harness("f3", null, "");
+        initTable(h);
+
+        Connection conn = h.ds.getConnection();
+        try {
+            Statement st = conn.createStatement();
+            st.executeQuery("SELECT id FROM t WHERE id = 1").close(); // miss + 写入模板缓存
+            int sizeBefore = h.filter.templateCache().size();
+            assertThat(sizeBefore).isGreaterThan(0);
+
+            h.filter.reload(); // 配置无变化
+
+            // 缓存不被清空，同 SQL 仍命中
+            assertThat(h.filter.templateCache().size()).isEqualTo(sizeBefore);
+            long hitsBefore = h.metrics.getCacheHits();
+            st.executeQuery("SELECT id FROM t WHERE id = 1").close();
+            assertThat(h.metrics.getCacheHits()).isEqualTo(hitsBefore + 1);
+            st.close();
+        } finally {
+            conn.close();
+        }
+    }
+
+    // ---------- F5：summaryLogEnabled 开关 ----------
+
+    @Test
+    void summaryLogDisabledDoesNotScheduleSummaryTask() throws Exception {
+        Properties overrides = new Properties();
+        overrides.setProperty(RuleConfigLoader.KEY_SUMMARY_LOG_ENABLED, "false");
+        Harness h = harness("f5a", overrides, "");
+        assertThat(h.filter.summaryLogScheduled()).isFalse();
+    }
+
+    @Test
+    void summaryLogEnabledByDefaultSchedulesSummaryTask() throws Exception {
+        Harness h = harness("f5b", null, "");
+        assertThat(h.filter.summaryLogScheduled()).isTrue();
+    }
+
     // ---------- 场景 9：8 线程混合查询 p99 延迟基准（记录口径） ----------
 
     @Test

@@ -36,7 +36,9 @@ public final class AuditConfig {
     private final int negativeCacheMaxEntries;
     private final int negativeCacheTtlSeconds;
     private final ParseFailAction parseFailAction;
-    /** 配置版本号：每次成功加载/热加载递增，参与缓存键，热加载后缓存整体失效 */
+    /** 周期指标汇总日志开关（F5）：false 时 filter 不调度汇总线程 */
+    private final boolean summaryLogEnabled;
+    /** 配置版本号：仅在配置内容真实变化时递增，参与缓存键，热加载内容变化后缓存整体失效 */
     private final long configVersion;
 
     public AuditConfig(boolean enabled,
@@ -48,6 +50,20 @@ public final class AuditConfig {
                        int negativeCacheTtlSeconds,
                        ParseFailAction parseFailAction,
                        long configVersion) {
+        this(enabled, shadow, env, dbType, cacheMaxEntries, negativeCacheMaxEntries,
+                negativeCacheTtlSeconds, parseFailAction, true, configVersion);
+    }
+
+    public AuditConfig(boolean enabled,
+                       boolean shadow,
+                       Env env,
+                       DbType dbType,
+                       int cacheMaxEntries,
+                       int negativeCacheMaxEntries,
+                       int negativeCacheTtlSeconds,
+                       ParseFailAction parseFailAction,
+                       boolean summaryLogEnabled,
+                       long configVersion) {
         this.enabled = enabled;
         this.shadow = shadow;
         this.env = env == null ? Env.PROD : env;
@@ -56,6 +72,7 @@ public final class AuditConfig {
         this.negativeCacheMaxEntries = negativeCacheMaxEntries;
         this.negativeCacheTtlSeconds = negativeCacheTtlSeconds;
         this.parseFailAction = parseFailAction;
+        this.summaryLogEnabled = summaryLogEnabled;
         this.configVersion = configVersion;
     }
 
@@ -99,6 +116,10 @@ public final class AuditConfig {
         return parseFailAction;
     }
 
+    public boolean isSummaryLogEnabled() {
+        return summaryLogEnabled;
+    }
+
     public long getConfigVersion() {
         return configVersion;
     }
@@ -108,6 +129,7 @@ public final class AuditConfig {
         return "AuditConfig{enabled=" + enabled + ", shadow=" + shadow + ", env=" + env + ", dbType=" + dbType
                 + ", cacheMaxEntries=" + cacheMaxEntries + ", negativeCacheMaxEntries=" + negativeCacheMaxEntries
                 + ", negativeCacheTtlSeconds=" + negativeCacheTtlSeconds
-                + ", parseFailAction=" + parseFailAction + ", configVersion=" + configVersion + '}';
+                + ", parseFailAction=" + parseFailAction + ", summaryLogEnabled=" + summaryLogEnabled
+                + ", configVersion=" + configVersion + '}';
     }
 }
