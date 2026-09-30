@@ -1,2 +1,4 @@
 .worktrees/
 .sprint-state/
+.quality-history.jsonl
+.xp-gate/
