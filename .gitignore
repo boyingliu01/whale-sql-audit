@@ -10,3 +10,6 @@ target/
 
 # 钩子 java.sh 适配器生成的本地 maven 仓库，禁止入库
 repository/
+
+# delphi 走查证据仅本地保留（pre-push 钩子按工作区副本与 HEAD 校验，进 git 必然 head 漂移）
+.code-walkthrough-result.json
