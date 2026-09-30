@@ -1,6 +1,7 @@
 package com.hj.whaleaudit.config;
 
 import com.alibaba.druid.DbType;
+import com.hj.whaleaudit.api.GovernanceMode;
 
 /**
  * 全局审计配置（不可变；热加载时整体替换）。
@@ -38,6 +39,8 @@ public final class AuditConfig {
     private final ParseFailAction parseFailAction;
     /** 周期指标汇总日志开关（F5）：false 时 filter 不调度汇总线程 */
     private final boolean summaryLogEnabled;
+    /** 全局治理模式（REQ-G1）：OFF 行为与 v0.1 一致；BASELINE 时未提升规则有效级别封顶 WARN */
+    private final GovernanceMode governanceMode;
     /** 配置版本号：仅在配置内容真实变化时递增，参与缓存键，热加载内容变化后缓存整体失效 */
     private final long configVersion;
 
@@ -64,6 +67,22 @@ public final class AuditConfig {
                        ParseFailAction parseFailAction,
                        boolean summaryLogEnabled,
                        long configVersion) {
+        this(enabled, shadow, env, dbType, cacheMaxEntries, negativeCacheMaxEntries,
+                negativeCacheTtlSeconds, parseFailAction, summaryLogEnabled,
+                GovernanceMode.OFF, configVersion);
+    }
+
+    public AuditConfig(boolean enabled,
+                       boolean shadow,
+                       Env env,
+                       DbType dbType,
+                       int cacheMaxEntries,
+                       int negativeCacheMaxEntries,
+                       int negativeCacheTtlSeconds,
+                       ParseFailAction parseFailAction,
+                       boolean summaryLogEnabled,
+                       GovernanceMode governanceMode,
+                       long configVersion) {
         this.enabled = enabled;
         this.shadow = shadow;
         this.env = env == null ? Env.PROD : env;
@@ -73,6 +92,7 @@ public final class AuditConfig {
         this.negativeCacheTtlSeconds = negativeCacheTtlSeconds;
         this.parseFailAction = parseFailAction;
         this.summaryLogEnabled = summaryLogEnabled;
+        this.governanceMode = governanceMode == null ? GovernanceMode.OFF : governanceMode;
         this.configVersion = configVersion;
     }
 
@@ -120,6 +140,11 @@ public final class AuditConfig {
         return summaryLogEnabled;
     }
 
+    /** 全局治理模式（REQ-G1），缺省 OFF */
+    public GovernanceMode getGovernanceMode() {
+        return governanceMode;
+    }
+
     public long getConfigVersion() {
         return configVersion;
     }
@@ -130,6 +155,7 @@ public final class AuditConfig {
                 + ", cacheMaxEntries=" + cacheMaxEntries + ", negativeCacheMaxEntries=" + negativeCacheMaxEntries
                 + ", negativeCacheTtlSeconds=" + negativeCacheTtlSeconds
                 + ", parseFailAction=" + parseFailAction + ", summaryLogEnabled=" + summaryLogEnabled
+                + ", governanceMode=" + governanceMode
                 + ", configVersion=" + configVersion + '}';
     }
 }

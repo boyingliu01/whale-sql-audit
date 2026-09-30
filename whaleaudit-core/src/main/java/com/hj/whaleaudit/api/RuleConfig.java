@@ -15,6 +15,8 @@ public final class RuleConfig {
     private final boolean shadow;
     private final boolean enabled;
     private final Set<String> tableWhitelist;
+    /** 治理阶段：baseline（观测封顶）/ enforced（已提升）；由加载器推导或显式配置 */
+    private final RuleGovernance governance;
     /** 原始参数表（阈值等），通过类型安全 getter 读取 */
     private final Map<String, String> params;
 
@@ -24,10 +26,21 @@ public final class RuleConfig {
                       boolean enabled,
                       Set<String> tableWhitelist,
                       Map<String, String> params) {
+        this(ruleId, level, shadow, enabled, tableWhitelist, RuleGovernance.ENFORCED, params);
+    }
+
+    public RuleConfig(String ruleId,
+                      ViolationLevel level,
+                      boolean shadow,
+                      boolean enabled,
+                      Set<String> tableWhitelist,
+                      RuleGovernance governance,
+                      Map<String, String> params) {
         this.ruleId = ruleId;
         this.level = level;
         this.shadow = shadow;
         this.enabled = enabled;
+        this.governance = governance == null ? RuleGovernance.ENFORCED : governance;
         this.tableWhitelist = tableWhitelist == null
                 ? Collections.<String>emptySet() : Collections.unmodifiableSet(tableWhitelist);
         this.params = params == null
@@ -48,6 +61,11 @@ public final class RuleConfig {
 
     public boolean isEnabled() {
         return enabled;
+    }
+
+    /** 治理阶段（文件配置推导值；运行期 override 由 GovernanceController 管理） */
+    public RuleGovernance getGovernance() {
+        return governance;
     }
 
     /** 表名白名单（WH001 逃生门），不可变集合 */
@@ -102,6 +120,7 @@ public final class RuleConfig {
     @Override
     public String toString() {
         return "RuleConfig{ruleId='" + ruleId + "', level=" + level + ", shadow=" + shadow
-                + ", enabled=" + enabled + ", tableWhitelist=" + tableWhitelist + ", params=" + params + '}';
+                + ", enabled=" + enabled + ", governance=" + governance
+                + ", tableWhitelist=" + tableWhitelist + ", params=" + params + '}';
     }
 }

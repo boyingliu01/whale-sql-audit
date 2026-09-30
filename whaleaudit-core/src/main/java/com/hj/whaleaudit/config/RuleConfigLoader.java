@@ -1,7 +1,9 @@
 package com.hj.whaleaudit.config;
 
 import com.alibaba.druid.DbType;
+import com.hj.whaleaudit.api.GovernanceMode;
 import com.hj.whaleaudit.api.RuleConfig;
+import com.hj.whaleaudit.api.RuleGovernance;
 import com.hj.whaleaudit.api.ViolationLevel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +48,8 @@ public final class RuleConfigLoader {
     public static final String KEY_NEG_TTL_SECONDS = "whale.audit.negativeCacheTtlSeconds";
     public static final String KEY_PARSE_FAIL_ACTION = "whale.audit.parseFailAction";
     public static final String KEY_SUMMARY_LOG_ENABLED = "whale.audit.summaryLogEnabled";
+    /** 全局治理模式（REQ-G1）：off|baseline，缺省 off，非法值 fail-fast */
+    public static final String KEY_GOVERNANCE_MODE = "whale.audit.governance.mode";
     public static final String RULE_KEY_PREFIX = "whale.audit.rule.";
 
     private static final Set<String> SUPPORTED_DB_TYPES;
@@ -78,6 +82,8 @@ public final class RuleConfigLoader {
     private static final String PROP_ENABLED = "enabled";
     private static final String PROP_SHADOW = "shadow";
     private static final String PROP_TABLE_WHITELIST = "tableWhitelist";
+    /** 规则级治理阶段（REQ-G2）：baseline|enforced，缺省由全局 mode 推导 */
+    private static final String PROP_GOVERNANCE = "governance";
 
     private final String classpathResource;
     private final Properties jdbcParams;
@@ -226,13 +232,37 @@ public final class RuleConfigLoader {
         int negTtlSeconds = parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
         AuditConfig.ParseFailAction parseFailAction = parseFailAction(props);
         boolean summaryLogEnabled = parseBoolean(KEY_SUMMARY_LOG_ENABLED, props, true);
+        GovernanceMode governanceMode = parseGovernanceMode(props);
 
         AuditConfig auditConfig = new AuditConfig(enabled, shadow, env, dbType,
                 cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction,
-                summaryLogEnabled, configVersion);
+                summaryLogEnabled, governanceMode, configVersion);
 
-        Map<String, RuleConfig> rules = buildRuleConfigs(props, env);
+        Map<String, RuleConfig> rules = buildRuleConfigs(props, env, governanceMode);
         return new LoadedConfig(auditConfig, rules);
+    }
+
+    /**
+     * 全局治理模式解析（REQ-G1）：缺省 OFF（治理关闭行为与 v0.1 一致）；
+     * 非法值 fail-fast（fail-closed：拒绝带病配置启动）。
+     */
+    private GovernanceMode parseGovernanceMode(Properties props) {
+        String v = props.getProperty(KEY_GOVERNANCE_MODE);
+        if (v == null || v.trim().isEmpty()) {
+            return GovernanceMode.OFF;
+        }
+        return parseGovernanceModeStrict(KEY_GOVERNANCE_MODE, v);
+    }
+
+    private static GovernanceMode parseGovernanceModeStrict(String key, String raw) {
+        String name = raw.trim().toLowerCase(Locale.ROOT);
+        if (GovernanceMode.OFF.name().equalsIgnoreCase(name)) {
+            return GovernanceMode.OFF;
+        }
+        if (GovernanceMode.BASELINE.name().equalsIgnoreCase(name)) {
+            return GovernanceMode.BASELINE;
+        }
+        throw new IllegalArgumentException(key + " 非法值: " + raw + "（支持 off/baseline）");
     }
 
     /**
@@ -292,7 +322,7 @@ public final class RuleConfigLoader {
         throw new IllegalArgumentException(key + " 非法布尔值: " + raw);
     }
 
-    private Map<String, RuleConfig> buildRuleConfigs(Properties props, AuditConfig.Env env) {
+    private Map<String, RuleConfig> buildRuleConfigs(Properties props, AuditConfig.Env env, GovernanceMode mode) {
         Map<String, Map<String, String>> byRule = new TreeMap<String, Map<String, String>>();
         for (String key : props.stringPropertyNames()) {
             if (!key.startsWith(RULE_KEY_PREFIX)) {
@@ -317,16 +347,21 @@ public final class RuleConfigLoader {
         // 已知规则即使无配置也给默认 RuleConfig
         for (String known : DEFAULT_RULE_LEVELS.keySet()) {
             Map<String, String> m = byRule.remove(known);
-            rules.put(known, buildRuleConfig(known, m, env));
+            rules.put(known, buildRuleConfig(known, m, env, mode));
         }
-        // 未知规则 ID：有 level 就接受，无 level fail-fast
+        // 未知规则 ID：有 level 就接受，无 level fail-fast；
+        // 例外（S10 孤儿无害）：仅配 governance（如状态文件遗留键回灌）时静默跳过
         for (Map.Entry<String, Map<String, String>> e : byRule.entrySet()) {
-            rules.put(e.getKey(), buildRuleConfig(e.getKey(), e.getValue(), env));
+            Map<String, String> m = e.getValue();
+            if (!m.containsKey(PROP_LEVEL) && m.containsKey(PROP_GOVERNANCE) && m.size() == 1) {
+                continue;
+            }
+            rules.put(e.getKey(), buildRuleConfig(e.getKey(), m, env, mode));
         }
         return rules;
     }
 
-    private RuleConfig buildRuleConfig(String ruleId, Map<String, String> m, AuditConfig.Env env) {
+    private RuleConfig buildRuleConfig(String ruleId, Map<String, String> m, AuditConfig.Env env, GovernanceMode mode) {
         if (m == null) {
             m = Collections.emptyMap();
         }
@@ -348,6 +383,14 @@ public final class RuleConfigLoader {
         if (env == AuditConfig.Env.PROD && ruleShadow != shadow) {
             LOG.warn("whaleAudit 规则 {} 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）", ruleId);
         }
+        // 治理阶段（REQ-G2）：显式配置 > 全局 mode 默认推导（baseline→BASELINE，否则 ENFORCED）
+        RuleGovernance governance;
+        String govStr = m.get(PROP_GOVERNANCE);
+        if (govStr != null && !govStr.trim().isEmpty()) {
+            governance = parseRuleGovernance(ruleId, govStr);
+        } else {
+            governance = mode == GovernanceMode.BASELINE ? RuleGovernance.BASELINE : RuleGovernance.ENFORCED;
+        }
 
         Set<String> whitelist = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         String wl = m.get(PROP_TABLE_WHITELIST);
@@ -362,12 +405,25 @@ public final class RuleConfigLoader {
         Map<String, String> params = new LinkedHashMap<String, String>();
         for (Map.Entry<String, String> e : m.entrySet()) {
             String k = e.getKey();
-            if (PROP_LEVEL.equals(k) || PROP_ENABLED.equals(k) || PROP_SHADOW.equals(k) || PROP_TABLE_WHITELIST.equals(k)) {
+            if (PROP_LEVEL.equals(k) || PROP_ENABLED.equals(k) || PROP_SHADOW.equals(k)
+                    || PROP_TABLE_WHITELIST.equals(k) || PROP_GOVERNANCE.equals(k)) {
                 continue;
             }
             params.put(k, e.getValue());
         }
-        return new RuleConfig(ruleId, level, shadow, enabled, whitelist, params);
+        return new RuleConfig(ruleId, level, shadow, enabled, whitelist, governance, params);
+    }
+
+    private static RuleGovernance parseRuleGovernance(String ruleId, String value) {
+        String name = value.trim().toLowerCase(Locale.ROOT);
+        if (RuleGovernance.BASELINE.name().equalsIgnoreCase(name)) {
+            return RuleGovernance.BASELINE;
+        }
+        if (RuleGovernance.ENFORCED.name().equalsIgnoreCase(name)) {
+            return RuleGovernance.ENFORCED;
+        }
+        throw new IllegalArgumentException("规则 " + ruleId + " governance 非法值: " + value
+                + "（支持 baseline/enforced）");
     }
 
     private static ViolationLevel parseLevel(String ruleId, String value) {

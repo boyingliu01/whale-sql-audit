@@ -5,7 +5,12 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.alibaba.druid.pool.DruidDataSource;
+import com.hj.whaleaudit.api.RuleGovernance;
+import com.hj.whaleaudit.api.ViolationLevel;
 import com.hj.whaleaudit.filter.WhaleAuditFilter;
+import com.hj.whaleaudit.governance.GovernanceController;
+import com.hj.whaleaudit.governance.GovernanceRollup;
+import com.hj.whaleaudit.governance.RuleGovernanceStatus;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
@@ -24,14 +29,17 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 4 场景可重放演示 harness（设计 §7 断言清单，CI 可跑）。
+ * 5 场景可重放演示 harness（设计 §7 断言清单，CI 可跑）。
  *
  * <ul>
  *   <li>场景 1 warn 日志 → 断言 whale.audit.violation 输出含 ruleId/指纹字段；</li>
  *   <li>场景 2 error 阻断 → 断言 SQLException vendorCode=93001 &amp; SQLState=WA001
  *       &amp; 消息含规则 ID（外部配置文件运行期切换 WH001=error + shadow=false）；</li>
  *   <li>场景 3 解析失败放行 → 断言业务正常返回 + whale.audit.parse WARN 限流 1 条；</li>
- *   <li>场景 4 配置外部覆盖 → 断言外部文件覆盖 classpath 默认级别生效（含恢复）。</li>
+ *   <li>场景 4 配置外部覆盖 → 断言外部文件覆盖 classpath 默认级别生效（含恢复）；</li>
+ *   <li>场景 5 分阶段治理端到端 → 先告警（baseline 封顶 ERROR→WARN 不阻断）→
+ *       按类型归并（rollup + 基线增量）→ 运行期逐类型提升 enforced（真实阻断）→
+ *       回退 baseline（恢复告警态），全程经 GovernanceController 热操作。</li>
  * </ul>
  *
  * <p><b>可重放</b>：每个场景独立 attach/detach 日志 appender、独立恢复配置状态；
@@ -77,6 +85,9 @@ public class WhaleAuditDemoHarness {
         }
         if (only.isEmpty() || only.contains("scenario4")) {
             scenario4ExternalOverrideLevel();
+        }
+        if (only.isEmpty() || only.contains("scenario5")) {
+            scenario5GovernanceRollout();
         }
     }
 
@@ -198,6 +209,92 @@ public class WhaleAuditDemoHarness {
             clearExternalConfig();
             detach(appender, "whale.audit.violation");
         }
+    }
+
+    // ---------------------------------------------------------------
+    // 场景 5：分阶段治理端到端（先告警 → 归并 → 逐类型提升阻断 → 回退）
+    // ---------------------------------------------------------------
+
+    public void scenario5GovernanceRollout() throws Exception {
+        GovernanceController gc = filter.getGovernanceController();
+        assertThat(gc).as("场景5：治理控制器应已随 filter 初始化").isNotNull();
+        long blockedBefore = filter.getMetrics().getBlockedCount();
+
+        // 外部配置：治理 baseline + WH001=error + shadow=false（治理封顶使 ERROR→WARN 先告警）
+        writeExternalConfig("whale.audit.governance.mode=baseline",
+                            "whale.audit.rule.WH001.level=error",
+                            "whale.audit.shadow=false");
+        try {
+            filter.reload();
+
+            // ===== 第①步 先告警：baseline 封顶，error 规则不阻断 =====
+            long warnBefore = warnCount("WH001");
+            try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+                st.executeUpdate("DELETE FROM whale_demo_t"); // 不抛异常
+            }
+            assertThat(filter.getMetrics().getBlockedCount())
+                    .as("场景5①：baseline 先告警不阻断").isEqualTo(blockedBefore);
+            assertThat(warnCount("WH001")).as("场景5①：封顶后计 WH001|WARN").isEqualTo(warnBefore + 1);
+            RuleGovernanceStatus s1 = gc.getRollup().getStatus("WH001");
+            assertThat(s1.getGovernancePhase()).as("阶段").isEqualTo(RuleGovernance.BASELINE.name());
+            assertThat(s1.getConfiguredLevel()).as("配置级别").isEqualTo(ViolationLevel.ERROR);
+            assertThat(s1.getEffectiveLevel()).as("有效级别（封顶）").isEqualTo(ViolationLevel.WARN);
+            pass("场景5① 先告警：WH001 配置 ERROR 被治理封顶为 WARN，DELETE 未阻断，按 WARN 计数");
+
+            // ===== 第②步 按类型归并：拍基线 → 增量如实反映新增 =====
+            gc.captureBaseline();
+            RuleGovernanceStatus s2 = gc.getRollup().getStatus("WH001");
+            assertThat(s2.getIncrementSinceBaseline()).as("基线后增量为 0").isEqualTo(0L);
+            assertThat(s2.getCleared()).as("基线后已清零").isTrue();
+            try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+                st.executeUpdate("DELETE FROM whale_demo_t");
+            }
+            RuleGovernanceStatus s3 = gc.getRollup().getStatus("WH001");
+            assertThat(s3.getCurrentWarn()).as("归并总数").isEqualTo(s2.getCurrentWarn() + 1);
+            assertThat(s3.getIncrementSinceBaseline()).as("基线后新增 1 条 → 增量 1").isEqualTo(1L);
+            assertThat(s3.getCleared()).as("有新增 → 未清零").isFalse();
+            System.out.println("[demo] 场景5② 治理 rollup 报告:\n" + gc.getGovernanceRollupReport());
+            pass("场景5② 按类型归并：rollup 总数/基线增量/cleared 判定符合预期");
+
+            // ===== 第④步 按类型打开阻断：运行期提升 enforced（热生效） =====
+            gc.setRuleGovernance("WH001", "enforced");
+            assertThat(gc.getRuleGovernance("WH001")).isEqualTo("enforced");
+            try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+                try {
+                    st.executeUpdate("DELETE FROM whale_demo_t");
+                    throw new AssertionError("场景5④：提升 enforced 后应真实阻断无 WHERE 的 DELETE");
+                } catch (SQLException expected) {
+                    if (!AuditBlockClassifier.isAuditBlock(expected)) {
+                        throw new AssertionError("场景5④：异常不是审计阻断（非 93001/WA001）: "
+                                + expected.getMessage(), expected);
+                    }
+                    assertThat(expected.getErrorCode()).as("vendorCode").isEqualTo(93001);
+                    assertThat(expected.getSQLState()).as("SQLState").isEqualTo("WA001");
+                    assertThat(expected.getMessage()).as("消息含规则 ID").contains("WH001");
+                }
+            }
+            assertThat(filter.getMetrics().getBlockedCount())
+                    .as("场景5④：blocked 指标 +1").isEqualTo(blockedBefore + 1);
+            pass("场景5④ 打开阻断：WH001 运行期提升 enforced，DELETE 被真实阻断（93001/WA001）");
+
+            // ===== 回退通道：enforced → baseline 恢复告警态（S3，无需重启） =====
+            gc.setRuleGovernance("WH001", "baseline");
+            try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
+                st.executeUpdate("DELETE FROM whale_demo_t"); // 不再阻断
+            }
+            assertThat(filter.getMetrics().getBlockedCount())
+                    .as("场景5回退：阻断数不再增长").isEqualTo(blockedBefore + 1);
+            assertThat(warnCount("WH001")).as("回退后继续 WARN 计数").isGreaterThan(warnBefore + 1);
+            pass("场景5Ⓡ 回退：enforced → baseline 热操作恢复告警态，业务恢复放行");
+        } finally {
+            // 恢复 classpath 默认（mode=off 治理关闭，行为与 v0.1 一致）
+            clearExternalConfig();
+        }
+    }
+
+    private long warnCount(String ruleId) {
+        Long v = filter.getMetrics().getViolationCounts().get(ruleId + "|WARN");
+        return v == null ? 0L : v;
     }
 
     // ---------------------------------------------------------------

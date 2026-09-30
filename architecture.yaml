@@ -19,9 +19,12 @@ layers:
   - name: metrics      # JMX 指标与汇总日志
     paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/metrics/**"]
     allowed_imports: [api, cache]
+  - name: governance   # 分阶段治理（mode/阶段/有效级别解析/rollup/基线/JMX 热操作）
+    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/governance/**"]
+    allowed_imports: [api, config, metrics]
   - name: filter       # Druid Filter 入口编排（唯一允许依赖所有层的层）
     paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/filter/**"]
-    allowed_imports: [api, config, cache, rules, probe, metrics]
+    allowed_imports: [api, config, cache, rules, probe, metrics, governance]
 
 forbidden:
   - "whaleaudit-core 任何层禁止依赖 org.springframework.*（demo 除外）"

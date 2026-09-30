@@ -2,6 +2,23 @@
 
 All notable changes to whaleAudit will be documented in this file.
 
+## [0.2.0.0] - 2026-09-30
+
+### Added
+- 分阶段治理能力（sprint-20260930-79，设计经 R1 需求 + R2 设计两轮 delphi 三模型评审）：
+  - 全局治理模式 `whale.audit.governance.mode=off|baseline`：baseline 下未提升规则有效级别封顶 WARN（ERROR→WARN，OFF/WARN 不变）；off 与 v0.1 行为完全一致且屏蔽运行期 override（REQ-G1）
+  - 规则治理阶段 `whale.audit.rule.<ID>.governance=baseline|enforced`，缺省按 mode 推导；governance 键剥离不进 params；未知 ruleId 仅配 governance 静默跳过（REQ-G2/S10）
+  - GovernanceController：有效级别解析（dispose 单点收口，指标/指纹/上报统一用有效级别）、按规则归并 WARN 告警 rollup、基线快照 + 统一增量公式 `max(0, current−baseline)`、enforced 规则 cleared=N/A（REQ-G3/G4）
+  - 运行期热操作 `setRuleGovernance(ruleId, baseline|enforced|auto)`：逐类型提升阻断 / 回退告警态 / 清除 override；JMX `whale.audit:type=Governance,ds=<dsId>`（注册失败降级仅内存）（REQ-G6/G7）
+  - 可选状态文件持久化：`whale.audit.governance.state.path`（`{ds}` 占位符按数据源展开、临时文件 + 原子 move、损坏/写失败降级仅内存 + WARN）；重启加载后自动以当前计数重拍基线，杜绝假 cleared 安全失真（REQ-G5，R2 评审 Critical 修复）
+  - 治理封顶与 G1 fail-closed 正交：永不绕过 prod 强制 shadow；封顶只降级别不解除 shadow
+  - 测试：治理配置解析 13 例 + Controller 15 例 + 集成场景 11/12（baseline 不阻断 / 提升 enforced 真实阻断与回退）；core 340 例全绿
+  - demo 场景 5：分阶段治理端到端重放（先告警 → 归并基线 → 热提升阻断 93001/WA001 → 热回退）
+
+### Changed
+- architecture.yaml：新增 governance 层（allowed_imports: api/config/metrics），filter 层依赖声明补 governance
+- README：新增「分阶段治理」运维小节、配置参考补治理键、测试计数更新
+
 ## [0.1.0.0] - 2026-09-30
 
 ### Added
