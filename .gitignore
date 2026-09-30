@@ -1,4 +1,9 @@
 .worktrees/
 .sprint-state/
+target/
+*.class
+.idea/
+*.iml
 .quality-history.jsonl
 .xp-gate/
+.archlint-cache/
