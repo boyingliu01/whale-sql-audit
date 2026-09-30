@@ -6,3 +6,4 @@ target/
 *.iml
 .quality-history.jsonl
 .xp-gate/
+.archlint-cache/
