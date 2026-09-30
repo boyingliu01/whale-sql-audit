@@ -5,7 +5,10 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.alibaba.druid.pool.DruidDataSource;
+import com.hj.whaleaudit.api.ViolationLevel;
 import com.hj.whaleaudit.config.RuleConfigLoader;
+import com.hj.whaleaudit.governance.GovernanceRollup;
+import com.hj.whaleaudit.governance.RuleGovernanceStatus;
 import com.hj.whaleaudit.metrics.AuditMetrics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -581,5 +584,86 @@ class WhaleAuditFilterIntegrationTest {
         // 缓存层真实淘汰发生，且指标同步计数（修复前指标恒为 0）
         assertThat(h.filter.templateCache().getEvictions()).isGreaterThan(0);
         assertThat(h.metrics.getCacheEvictions()).isGreaterThan(0);
+    }
+
+    // ---------- 场景 11：治理 baseline 封顶——error 规则不阻断、计 WARN（REQ-G1/REQ-G8） ----------
+
+    @Test
+    void governanceBaselineCapsErrorToWarnAndNeverBlocks() throws Exception {
+        Properties overrides = new Properties();
+        overrides.setProperty("whale.audit.governance.mode", "baseline");
+        Harness h = harness("s11", overrides, "whale.audit.rule.WH001.level=error");
+        initTable(h);
+
+        Connection conn = h.ds.getConnection();
+        try {
+            Statement st = conn.createStatement();
+            int rows = st.executeUpdate("DELETE FROM t"); // baseline 先告警：不阻断
+            st.close();
+            assertThat(rows).isEqualTo(0);
+        } finally {
+            conn.close();
+        }
+
+        // 处置/上报/指标统一使用有效级别：ERROR 被封顶计为 WARN
+        assertThat(h.metrics.getBlockedCount()).isEqualTo(0);
+        assertThat(h.metrics.getShadowCount()).isEqualTo(0);
+        assertThat(h.metrics.getViolationCounts()).containsEntry("WH001|WARN", 1L);
+        assertThat(h.metrics.getViolationCounts()).doesNotContainKey("WH001|ERROR");
+
+        // rollup 视图：phase=BASELINE、effective=WARN、基线未拍 cleared=N/A
+        GovernanceRollup rollup = h.filter.getGovernanceController().getRollup();
+        RuleGovernanceStatus s = rollup.getStatus("WH001");
+        assertThat(s.getGovernancePhase()).isEqualTo("BASELINE");
+        assertThat(s.getConfiguredLevel()).isEqualTo(ViolationLevel.ERROR);
+        assertThat(s.getEffectiveLevel()).isEqualTo(ViolationLevel.WARN);
+        assertThat(s.getCurrentWarn()).isEqualTo(1L);
+        assertThat(rollup.getTotalWarn()).isEqualTo(1L);
+    }
+
+    // ---------- 场景 12：运行期逐类型提升 enforced——真实阻断（REQ-G6 step4） ----------
+
+    @Test
+    void governancePromoteToEnforcedBlocksType() throws Exception {
+        Properties overrides = new Properties();
+        overrides.setProperty("whale.audit.governance.mode", "baseline");
+        Harness h = harness("s12", overrides, "whale.audit.rule.WH001.level=error");
+        initTable(h);
+
+        // 提升前：不阻断
+        Connection conn = h.ds.getConnection();
+        try {
+            Statement st = conn.createStatement();
+            st.executeUpdate("DELETE FROM t");
+            st.close();
+        } finally {
+            conn.close();
+        }
+        assertThat(h.metrics.getBlockedCount()).isEqualTo(0);
+
+        // 运行期热提升 WH001（无需重启）→ 解除封顶 → 真实阻断
+        h.filter.getGovernanceController().setRuleGovernance("WH001", "enforced");
+
+        Connection conn2 = h.ds.getConnection();
+        try {
+            Statement st = conn2.createStatement();
+            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
+                    .isInstanceOf(SQLException.class)
+                    .satisfies(e -> {
+                        SQLException se = (SQLException) e;
+                        assertThat(se.getErrorCode()).isEqualTo(93001);
+                        assertThat(se.getSQLState()).isEqualTo("WA001");
+                        assertThat(se.getMessage()).contains("WH001");
+                    });
+            st.close();
+        } finally {
+            conn2.close();
+        }
+        assertThat(h.metrics.getBlockedCount()).isEqualTo(1);
+        // 提升后处置级别回到 ERROR
+        assertThat(h.metrics.getViolationCounts()).containsEntry("WH001|ERROR", 1L);
+        // 回退通道：enforced → baseline 立即恢复告警态（S3）
+        h.filter.getGovernanceController().setRuleGovernance("WH001", "baseline");
+        assertThat(h.metrics.getBlockedCount()).isEqualTo(1);
     }
 }

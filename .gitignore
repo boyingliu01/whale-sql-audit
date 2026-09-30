@@ -7,3 +7,6 @@ target/
 .quality-history.jsonl
 .xp-gate/
 .archlint-cache/
+
+# 钩子 java.sh 适配器生成的本地 maven 仓库，禁止入库
+repository/

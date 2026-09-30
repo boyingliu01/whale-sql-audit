@@ -5,7 +5,7 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 
 设计文档：`docs/design-whaleAudit-v2.md`；增量约束：`../spec/Delphi外部评审-增量约束注入.md`（G1–G5）。
 
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，4 场景可重放 harness，CI 可跑）。
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，5 场景可重放 harness，CI 可跑）。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
 
 ## 1. Quick Start
@@ -61,7 +61,7 @@ try {
 }
 ```
 
-完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 4 场景 harness）。
+完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 5 场景 harness）。
 
 ## 2. 覆盖范围矩阵（G2 措辞修正）
 
@@ -109,6 +109,9 @@ try {
 | `whale.audit.negativeCacheTtlSeconds` | `300` | 负缓存 TTL（秒） |
 | `whale.audit.parseFailAction` | `ALLOW` | 解析失败处置：ALLOW（fail-open 放行 + WARN）/ BLOCK（按 93001/WA001 语义阻断） |
 | `whale.audit.summaryLogEnabled` | `true` | 周期指标汇总日志开关；`false` 时不调度汇总线程（5 分钟一次的 metrics 汇总） |
+| `whale.audit.governance.mode` | `off` | 全局治理模式（REQ-G1）：`off` 行为与 v0.1 完全一致（且屏蔽运行期 override）/ `baseline` 观测期——未提升规则的有效级别封顶 WARN（ERROR→WARN，OFF/WARN 不变） |
+| `whale.audit.rule.<ID>.governance` | 按 mode 推导 | 规则治理阶段（REQ-G2）：`baseline` / `enforced`；缺省由全局 mode 推导（baseline→BASELINE，否则 ENFORCED）；governance 键不进规则 params |
+| `whale.audit.governance.state.path`（系统属性） | — | 治理状态文件路径模板，支持 `{ds}` 占位符按数据源展开；未设置则纯内存。内容 = 运行期 override + 基线值；损坏/写失败降级仅内存 + WARN |
 | `whale.audit.rule.<ID>.level` | 见下 | 规则级别：warn / error / off |
 | `whale.audit.rule.<ID>.enabled` | `true` | 规则开关 |
 | `whale.audit.rule.<ID>.shadow` | `false` | 规则级 shadow（prod 强制 true） |
@@ -162,6 +165,21 @@ MXBean：`com.hj.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 
 
 应急止血：kill switch `whale.audit.enabled=false` 热生效；或单规则 `level=warn`/`shadow=true` 热加载降级。
 
+### 分阶段治理（governance rollout，0.2 新增）
+
+存量不合规 SQL 量大，一次性全量阻断不可行。治理能力四步推进（设计文档 §1/§5）：
+
+1. **先告警**：`whale.audit.governance.mode=baseline`——所有未提升规则的有效级别封顶 WARN（配置 ERROR 也只告警不阻断）；mode=off 时行为与 v0.1 完全一致。
+2. **按类型归并告警总数**：JMX `Governance`（ObjectName `whale.audit:type=Governance,ds=<dsId>`）查 rollup——每规则当前 WARN 计数 / 基线增量 / 治理阶段 / cleared 判定，`getGovernanceRollupReport()` 输出汇总报告。
+3. **按类型逐个清除告警**：`captureBaseline()` 拍基线快照（可 `resetBaseline()` 重拍）；规则「已清除」= 基线以来该规则新增 WARN 增量为 0（`increment = max(0, current − baseline)`）；再产生新告警自动回到未清除。enforced 规则 cleared=N/A 不参与统计。
+4. **按类型打开阻断**：对已清除的类型 `setRuleGovernance(ruleId, "enforced")` 热提升——解除封顶达到配置真实级别（配合 `shadow=false`、非 prod 环境真实阻断）。
+
+优先级：**运行期 override > 文件 `rule.<ID>.governance` > mode 默认推导**。回退通道：`setRuleGovernance(ruleId, "baseline")` 热退回告警态；`"auto"` 清除 override 恢复跟随文件配置。
+
+安全边界（与 G1 正交，fail-closed 不变）：治理封顶只降级别（ERROR→WARN），**永不绕过 G1**——env=prod 下 shadow 恒强制 true，提升 enforced 在 prod 只改变观测级别（WARN→ERROR 观测），不产生真实阻断。`mode=off` 时屏蔽一切治理行为（含运行期 override）。
+
+持久化：系统属性 `whale.audit.governance.state.path` 显式开启（支持 `{ds}` 占位符，多数据源互不串味），内容为 override + 基线值，临时文件 + 原子写；**重启加载后自动以当前计数重拍基线**（旧基线值仅审计留痕），杜绝「旧基线 × 零计数」的假 cleared 诱导误开阻断。
+
 ## 6. 规则回归用例集（G4）
 
 `whaleaudit-core/src/test/resources/regression/wh001-008-cases.properties`：每条规则的正/反例 SQL 数据文件，
@@ -173,10 +191,10 @@ MXBean：`com.hj.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 
 ## 7. 测试与构建
 
 ```bash
-# core 全量测试（286 例，含回归用例集）
+# core 全量测试（340 例，含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
-# demo 测试（Spring Boot 上下文装配 + 4 场景断言重放）
+# demo 测试（Spring Boot 上下文装配 + 5 场景断言重放）
 mvn -pl whaleaudit-demo test
 
 # 全模块安装
@@ -187,11 +205,11 @@ mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
 
-demo 可独立运行（4 场景断言失败 → 退出码非 0）：
+demo 可独立运行（5 场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端）：
 
 ```bash
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.1.0-SNAPSHOT.jar          # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.1.0-SNAPSHOT.jar scenario2 # 单场景重放
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0-SNAPSHOT.jar          # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0-SNAPSHOT.jar scenario5 # 单场景重放（治理 rollout）
 ```
 
 当前 core 覆盖率基线（mvn verify 产出）：**行 83.6%、分支 73.5%、指令 84.8%**。

@@ -1,14 +1,33 @@
 {
   "mode": "code-walkthrough",
-  "timestamp": "2026-09-30T14:05:00+08:00",
+  "sprint": "sprint-20260930-79",
+  "timestamp": "2026-09-30T14:17:49Z",
+  "head_commit": "921057b96da47643e123a6dae89080af5a4e35b0",
   "verdict": "APPROVED",
   "consensus_ratio": 1.0,
-  "rounds": 2,
-  "experts": ["architecture", "technical", "feasibility-sre"],
-  "checklist": "G1-G5 + B1-B6",
-  "history": [
-    {"round": 1, "verdict": "REQUEST_CHANGES", "ratio": 0.0, "majors_fixed": ["F1 parseFail BLOCK prod guard", "F2 reporter window bounds", "F3 configVersion stability", "F4 WH006 context-scoping", "F5 summaryLog switch"]},
-    {"round": 2, "verdict": "APPROVED", "ratio": 1.0}
+  "rounds": 1,
+  "expert_verdicts": [
+    {
+      "role": "architecture",
+      "verdict": "APPROVED",
+      "confidence": 8,
+      "requested_model": "deepseek-v4.1-flash",
+      "result_type": "delphi_expert_result"
+    },
+    {
+      "role": "technical",
+      "verdict": "APPROVED",
+      "confidence": 8,
+      "requested_model": "glm-5.3-flash",
+      "result_type": "delphi_expert_result"
+    },
+    {
+      "role": "feasibility",
+      "verdict": "APPROVED",
+      "confidence": 8,
+      "requested_model": "reasoning",
+      "result_type": "delphi_expert_result"
+    }
   ],
-  "head_commit": "818aab148f8714fe0611520f1fbbea6ccf85cda8"
+  "note": "hy3 触发平台 429 限流（2026-10-01 01:24 重置），Expert C 经平台 reasoning 路由模型补位，三 requested_model distinct。无 Critical/Major；minor 快修已随轮落地（captured 快照/dispose null 回退/重拍门控收紧/{ds} WARN/未知 ruleId WARN/README 与设计文档口径对齐），修复后 core 340 + demo 1 全绿。C-M1 运维增强（监控 exporter + 运维手册）转 CLOSE 跟进项。"
 }

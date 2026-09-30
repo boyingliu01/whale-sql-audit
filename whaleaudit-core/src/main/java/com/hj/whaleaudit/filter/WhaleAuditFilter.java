@@ -18,6 +18,7 @@ import com.hj.whaleaudit.cache.TemplateCache;
 import com.hj.whaleaudit.config.AuditConfig;
 import com.hj.whaleaudit.config.RuleConfigLoader;
 import com.hj.whaleaudit.fingerprint.SqlFingerprints;
+import com.hj.whaleaudit.governance.GovernanceController;
 import com.hj.whaleaudit.metrics.AuditMetrics;
 import com.hj.whaleaudit.probe.DbTypeProbe;
 import com.hj.whaleaudit.probe.InternalSqlMarker;
@@ -92,6 +93,8 @@ public class WhaleAuditFilter extends FilterAdapter {
     private volatile NegativeCache negativeCache;
     private volatile AuditMetrics metrics;
     private volatile ViolationReporter reporter;
+    /** 分阶段治理控制器（REQ-G3~G7）；init 创建注册、destroy 注销 */
+    private volatile GovernanceController governanceController;
     private volatile ScheduledExecutorService scheduler;
     private volatile String druidVersion = VERSION.getVersionNumber();
     /** 周期汇总日志任务是否已调度（F5 开关观测口） */
@@ -121,6 +124,12 @@ public class WhaleAuditFilter extends FilterAdapter {
             if (metrics.register()) {
                 LOG.info("whaleAudit JMX 注册成功: {}", metrics.getObjectName());
             } // 失败已降级为仅周期日志，不阻断
+
+            // 分阶段治理控制器（REQ-G3~G7）：JMX 注册失败降级仅内存，不阻断初始化
+            this.governanceController = new GovernanceController(dsId, metrics, loader);
+            if (governanceController.register()) {
+                LOG.info("whaleAudit 治理 JMX 注册成功: {}", governanceController.getObjectName());
+            }
 
             // G4 未知节点计数：listener 由 filter 层注入 rules 层（rules 零依赖不破坏）
             final AuditMetrics m = this.metrics;
@@ -173,6 +182,19 @@ public class WhaleAuditFilter extends FilterAdapter {
                 s.shutdownNow();
             }
             this.summaryLogScheduled = false;
+            // 治理控制器一并回收（fail-open 不留半初始化对象）
+            GovernanceController gc = this.governanceController;
+            this.governanceController = null;
+            if (gc != null) {
+                gc.unregister();
+            }
+            // 已注册的 metrics MBean 与静态 listener 同步回收，防泄漏（盲评 m4）
+            AuditMetrics m0 = this.metrics;
+            if (m0 != null) {
+                m0.unregister();
+            }
+            this.metrics = null;
+            RuleAuditHook.clearListener();
             // 初始化失败 → 全量 fail-open：所有回调直接放行
             this.loader = null;
             LOG.error("whaleAudit filter 初始化失败，所有 SQL 直接放行（fail-open）", t);
@@ -185,6 +207,11 @@ public class WhaleAuditFilter extends FilterAdapter {
         this.scheduler = null;
         if (s != null) {
             s.shutdownNow();
+        }
+        GovernanceController gc = this.governanceController;
+        this.governanceController = null;
+        if (gc != null) {
+            gc.unregister();
         }
         AuditMetrics m = this.metrics;
         if (m != null) {
@@ -226,7 +253,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         return String.valueOf(ac.isEnabled()) + '|' + ac.isShadow() + '|' + ac.getEnv() + '|' + ac.getDbType()
                 + '|' + ac.getCacheMaxEntries() + '|' + ac.getNegativeCacheMaxEntries()
                 + '|' + ac.getNegativeCacheTtlSeconds() + '|' + ac.getParseFailAction()
-                + '|' + ac.isSummaryLogEnabled() + '|' + lc.getRules();
+                + '|' + ac.isSummaryLogEnabled() + '|' + ac.getGovernanceMode() + '|' + lc.getRules();
     }
 
     private void scheduledReloadCheck() {
@@ -663,20 +690,30 @@ public class WhaleAuditFilter extends FilterAdapter {
         return false;
     }
 
-    /** 处置：按级别 + 全局 shadow/isBlockingEffective 决定 warn 日志 / shadow 计数 / error 阻断 */
+    /**
+     * 处置：按<b>有效级别</b>（治理封顶后，REQ-G8 dispose 单点收口）+ 全局
+     * shadow/isBlockingEffective 决定 warn 日志 / shadow 计数 / error 阻断。
+     * 指标计数、指纹补齐、上报分支全部使用同一有效级别，保证口径一致。
+     */
     private SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig lc,
                                  AuditConfig ac, String fingerprint) {
         SQLException block = null;
         AuditMetrics m = metrics;
+        GovernanceController gc = this.governanceController;
         for (Violation v : violations) {
-            if (m != null) {
-                m.incViolation(v.getRuleId(), v.getLevel());
+            // 有效级别解析（fail-open 判空守卫：gc 缺失或解析 null 回退配置级别，绝不静默丢弃）
+            RuleConfig rc = lc.getRuleConfig(v.getRuleId());
+            ViolationLevel eff = gc == null ? v.getLevel() : gc.resolveEffectiveLevel(rc, ac);
+            if (eff == null) {
+                eff = v.getLevel(); // rc 未知（理论不可达）时 fail-open 回退，杜绝 ruleId|null 计数
             }
-            Violation enriched = withFingerprint(v, fingerprint);
-            if (v.getLevel() == ViolationLevel.WARN) {
+            if (m != null) {
+                m.incViolation(v.getRuleId(), eff);
+            }
+            Violation enriched = withFingerprint(v, fingerprint, eff);
+            if (eff == ViolationLevel.WARN) {
                 reporter.report(enriched);
-            } else if (v.getLevel() == ViolationLevel.ERROR && block == null) {
-                RuleConfig rc = lc.getRuleConfig(v.getRuleId());
+            } else if (eff == ViolationLevel.ERROR && block == null) {
                 boolean effective = ac.isBlockingEffective() && rc != null && !rc.isShadow();
                 if (effective) {
                     if (m != null) {
@@ -704,15 +741,16 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     /**
      * 规则层未填 sqlFingerprint 时（参数化输出属 filter 层职责），用本次评估的
-     * 参数化指纹补齐，保证违规日志结构化字段完整（设计 §3.2）。
+     * 参数化指纹补齐，保证违规日志结构化字段完整（设计 §3.2）；
+     * 级别写入治理封顶后的有效级别（REQ-G8）。
      */
-    private static Violation withFingerprint(Violation v, String fingerprint) {
+    private static Violation withFingerprint(Violation v, String fingerprint, ViolationLevel effLevel) {
         if (v.getSqlFingerprint() != null || fingerprint == null) {
             return v;
         }
         return Violation.builder()
                 .ruleId(v.getRuleId())
-                .level(v.getLevel())
+                .level(effLevel)
                 .sqlFingerprint(fingerprint)
                 .dbType(v.getDbType())
                 .tables(v.getTables())
@@ -771,6 +809,11 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     public AuditMetrics getMetrics() {
         return metrics;
+    }
+
+    /** 治理控制器（集成测试 / 运维入口；init 失败 fail-open 时可能为 null） */
+    public GovernanceController getGovernanceController() {
+        return governanceController;
     }
 
     /** 周期汇总日志任务是否已调度（summaryLogEnabled=false 时为 false） */
