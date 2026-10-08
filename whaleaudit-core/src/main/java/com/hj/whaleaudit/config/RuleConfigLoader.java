@@ -122,14 +122,18 @@ public final class RuleConfigLoader {
             this.current = doLoad();
             return true;
         } catch (RuntimeException e) {
-            LOG.warn("whaleAudit 配置热加载失败，保留旧配置 (version={})",
-                    this.current == null ? 0 : this.current.getAuditConfig().getConfigVersion(), e);
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 配置热加载失败，保留旧配置 (version={})",
+                        this.current == null ? 0 : this.current.getAuditConfig().getConfigVersion(), e);
+            }
             return false;
         }
     }
 
     /** 当前配置（未加载过时触发首次加载） */
-    public LoadedConfig current() {
+    public LoadedConfig current() { // NOPMD DoubleCheckedLocking current 已 volatile，DCL 语义正确
+        // DCL 线程安全说明：current 字段为 volatile，锁外读可见性有保证；
+        // 双重检查仅为避免配置热路径每次加锁，锁内二次读防止与并发 load 交错
         LoadedConfig c = this.current;
         if (c == null) {
             synchronized (this) {
@@ -180,22 +184,25 @@ public final class RuleConfigLoader {
     }
 
     private void loadFromClasspath(Properties merged) {
+        try (InputStream in = openClasspathStream()) {
+            if (in == null) {
+                return;
+            }
+            merged.load(in);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("classpath 配置 " + classpathResource + " 读取失败", e);
+        }
+    }
+
+    /** 三级探测顺序取 classpath 配置流：线程上下文类加载器 → 自身类加载器兜底 */
+    private InputStream openClasspathStream() {
         InputStream in = Thread.currentThread().getContextClassLoader() == null
                 ? RuleConfigLoader.class.getResourceAsStream("/" + classpathResource)
                 : Thread.currentThread().getContextClassLoader().getResourceAsStream(classpathResource);
         if (in == null) {
             in = RuleConfigLoader.class.getResourceAsStream("/" + classpathResource);
         }
-        if (in == null) {
-            return;
-        }
-        try {
-            merged.load(in);
-        } catch (IOException e) {
-            throw new IllegalArgumentException("classpath 配置 " + classpathResource + " 读取失败", e);
-        } finally {
-            closeQuietly(in);
-        }
+        return in;
     }
 
     private void loadFromFile(Properties merged, String path) {
@@ -204,21 +211,10 @@ public final class RuleConfigLoader {
             LOG.warn("whaleAudit 外部配置文件不存在，跳过: {}", path);
             return;
         }
-        InputStream in = null;
-        try {
-            in = new FileInputStream(file);
+        try (InputStream in = new FileInputStream(file)) {
             merged.load(in);
         } catch (IOException e) {
             throw new IllegalArgumentException("外部配置文件读取失败: " + path, e);
-        } finally {
-            closeQuietly(in);
-        }
-    }
-
-    private static void closeQuietly(InputStream in) {
-        try {
-            in.close();
-        } catch (IOException ignored) {
         }
     }
 
@@ -323,25 +319,7 @@ public final class RuleConfigLoader {
     }
 
     private Map<String, RuleConfig> buildRuleConfigs(Properties props, AuditConfig.Env env, GovernanceMode mode) {
-        Map<String, Map<String, String>> byRule = new TreeMap<String, Map<String, String>>();
-        for (String key : props.stringPropertyNames()) {
-            if (!key.startsWith(RULE_KEY_PREFIX)) {
-                continue;
-            }
-            String rest = key.substring(RULE_KEY_PREFIX.length());
-            int dot = rest.indexOf('.');
-            if (dot <= 0 || dot == rest.length() - 1) {
-                throw new IllegalArgumentException("非法规则配置键: " + key);
-            }
-            String ruleId = rest.substring(0, dot);
-            String prop = rest.substring(dot + 1);
-            Map<String, String> m = byRule.get(ruleId);
-            if (m == null) {
-                m = new LinkedHashMap<String, String>();
-                byRule.put(ruleId, m);
-            }
-            m.put(prop, props.getProperty(key));
-        }
+        Map<String, Map<String, String>> byRule = groupRulePropertiesByRuleId(props);
 
         Map<String, RuleConfig> rules = new LinkedHashMap<String, RuleConfig>();
         // 已知规则即使无配置也给默认 RuleConfig
@@ -361,37 +339,83 @@ public final class RuleConfigLoader {
         return rules;
     }
 
+    /** 按 ruleId 归集 whale.audit.rule.* 配置键（拆分自 buildRuleConfigs）：归集顺序与键格式 fail-fast 时机不变 */
+    private static Map<String, Map<String, String>> groupRulePropertiesByRuleId(Properties props) {
+        Map<String, Map<String, String>> byRule = new TreeMap<String, Map<String, String>>();
+        for (String key : props.stringPropertyNames()) {
+            if (!key.startsWith(RULE_KEY_PREFIX)) {
+                continue;
+            }
+            String rest = key.substring(RULE_KEY_PREFIX.length());
+            int dot = rest.indexOf('.');
+            if (dot <= 0 || dot == rest.length() - 1) {
+                throw new IllegalArgumentException("非法规则配置键: " + key);
+            }
+            String ruleId = rest.substring(0, dot);
+            String prop = rest.substring(dot + 1);
+            Map<String, String> m = byRule.get(ruleId);
+            if (m == null) {
+                m = new LinkedHashMap<String, String>();
+                byRule.put(ruleId, m);
+            }
+            m.put(prop, props.getProperty(key));
+        }
+        return byRule;
+    }
+
     private RuleConfig buildRuleConfig(String ruleId, Map<String, String> m, AuditConfig.Env env, GovernanceMode mode) {
         if (m == null) {
             m = Collections.emptyMap();
         }
-        ViolationLevel level;
+        ViolationLevel level = resolveRuleLevel(ruleId, m);
+        boolean enabled = parseRuleBoolean(ruleId, PROP_ENABLED, m.get(PROP_ENABLED), true);
+        boolean shadow = resolveRuleShadow(ruleId, env, m);
+        RuleGovernance governance = resolveRuleGovernance(ruleId, m, mode);
+        Set<String> whitelist = parseTableWhitelist(m);
+        Map<String, String> params = extractRuleParams(m);
+        return new RuleConfig(ruleId, level, shadow, enabled, whitelist, governance, params);
+    }
+
+    /**
+     * 规则级别解析（拆分自 buildRuleConfig）：显式 level 优先；
+     * 已知规则回退默认级别，未知规则缺 level fail-fast 抛 {@link IllegalArgumentException}。
+     */
+    private static ViolationLevel resolveRuleLevel(String ruleId, Map<String, String> m) {
         String levelStr = m.get(PROP_LEVEL);
         if (levelStr != null) {
-            level = parseLevel(ruleId, levelStr);
-        } else {
-            ViolationLevel def = DEFAULT_RULE_LEVELS.get(ruleId);
-            if (def == null) {
-                throw new IllegalArgumentException("规则 " + ruleId + " 缺少 " + RULE_KEY_PREFIX + ruleId + "." + PROP_LEVEL + " 配置");
-            }
-            level = def;
+            return parseLevel(ruleId, levelStr);
         }
-        boolean enabled = parseRuleBoolean(ruleId, PROP_ENABLED, m.get(PROP_ENABLED), true);
+        ViolationLevel def = DEFAULT_RULE_LEVELS.get(ruleId);
+        if (def == null) {
+            throw new IllegalArgumentException("规则 " + ruleId + " 缺少 " + RULE_KEY_PREFIX + ruleId + "." + PROP_LEVEL + " 配置");
+        }
+        return def;
+    }
+
+    /**
+     * 规则 shadow 解析（拆分自 buildRuleConfig）。
+     * G1 fail-closed：prod 环境规则级 shadow 一律强制 true（纵深防御，不 fail-fast），降级时 WARN。
+     */
+    private boolean resolveRuleShadow(String ruleId, AuditConfig.Env env, Map<String, String> m) {
         boolean ruleShadow = parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
-        // G1 fail-closed：prod 环境规则级 shadow 一律强制 true（纵深防御，不 fail-fast）
         boolean shadow = env == AuditConfig.Env.PROD ? true : ruleShadow;
         if (env == AuditConfig.Env.PROD && ruleShadow != shadow) {
             LOG.warn("whaleAudit 规则 {} 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）", ruleId);
         }
-        // 治理阶段（REQ-G2）：显式配置 > 全局 mode 默认推导（baseline→BASELINE，否则 ENFORCED）
-        RuleGovernance governance;
+        return shadow;
+    }
+
+    /** 治理阶段解析（拆分自 buildRuleConfig，REQ-G2）：显式配置 > 全局 mode 默认推导（baseline→BASELINE，否则 ENFORCED） */
+    private static RuleGovernance resolveRuleGovernance(String ruleId, Map<String, String> m, GovernanceMode mode) {
         String govStr = m.get(PROP_GOVERNANCE);
         if (govStr != null && !govStr.trim().isEmpty()) {
-            governance = parseRuleGovernance(ruleId, govStr);
-        } else {
-            governance = mode == GovernanceMode.BASELINE ? RuleGovernance.BASELINE : RuleGovernance.ENFORCED;
+            return parseRuleGovernance(ruleId, govStr);
         }
+        return mode == GovernanceMode.BASELINE ? RuleGovernance.BASELINE : RuleGovernance.ENFORCED;
+    }
 
+    /** 表白名单解析（拆分自 buildRuleConfig）：逗号分隔，去空白项，大小写不敏感 TreeSet */
+    private static Set<String> parseTableWhitelist(Map<String, String> m) {
         Set<String> whitelist = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         String wl = m.get(PROP_TABLE_WHITELIST);
         if (wl != null && !wl.trim().isEmpty()) {
@@ -401,7 +425,11 @@ public final class RuleConfigLoader {
                 }
             }
         }
+        return whitelist;
+    }
 
+    /** 保留键以外的参数透传（拆分自 buildRuleConfig）：保持 entrySet 迭代顺序，跳过 5 个结构化键 */
+    private static Map<String, String> extractRuleParams(Map<String, String> m) {
         Map<String, String> params = new LinkedHashMap<String, String>();
         for (Map.Entry<String, String> e : m.entrySet()) {
             String k = e.getKey();
@@ -411,7 +439,7 @@ public final class RuleConfigLoader {
             }
             params.put(k, e.getValue());
         }
-        return new RuleConfig(ruleId, level, shadow, enabled, whitelist, governance, params);
+        return params;
     }
 
     private static RuleGovernance parseRuleGovernance(String ruleId, String value) {

@@ -1,6 +1,7 @@
 package com.hj.whaleaudit.probe;
 
 import com.alibaba.druid.DbType;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -36,9 +37,10 @@ class DbTypeProbeTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void versionQueryMatched() throws Exception {
         when(stmt.executeQuery(anyString())).thenReturn(rs);
-        when(rs.next()).thenReturn(true);
+        when(rs.next()).thenReturn(true); // NOPMD CheckResultSet mock 无游标语义
         when(rs.getString(1)).thenReturn("8.0.34 MySQL Community Server");
 
         DbTypeProbe.ProbeResult result = probe.probe(conn, DbType.mysql);
@@ -49,13 +51,14 @@ class DbTypeProbeTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void markerSetDuringVersionQueryAndClearedAfter() throws Exception {
         final boolean[] markerDuringQuery = {false};
         when(stmt.executeQuery(anyString())).thenAnswer(invocation -> {
             markerDuringQuery[0] = InternalSqlMarker.isInternalSql();
             return rs;
         });
-        when(rs.next()).thenReturn(true);
+        when(rs.next()).thenReturn(true); // NOPMD CheckResultSet mock 无游标语义
         when(rs.getString(1)).thenReturn("8.0.34");
 
         probe.probe(conn, DbType.mysql);
@@ -65,6 +68,7 @@ class DbTypeProbeTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void versionQueryFailsFallsBackToMetadata() throws Exception {
         when(stmt.executeQuery(anyString())).thenThrow(new SQLException("no privilege"));
         when(meta.getDatabaseProductName()).thenReturn("Oracle");
@@ -76,9 +80,10 @@ class DbTypeProbeTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void mismatchDetectedFromVersionQuery() throws Exception {
         when(stmt.executeQuery(anyString())).thenReturn(rs);
-        when(rs.next()).thenReturn(true);
+        when(rs.next()).thenReturn(true); // NOPMD CheckResultSet mock 无游标语义
         when(rs.getString(1)).thenReturn("2.2.224 H2");
 
         DbTypeProbe.ProbeResult result = probe.probe(conn, DbType.mysql);
@@ -88,6 +93,7 @@ class DbTypeProbeTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void mismatchDetectedFromMetadata() throws Exception {
         when(stmt.executeQuery(anyString())).thenThrow(new SQLException("down"));
         when(meta.getDatabaseProductName()).thenReturn("PostgreSQL 15");
@@ -99,6 +105,7 @@ class DbTypeProbeTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void allFailReturnsUnknownWithWarnOnceAndCount() throws Exception {
         when(stmt.executeQuery(anyString())).thenThrow(new SQLException("down"));
         when(conn.getMetaData()).thenThrow(new SQLException("down"));

@@ -165,15 +165,9 @@ public class GovernanceController implements GovernanceControllerMXBean {
                 totalWarn += current;
                 RuleGovernance phase = effectiveGovernance(rc);
                 ViolationLevel effective = resolveEffectiveLevel(rc, ac);
-                long baseline = capturedSnapshot && baselines.containsKey(rc.getRuleId())
-                        ? baselines.get(rc.getRuleId()) : 0L;
+                long baseline = resolveBaseline(rc.getRuleId(), capturedSnapshot);
                 long increment = capturedSnapshot ? Math.max(0L, current - baseline) : current;
-                Boolean cleared;
-                if (phase == RuleGovernance.ENFORCED) {
-                    cleared = null; // N/A：真实阻断已开，清除判定不再适用
-                } else {
-                    cleared = capturedSnapshot ? increment == 0L : null;
-                }
+                Boolean cleared = resolveCleared(phase, capturedSnapshot, increment);
                 if (phase == RuleGovernance.ENFORCED) {
                     enforcedCount++;
                 }
@@ -185,6 +179,23 @@ public class GovernanceController implements GovernanceControllerMXBean {
             }
         }
         return new GovernanceRollup(statuses, totalWarn, clearedCount, enforcedCount, capturedSnapshot);
+    }
+
+    /** 基线取值（拆分自 getRollup）：基线已拍且含该规则时取快照值，否则 0 */
+    private long resolveBaseline(String ruleId, boolean capturedSnapshot) {
+        return capturedSnapshot && baselines.containsKey(ruleId) ? baselines.get(ruleId) : 0L;
+    }
+
+    /**
+     * cleared 三态判定（拆分自 getRollup）：enforced 规则 N/A（真实阻断已开，清除判定不再适用）；
+     * 其余仅在基线已拍时按「增量为 0 即已清零」判定，未拍基线返回 null。
+     */
+    @edu.umd.cs.findbugs.annotations.SuppressFBWarnings(value = "NP_BOOLEAN_RETURN_NULL", justification = "null 表达 N/A（enforced 或基线未捕获），REQ-G4 设计语义")
+    private static Boolean resolveCleared(RuleGovernance phase, boolean capturedSnapshot, long increment) {
+        if (phase == RuleGovernance.ENFORCED) {
+            return null;
+        }
+        return capturedSnapshot ? increment == 0L : null;
     }
 
     @Override
@@ -275,10 +286,14 @@ public class GovernanceController implements GovernanceControllerMXBean {
             server.registerMBean(this, objectName);
             return true;
         } catch (javax.management.InstanceAlreadyExistsException e) {
-            LOG.warn("whaleAudit 治理 JMX 注册冲突（可能同 ds 重复注册）: {}", objectName);
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 治理 JMX 注册冲突（可能同 ds 重复注册）: {}", objectName);
+            }
             return false;
         } catch (Exception e) {
-            LOG.warn("whaleAudit 治理 JMX 注册失败，降级为仅内存: {}", e.toString());
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 治理 JMX 注册失败，降级为仅内存: {}", e.toString());
+            }
             return false;
         }
     }
@@ -293,7 +308,9 @@ public class GovernanceController implements GovernanceControllerMXBean {
                 server.unregisterMBean(objectName);
             }
         } catch (Exception e) {
-            LOG.debug("whaleAudit 治理 JMX 注销异常（忽略）: {}", e.toString());
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit 治理 JMX 注销异常（忽略）: {}", e.toString());
+            }
         }
     }
 
@@ -354,53 +371,73 @@ public class GovernanceController implements GovernanceControllerMXBean {
         boolean anyValid = false;
         try {
             for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
-                String t = line.trim();
-                if (t.isEmpty() || t.startsWith("#")) {
-                    continue;
-                }
-                int eq = t.indexOf('=');
-                if (eq <= 0) {
-                    continue;
-                }
-                String key = t.substring(0, eq);
-                String value = t.substring(eq + 1);
-                if (key.equals(LINE_CAPTURED)) {
-                    if ("true".equalsIgnoreCase(value)) {
-                        baselineCaptured = true;
-                        anyValid = true;
-                    }
-                    // captured=false：无值得恢复的状态，不视为有效记录
-                    // （避免空状态文件触发重启自动重拍「复活」基线，盲评 m1 修复）
-                    continue;
-                }
-                if (key.startsWith(LINE_OVERRIDE)) {
-                    String ruleId = key.substring(LINE_OVERRIDE.length());
-                    RuleGovernance g = parsePhaseOrNull(value);
-                    if (!ruleId.isEmpty() && g != null) {
-                        overrides.put(ruleId, g);
-                        anyValid = true;
-                    }
-                    continue;
-                }
-                if (key.startsWith(LINE_BASELINE)) {
-                    String ruleId = key.substring(LINE_BASELINE.length());
-                    try {
-                        long v = Long.parseLong(value.trim());
-                        if (!ruleId.isEmpty() && v >= 0) {
-                            // 旧基线仅审计留痕：先恢复，构造器随后自动重拍覆盖
-                            baselines.put(ruleId, v);
-                            anyValid = true;
-                        }
-                    } catch (NumberFormatException ignored) {
-                        // 损坏行：忽略（S11 降级）
-                    }
+                if (applyStateLine(line)) {
+                    anyValid = true;
                 }
             }
         } catch (Exception e) {
-            LOG.warn("whaleAudit 治理状态文件读取失败，降级为仅内存: {}（{}）", path, e.toString());
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 治理状态文件读取失败，降级为仅内存: {}（{}）", path, e.toString());
+            }
             return false;
         }
         return anyValid;
+    }
+
+    /** 单行状态应用（拆分自 loadState）：返回该行是否构成有效恢复记录；分发顺序 captured → override → baseline 不变 */
+    private boolean applyStateLine(String line) {
+        String t = line.trim();
+        if (t.isEmpty() || t.startsWith("#")) {
+            return false;
+        }
+        int eq = t.indexOf('=');
+        if (eq <= 0) {
+            return false;
+        }
+        String key = t.substring(0, eq);
+        String value = t.substring(eq + 1);
+        if (LINE_CAPTURED.equals(key)) {
+            return applyCapturedLine(value);
+        }
+        if (key.startsWith(LINE_OVERRIDE)) {
+            return applyOverrideLine(key.substring(LINE_OVERRIDE.length()), value);
+        }
+        if (key.startsWith(LINE_BASELINE)) {
+            return applyBaselineLine(key.substring(LINE_BASELINE.length()), value);
+        }
+        return false;
+    }
+
+    /** captured 行：仅 true 视为有效记录；false 行不触发重启自动重拍「复活」基线（盲评 m1 修复） */
+    private boolean applyCapturedLine(String value) {
+        if ("true".equalsIgnoreCase(value)) {
+            baselineCaptured = true;
+            return true;
+        }
+        return false;
+    }
+
+    private boolean applyOverrideLine(String ruleId, String value) {
+        RuleGovernance g = parsePhaseOrNull(value);
+        if (!ruleId.isEmpty() && g != null) {
+            overrides.put(ruleId, g);
+            return true;
+        }
+        return false;
+    }
+
+    /** 旧基线仅审计留痕：先恢复，构造器随后自动重拍覆盖 */
+    private boolean applyBaselineLine(String ruleId, String value) {
+        try {
+            long v = Long.parseLong(value.trim());
+            if (!ruleId.isEmpty() && v >= 0) {
+                baselines.put(ruleId, v);
+                return true;
+            }
+        } catch (NumberFormatException ignored) {
+            // 损坏行：忽略（S11 降级）
+        }
+        return false;
     }
 
     /**
@@ -434,7 +471,9 @@ public class GovernanceController implements GovernanceControllerMXBean {
                 Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (Exception e) {
-            LOG.warn("whaleAudit 治理状态文件写入失败，仅内存生效: {}（{}）", path, e.toString());
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 治理状态文件写入失败，仅内存生效: {}（{}）", path, e.toString());
+            }
         }
     }
 

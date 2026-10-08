@@ -25,47 +25,6 @@ public final class DbTypeProbe {
 
     private static final Logger LOG = LoggerFactory.getLogger(DbTypeProbe.class);
 
-    public enum Status {
-        MATCHED,
-        MISMATCHED,
-        UNKNOWN
-    }
-
-    public enum Method {
-        VERSION_QUERY,
-        METADATA,
-        NONE
-    }
-
-    public static final class ProbeResult {
-        private final Status status;
-        private final String productName;
-        private final Method method;
-
-        ProbeResult(Status status, String productName, Method method) {
-            this.status = status;
-            this.productName = productName;
-            this.method = method;
-        }
-
-        public Status getStatus() {
-            return status;
-        }
-
-        public String getProductName() {
-            return productName;
-        }
-
-        public Method getMethod() {
-            return method;
-        }
-
-        @Override
-        public String toString() {
-            return "ProbeResult{status=" + status + ", productName='" + productName + "', method=" + method + '}';
-        }
-    }
-
     private final AtomicBoolean warnLogged = new AtomicBoolean(false);
     private final AtomicLong unknownCount = new AtomicLong();
 
@@ -78,29 +37,44 @@ public final class DbTypeProbe {
                 method = Method.VERSION_QUERY;
             }
         } catch (Exception e) {
-            LOG.debug("版本查询探测失败，降级 DatabaseMetaData: {}", e.getMessage());
-        }
-        if (productName == null) {
-            try {
-                productName = conn.getMetaData().getDatabaseProductName();
-                if (productName != null) {
-                    method = Method.METADATA;
-                }
-            } catch (Exception e) {
-                LOG.debug("DatabaseMetaData 探测失败: {}", e.getMessage());
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("版本查询探测失败，降级 DatabaseMetaData: {}", e.getMessage());
             }
         }
         if (productName == null) {
-            unknownCount.incrementAndGet();
-            if (warnLogged.compareAndSet(false, true)) {
-                LOG.warn("whaleAudit dbType 探测降级链全部失败，无法校验配置 dbType={}", configured);
+            productName = probeByMetadata(conn);
+            if (productName != null) {
+                method = Method.METADATA;
             }
-            return new ProbeResult(Status.UNKNOWN, null, Method.NONE);
+        }
+        if (productName == null) {
+            return unknownResult(configured);
         }
         if (matches(configured, productName)) {
             return new ProbeResult(Status.MATCHED, productName, method);
         }
         return new ProbeResult(Status.MISMATCHED, productName, method);
+    }
+
+    /** 降级链②：DatabaseMetaData 产品名探测（拆分自 probe，失败返回 null 不抛出） */
+    private String probeByMetadata(Connection conn) {
+        try {
+            return conn.getMetaData().getDatabaseProductName();
+        } catch (Exception e) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("DatabaseMetaData 探测失败: {}", e.getMessage());
+            }
+            return null;
+        }
+    }
+
+    /** 降级链③：全部失败——计数 + 仅一次 WARN（拆分自 probe，保持日志内容与级别不变） */
+    private ProbeResult unknownResult(DbType configured) {
+        unknownCount.incrementAndGet();
+        if (warnLogged.compareAndSet(false, true)) {
+            LOG.warn("whaleAudit dbType 探测降级链全部失败，无法校验配置 dbType={}", configured);
+        }
+        return new ProbeResult(Status.UNKNOWN, null, Method.NONE);
     }
 
     private String probeByVersionQuery(Connection conn, DbType dbType) throws SQLException {
@@ -124,12 +98,14 @@ public final class DbTypeProbe {
                 try {
                     rs.close();
                 } catch (SQLException ignored) {
+                    // 探测查询关闭失败按设计忽略：结果已取出，清理失败不影响探测结论
                 }
             }
             if (stmt != null) {
                 try {
                     stmt.close();
                 } catch (SQLException ignored) {
+                    // 探测 Statement 关闭失败按设计忽略：同上，清理失败不影响探测结论
                 }
             }
             InternalSqlMarker.clear();
@@ -175,5 +151,49 @@ public final class DbTypeProbe {
     /** 是否已输出过"全部失败"WARN（只告警一次的标志） */
     public boolean isWarnLogged() {
         return warnLogged.get();
+    }
+
+    /** 探测结论状态 */
+    public enum Status {
+        MATCHED,
+        MISMATCHED,
+        UNKNOWN
+    }
+
+    /** 命中的探测方式 */
+    public enum Method {
+        VERSION_QUERY,
+        METADATA,
+        NONE
+    }
+
+    /** 探测结果（不可变值对象） */
+    public static final class ProbeResult {
+        private final Status status;
+        private final String productName;
+        private final Method method;
+
+        ProbeResult(Status status, String productName, Method method) {
+            this.status = status;
+            this.productName = productName;
+            this.method = method;
+        }
+
+        public Status getStatus() {
+            return status;
+        }
+
+        public String getProductName() {
+            return productName;
+        }
+
+        public Method getMethod() {
+            return method;
+        }
+
+        @Override
+        public String toString() {
+            return "ProbeResult{status=" + status + ", productName='" + productName + "', method=" + method + '}';
+        }
     }
 }

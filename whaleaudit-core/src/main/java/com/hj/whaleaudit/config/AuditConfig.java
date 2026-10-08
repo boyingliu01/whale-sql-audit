@@ -72,6 +72,7 @@ public final class AuditConfig {
                 GovernanceMode.OFF, configVersion);
     }
 
+    // -@cs[ParameterNumberCheck] keep 11-param public ctor for API compat by design
     public AuditConfig(boolean enabled,
                        boolean shadow,
                        Env env,

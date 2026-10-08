@@ -62,6 +62,13 @@
             <scope>compile</scope>
         </dependency>
 
+        <!-- SpotBugs 注解（@SuppressFBWarnings），provided：编译期可见、不进运行时 -->
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
         <!-- test -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

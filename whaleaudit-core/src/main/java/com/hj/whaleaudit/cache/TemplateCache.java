@@ -20,7 +20,7 @@ import java.util.Map;
 public final class TemplateCache {
 
     private final int maxEntries;
-    private final LinkedHashMap<String, List<Violation>> map;
+    private final Map<String, List<Violation>> map;
 
     private long hits;
     private long misses;
@@ -35,7 +35,7 @@ public final class TemplateCache {
         this.map = new LinkedHashMap<String, List<Violation>>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, List<Violation>> eldest) {
-                boolean evict = size() > TemplateCache.this.maxEntries;
+                boolean evict = TemplateCache.this.size() > maxEntries;
                 if (evict) {
                     evictions++;
                 }

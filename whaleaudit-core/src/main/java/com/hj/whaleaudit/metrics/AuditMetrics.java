@@ -160,7 +160,9 @@ public class AuditMetrics implements AuditMetricsMXBean {
             mbs.registerMBean(this, objectName);
             return true;
         } catch (Exception e) {
-            LOG.warn("whaleAudit 指标 JMX 注册失败，降级为仅周期日志: {} ({})", objectName, e.getMessage());
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 指标 JMX 注册失败，降级为仅周期日志: {} ({})", objectName, e.getMessage());
+            }
             return false;
         }
     }
@@ -176,7 +178,9 @@ public class AuditMetrics implements AuditMetricsMXBean {
                 mbs.unregisterMBean(objectName);
             }
         } catch (Exception e) {
-            LOG.debug("whaleAudit 指标 JMX 注销失败: {}", e.getMessage());
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit 指标 JMX 注销失败: {}", e.getMessage());
+            }
         }
     }
 
@@ -204,15 +208,17 @@ public class AuditMetrics implements AuditMetricsMXBean {
             public void run() {
                 try {
                     logSummary();
-                } catch (Throwable t) {
-                    LOG.debug("whaleAudit 指标汇总日志异常: {}", t.getMessage());
+                } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：汇总日志异常不影响调度线程
+                    if (LOG.isDebugEnabled()) {
+                        LOG.debug("whaleAudit 指标汇总日志异常: {}", t.getMessage());
+                    }
                 }
             }
         }, SUMMARY_PERIOD_MINUTES, SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
     }
 
     public synchronized void stopSummaryLog() {
-        ScheduledExecutorService s = this.scheduler;
+        ScheduledExecutorService s = this.scheduler; // NOPMD CloseResource 生命周期对象，stopSummaryLog 中统一关闭
         this.scheduler = null;
         if (s != null) {
             s.shutdownNow();
@@ -224,17 +230,21 @@ public class AuditMetrics implements AuditMetricsMXBean {
     public void logSummary() {
         long total = totalEvaluations.get();
         double rate = total == 0 ? 0.0 : (double) parseFailCount.get() / total;
-        LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
-                        + "parseFail={}({}), negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
-                        + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
-                dataSourceId, total, violationCounts, shadowCount.get(), blockedCount.get(),
-                parseFailCount.get(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
-                negativeCacheHits.get(), cacheHits.get(), cacheMisses.get(), cacheEvictions.get(),
-                callbackCoverageGapCount.get(), internalErrorCount.get(), probeMismatchCount.get(), unknownNodeCounts);
+        if (LOG.isInfoEnabled()) {
+            LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
+                            + "parseFail={}({}), negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
+                            + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
+                    dataSourceId, total, violationCounts, shadowCount.get(), blockedCount.get(),
+                    parseFailCount.get(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
+                    negativeCacheHits.get(), cacheHits.get(), cacheMisses.get(), cacheEvictions.get(),
+                    callbackCoverageGapCount.get(), internalErrorCount.get(), probeMismatchCount.get(), unknownNodeCounts);
+        }
         if (rate > PARSE_FAIL_RATE_WARN_THRESHOLD) {
-            LOG.warn("whaleAudit parse-fail 率 {} 超过 {} 阈值（审计覆盖率塌缩信号，检查方言配置与未支持语法）",
-                    String.format(Locale.ROOT, "%.1f%%", rate * 100),
-                    String.format(Locale.ROOT, "%.0f%%", PARSE_FAIL_RATE_WARN_THRESHOLD * 100));
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit parse-fail 率 {} 超过 {} 阈值（审计覆盖率塌缩信号，检查方言配置与未支持语法）",
+                        String.format(Locale.ROOT, "%.1f%%", rate * 100),
+                        String.format(Locale.ROOT, "%.0f%%", PARSE_FAIL_RATE_WARN_THRESHOLD * 100));
+            }
         }
     }
 
@@ -247,7 +257,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     @Override
     public Map<String, Long> getViolationCounts() {
-        ConcurrentHashMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
+        ConcurrentMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
         for (Map.Entry<String, AtomicLong> e : violationCounts.entrySet()) {
             snapshot.put(e.getKey(), e.getValue().get());
         }
@@ -312,7 +322,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     @Override
     public Map<String, Long> getUnknownNodeCounts() {
-        ConcurrentHashMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
+        ConcurrentMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
         for (Map.Entry<String, AtomicLong> e : unknownNodeCounts.entrySet()) {
             snapshot.put(e.getKey(), e.getValue().get());
         }

@@ -47,42 +47,30 @@ class RegressionCasesTest {
 
     private static final String CASES_RESOURCE = "/regression/wh001-008-cases.properties";
 
-    private static final class Case {
-        final String ruleId;
-        final String caseId;
-        final String sql;
-        final boolean expectViolation;
-        final DbType dbType;
-        final String[] whitelist;
-
-        Case(String ruleId, String caseId, String sql, boolean expectViolation, DbType dbType, String[] whitelist) {
-            this.ruleId = ruleId;
-            this.caseId = caseId;
-            this.sql = sql;
-            this.expectViolation = expectViolation;
-            this.dbType = dbType;
-            this.whitelist = whitelist;
-        }
+    private static List<Case> loadCases() {
+        Properties props = loadCaseProperties();
+        Map<String, List<String>> caseIdsByRule = collectCaseIds(props);
+        List<Case> cases = buildCases(props, caseIdsByRule);
+        assertThat(cases).as("回归用例不得为空").isNotEmpty();
+        return cases;
     }
 
-    private static List<Case> loadCases() {
+    /** 读取回归数据文件，try-with-resources 保证流关闭。 */
+    private static Properties loadCaseProperties() {
         Properties props = new Properties();
-        InputStream in = RegressionCasesTest.class.getResourceAsStream(CASES_RESOURCE);
-        if (in == null) {
-            throw new IllegalStateException("回归数据文件缺失: " + CASES_RESOURCE);
-        }
-        try {
+        try (InputStream in = RegressionCasesTest.class.getResourceAsStream(CASES_RESOURCE)) {
+            if (in == null) {
+                throw new IllegalStateException("回归数据文件缺失: " + CASES_RESOURCE);
+            }
             props.load(in);
         } catch (IOException e) {
             throw new IllegalStateException("回归数据文件读取失败: " + CASES_RESOURCE, e);
-        } finally {
-            try {
-                in.close();
-            } catch (IOException ignored) {
-            }
         }
+        return props;
+    }
 
-        // 收集 caseId（按 ruleId → caseId 分组，保持文件顺序）
+    /** 收集 caseId（按 ruleId → caseId 分组，保持文件顺序）。 */
+    private static Map<String, List<String>> collectCaseIds(Properties props) {
         Map<String, List<String>> caseIdsByRule = new LinkedHashMap<String, List<String>>();
         for (String key : props.stringPropertyNames()) {
             // 形如 WH001.v1.expect
@@ -99,7 +87,11 @@ class RegressionCasesTest {
                 ids.add(parts[1]);
             }
         }
+        return caseIdsByRule;
+    }
 
+    /** 按极性/sql/db/whitelist 键构造用例对象。 */
+    private static List<Case> buildCases(Properties props, Map<String, List<String>> caseIdsByRule) {
         List<Case> cases = new ArrayList<Case>();
         for (Map.Entry<String, List<String>> e : caseIdsByRule.entrySet()) {
             String ruleId = e.getKey();
@@ -117,7 +109,6 @@ class RegressionCasesTest {
                         "violation".equals(polarity), DbType.valueOf(db), whitelist));
             }
         }
-        assertThat(cases).as("回归用例不得为空").isNotEmpty();
         return cases;
     }
 
@@ -152,5 +143,24 @@ class RegressionCasesTest {
                     }));
         }
         return tests;
+    }
+
+    /** 命名内部类按规范置于类末尾。 */
+    private static final class Case {
+        final String ruleId;
+        final String caseId;
+        final String sql;
+        final boolean expectViolation;
+        final DbType dbType;
+        final String[] whitelist;
+
+        Case(String ruleId, String caseId, String sql, boolean expectViolation, DbType dbType, String[] whitelist) {
+            this.ruleId = ruleId;
+            this.caseId = caseId;
+            this.sql = sql;
+            this.expectViolation = expectViolation;
+            this.dbType = dbType;
+            this.whitelist = whitelist;
+        }
     }
 }

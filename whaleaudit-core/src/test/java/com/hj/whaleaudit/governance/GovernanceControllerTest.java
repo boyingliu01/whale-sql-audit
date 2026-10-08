@@ -1,8 +1,6 @@
 package com.hj.whaleaudit.governance;
 
-import com.hj.whaleaudit.api.GovernanceMode;
 import com.hj.whaleaudit.api.RuleConfig;
-import com.hj.whaleaudit.api.RuleGovernance;
 import com.hj.whaleaudit.api.ViolationLevel;
 import com.hj.whaleaudit.config.AuditConfig;
 import com.hj.whaleaudit.config.RuleConfigLoader;
@@ -275,7 +273,8 @@ class GovernanceControllerTest {
     @Test
     void corruptStateFileDegradesToMemoryOnly() throws Exception {
         Path stateFile = tmpDir.resolve("governance-ds-test.state");
-        Files.write(stateFile, "garbage====\nbaseline.WH001=not-a-number\noverride.WH001=\u0001\u0002".getBytes("UTF-8"));
+        // 用 (char) 强转构造控制字符，内容与原先 \u0001\u0002 转义完全一致
+        Files.write(stateFile, ("garbage====\nbaseline.WH001=not-a-number\noverride.WH001=" + (char) 0x01 + (char) 0x02).getBytes("UTF-8"));
         System.setProperty(SYS_PROP_STATE, stateFile.toString().replace("\\", "/"));
 
         AuditMetrics metrics = new AuditMetrics("ds-test");

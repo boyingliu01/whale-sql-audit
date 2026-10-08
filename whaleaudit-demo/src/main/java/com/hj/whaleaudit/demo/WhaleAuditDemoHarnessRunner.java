@@ -1,5 +1,7 @@
 package com.hj.whaleaudit.demo;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +17,8 @@ import java.util.List;
 @Component
 public class WhaleAuditDemoHarnessRunner implements CommandLineRunner {
 
+    private static final Logger LOG = LoggerFactory.getLogger(WhaleAuditDemoHarnessRunner.class);
+
     private final WhaleAuditDemoHarness harness;
 
     public WhaleAuditDemoHarnessRunner(WhaleAuditDemoHarness harness) {
@@ -24,8 +28,10 @@ public class WhaleAuditDemoHarnessRunner implements CommandLineRunner {
     @Override
     public void run(String... args) throws Exception {
         List<String> only = Arrays.asList(args);
-        System.out.println("[demo] 开始重放场景: " + (only.isEmpty() ? "全部（scenario1-5）" : only));
+        if (LOG.isInfoEnabled()) {
+            LOG.info("[demo] 开始重放场景: {}", only.isEmpty() ? "全部（scenario1-5）" : only);
+        }
         harness.runAll(only);
-        System.out.println("[demo] 全部场景断言通过");
+        LOG.info("[demo] 全部场景断言通过");
     }
 }

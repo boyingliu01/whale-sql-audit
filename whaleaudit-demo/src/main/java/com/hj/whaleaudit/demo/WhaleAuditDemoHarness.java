@@ -9,8 +9,8 @@ import com.hj.whaleaudit.api.RuleGovernance;
 import com.hj.whaleaudit.api.ViolationLevel;
 import com.hj.whaleaudit.filter.WhaleAuditFilter;
 import com.hj.whaleaudit.governance.GovernanceController;
-import com.hj.whaleaudit.governance.GovernanceRollup;
 import com.hj.whaleaudit.governance.RuleGovernanceStatus;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
@@ -51,11 +51,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Component
 public class WhaleAuditDemoHarness {
 
+    // 文件内已 import ch.qos.logback.classic.Logger（日志 appender 场景用），SLF4J Logger 用全限定名区分
+    private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(WhaleAuditDemoHarness.class);
+
     private final DruidDataSource dataSource;
     private final WhaleAuditFilter filter;
     private final AtomicLong seq = new AtomicLong(System.currentTimeMillis());
     private final AtomicLong tableCounter = new AtomicLong();
 
+    /** 构造期校验 fail-fast：filter 缺失时抛异常属于演示 harness 的合法快速失败路径 */
+    @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW",
+            justification = "构造期校验，快速失败")
     public WhaleAuditDemoHarness(DruidDataSource dataSource) {
         this.dataSource = dataSource;
         WhaleAuditFilter f = null;
@@ -74,21 +80,26 @@ public class WhaleAuditDemoHarness {
     /** 全部场景（可传子集如 ["scenario2"] 选择性重放） */
     public void runAll(List<String> only) throws Exception {
         initSchema();
-        if (only.isEmpty() || only.contains("scenario1")) {
+        if (shouldRun(only, "scenario1")) {
             scenario1WarnLogFields();
         }
-        if (only.isEmpty() || only.contains("scenario2")) {
+        if (shouldRun(only, "scenario2")) {
             scenario2ErrorBlockVendorCode();
         }
-        if (only.isEmpty() || only.contains("scenario3")) {
+        if (shouldRun(only, "scenario3")) {
             scenario3ParseFailFailsOpen();
         }
-        if (only.isEmpty() || only.contains("scenario4")) {
+        if (shouldRun(only, "scenario4")) {
             scenario4ExternalOverrideLevel();
         }
-        if (only.isEmpty() || only.contains("scenario5")) {
+        if (shouldRun(only, "scenario5")) {
             scenario5GovernanceRollout();
         }
+    }
+
+    /** 场景分派判断：未指定子集时全部重放 */
+    private static boolean shouldRun(List<String> only, String scenario) {
+        return only.isEmpty() || only.contains(scenario);
     }
 
     // ---------------------------------------------------------------
@@ -142,8 +153,9 @@ public class WhaleAuditDemoHarness {
                     assertThat(expected.getSQLState()).as("SQLState").isEqualTo("WA001");
                     assertThat(expected.getMessage()).as("消息含规则 ID").contains("WH001");
                     assertThat(expected.getMessage()).as("消息含指纹").contains("fingerprint=");
-                    System.out.println("[demo] 场景2 捕获审计阻断（按 vendorCode/SQLState 识别，"
-                            + "不走 DB 故障重试/告警链路）: " + firstLine(expected.getMessage()));
+                    if (LOG.isInfoEnabled()) {
+                        LOG.info("[demo] 场景2 捕获审计阻断（按 vendorCode/SQLState 识别，不走 DB 故障重试/告警链路）: {}", firstLine(expected.getMessage()));
+                    }
                 }
             }
             assertThat(filter.getMetrics().getBlockedCount())
@@ -253,7 +265,9 @@ public class WhaleAuditDemoHarness {
             assertThat(s3.getCurrentWarn()).as("归并总数").isEqualTo(s2.getCurrentWarn() + 1);
             assertThat(s3.getIncrementSinceBaseline()).as("基线后新增 1 条 → 增量 1").isEqualTo(1L);
             assertThat(s3.getCleared()).as("有新增 → 未清零").isFalse();
-            System.out.println("[demo] 场景5② 治理 rollup 报告:\n" + gc.getGovernanceRollupReport());
+            if (LOG.isInfoEnabled()) {
+                LOG.info("[demo] 场景5② 治理 rollup 报告:\n{}", gc.getGovernanceRollupReport());
+            }
             pass("场景5② 按类型归并：rollup 总数/基线增量/cleared 判定符合预期");
 
             // ===== 第④步 按类型打开阻断：运行期提升 enforced（热生效） =====
@@ -334,9 +348,12 @@ public class WhaleAuditDemoHarness {
     private void query(String sql) throws SQLException {
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery(sql)) {
+                // 逐行消费结果，确保查询真实执行（避免空循环体）
+                int consumed = 0;
                 while (rs.next()) {
-                    // 消费结果
+                    consumed++;
                 }
+                LOG.debug("[demo] query 消费结果行数: {}", consumed);
             }
         }
     }
@@ -344,7 +361,10 @@ public class WhaleAuditDemoHarness {
     private int queryScalar(String sql) throws SQLException {
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery(sql)) {
-                rs.next();
+                // 先检查游标推进成功再取值，避免无结果行时返回错误数据
+                if (!rs.next()) {
+                    throw new SQLException("查询无结果行: " + sql);
+                }
                 return rs.getInt(1);
             }
         }
@@ -409,7 +429,7 @@ public class WhaleAuditDemoHarness {
     }
 
     private static void pass(String msg) {
-        System.out.println("[demo] PASS | " + msg);
+        LOG.info("[demo] PASS | {}", msg);
     }
 
     private static String firstLine(String s) {

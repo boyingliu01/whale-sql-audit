@@ -88,7 +88,7 @@ class NegativeCacheTest {
         final int threads = 8;
         final int opsPerThread = 1000;
 
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = Executors.newFixedThreadPool(threads); // NOPMD CloseResource 测试结束后 finally 中统一关闭
         final CountDownLatch start = new CountDownLatch(1);
         final CountDownLatch done = new CountDownLatch(threads);
 
@@ -114,8 +114,11 @@ class NegativeCacheTest {
             });
         }
         start.countDown();
-        assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
-        pool.shutdownNow();
+        try {
+            assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
 
         assertThat(cache.size()).isLessThanOrEqualTo(100);
         assertThat(cache.getHits() + cache.getMisses()).isEqualTo((long) threads * opsPerThread);
