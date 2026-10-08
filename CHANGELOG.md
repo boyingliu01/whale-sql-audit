@@ -2,10 +2,13 @@
 
 All notable changes to whaleAudit will be documented in this file.
 
-## [Unreleased]
+## [0.2.1.0] - 2026-10-08
 
 ### Changed
-- 质量治理专项（bb98e6e）：接入治理团队 企业级静态检查工具链（checkstyle/pmd/spotbugs/simian/lizard 五件套 + 官方签名规则集），修复全部 227 项静态检查发现至 0 error / 0 warning（63 项 info 为工具默认隐藏的建议级，含 SQL 审计组件固有的日志 CRLF/SQL 拼接提示）。12 个圈复杂度超 10 的方法按「提取私有辅助方法」重构，行为不变（340 core 测试 + 1 demo harness 全绿 + 83 回归用例通过）。有意设计模式的豁免均以 NOPMD/@SuppressFBWarnings 注明理由（fail-open 安全网、测试固定 SQL 串、cleared=N/A 语义等）。
+- 质量治理专项（bb98e6e + c6c7490）：接入治理团队 企业级静态检查工具链（checkstyle/pmd/spotbugs/simian/lizard 五件套 + 官方签名规则集），修复全部 227 项静态检查发现至 0 error / 0 warning（63 项 info 为工具默认隐藏的建议级，含 SQL 审计组件固有的日志 CRLF/SQL 拼接提示）。12 个圈复杂度超 10 的方法按「提取私有辅助方法」重构，行为不变（340 core 测试 + 1 demo harness 全绿 + 83 回归用例通过）。有意设计模式的豁免均以 NOPMD/@SuppressFBWarnings 注明理由（fail-open 安全网、测试固定 SQL 串、cleared=N/A 语义等）。
+- **恢复 `suppressedBefore` 结转语义**：ViolationReporter 窗口过期后下一命中现按文档承诺携带上一窗口抑制数（此前实现恒为 0，与 javadoc/README 脱节的存量缺陷，测试断言同步收紧为精确匹配）
+- **fail-open 路径可观测性提升**：定时热加载检查与指标汇总的失败日志从 DEBUG（默认不可见）提升为 WARN + 堆栈
+- demo harness 的控制台输出从 System.out/err 迁移到 SLF4J（日志门面统一，属**有意变更**，控制台可见性不变）
 
 ## [0.2.0.0] - 2026-09-30
 
