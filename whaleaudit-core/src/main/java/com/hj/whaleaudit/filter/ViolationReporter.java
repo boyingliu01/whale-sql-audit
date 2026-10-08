@@ -87,15 +87,17 @@ public class ViolationReporter {
      */
     public synchronized boolean report(Violation v) {
         String key = v.getRuleId() + '|' + v.getDbType() + '|' + v.getSqlFingerprint();
-        Window w = rollIfExpired(windows.get(key));
+        Window prev = windows.get(key);
+        Window w = rollIfExpired(prev);
         if (w != null) {
             w.suppressed++;
             return false;
         }
-        // 走到这里 w 必为 null（非 null 已提前返回抑制），lastSuppressed 固定取 0
+        // 走到这里：key 无窗口，或已有窗口刚过期（rollIfExpired 对过期窗口返回 null）。
+        // suppressedBefore 结转上一窗口的抑制数，对齐 javadoc/README 承诺的限流语义
         Window fresh = new Window();
         fresh.start = now();
-        fresh.lastSuppressed = 0;
+        fresh.lastSuppressed = prev == null ? 0 : prev.suppressed;
         windows.put(key, fresh);
         enforceCapacity();
 
@@ -114,15 +116,16 @@ public class ViolationReporter {
      */
     public synchronized boolean reportParseFailure(String sql, String reason) {
         String key = NegativeCache.keyOf(sql);
-        Window w = rollIfExpired(windows.get(key));
+        Window prev = windows.get(key);
+        Window w = rollIfExpired(prev);
         if (w != null) {
             w.suppressed++;
             return false;
         }
-        // 走到这里 w 必为 null（非 null 已提前返回抑制），lastSuppressed 固定取 0
+        // 同 report()：suppressedBefore 结转上一窗口的抑制数
         Window fresh = new Window();
         fresh.start = now();
-        fresh.lastSuppressed = 0;
+        fresh.lastSuppressed = prev == null ? 0 : prev.suppressed;
         windows.put(key, fresh);
         enforceCapacity();
 

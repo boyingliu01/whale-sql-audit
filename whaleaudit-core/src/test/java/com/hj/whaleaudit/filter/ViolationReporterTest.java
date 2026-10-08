@@ -108,7 +108,8 @@ class ViolationReporterTest {
         clock.addAndGet(ViolationReporter.WINDOW_MILLIS + 1);
         assertThat(reporter.report(violation("WH002"))).isTrue();
         assertThat(violationAppender.list).hasSize(2);
-        assertThat(violationAppender.list.get(1).getFormattedMessage()).contains("2");
+        // 精确断言结转值（"contains(\"2\")" 会被 ruleId=WH002 空洞满足，此处必须全字段匹配）
+        assertThat(violationAppender.list.get(1).getFormattedMessage()).contains("suppressedBefore=2");
     }
 
     @Test

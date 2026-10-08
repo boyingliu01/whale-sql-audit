@@ -184,9 +184,7 @@ public class WhaleAuditFilter extends FilterAdapter {
                             mm.logSummary();
                         }
                     } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：汇总日志异常不影响调度线程
-                        if (LOG.isDebugEnabled()) {
-                            LOG.debug("whaleAudit 指标汇总异常: {}", t.toString());
-                        }
+                        LOG.warn("whaleAudit 指标汇总异常（fail-open，不影响调度线程）", t);
                     }
                 }
             }, AuditMetrics.SUMMARY_PERIOD_MINUTES, AuditMetrics.SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
@@ -284,9 +282,8 @@ public class WhaleAuditFilter extends FilterAdapter {
         try {
             reload();
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：定时任务异常不外溢
-            if (LOG.isDebugEnabled()) {
-                LOG.debug("whaleAudit 定时热加载检查异常: {}", t.toString());
-            }
+            // WARN + 堆栈：配置热加载静默失效是运维盲区，30s 周期下持续失败应当可见（评审 C-Major-1）
+            LOG.warn("whaleAudit 定时热加载检查异常（fail-open，沿用现有配置继续运行）", t);
         }
     }
 

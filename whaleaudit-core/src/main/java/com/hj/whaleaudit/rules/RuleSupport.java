@@ -147,7 +147,8 @@ final class RuleSupport {
     /** 按节点类型下钻（第 1 段）：二元/一元/IN 系；未命中交给子查询承载节点段 */
     private static void walkExprChildren(SQLExpr e, Walker w, Walker.ExprContext ctx) {
         if (e instanceof SQLBinaryOpExpr) {
-            // SQLBinaryOpExprGroup 为其子类，必须先于 Group 判定（顺序与原实现一致）
+            // SQLBinaryOpExprGroup 与 SQLBinaryOpExpr 均直接继承 SQLExprImpl（兄弟节点，分支互斥）；
+            // 顺序不敏感，沿用原实现排列以免语义漂移
             SQLBinaryOpExpr b = (SQLBinaryOpExpr) e;
             walkExpr(b.getLeft(), w, ctx);
             walkExpr(b.getRight(), w, ctx);
