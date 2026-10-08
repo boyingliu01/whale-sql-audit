@@ -30,10 +30,13 @@
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
         </dependency>
-        <!-- SpotBugs 注解（@SuppressFBWarnings），provided：编译期可见、不进运行时（版本由父 pom 管理） -->
+        <!-- SpotBugs 注解（@SuppressFBWarnings），provided：编译期可见、不进运行时
+             （版本由父 pom dependencyManagement 管理；main 的 fail-fast 构造器与
+             test 的固定 SQL 串豁免共用，故只声明这一次） -->
         <dependency>
             <groupId>com.github.spotbugs</groupId>
             <artifactId>spotbugs-annotations</artifactId>
+            <scope>provided</scope>
         </dependency>
 
         <dependency>
@@ -56,13 +59,6 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-        </dependency>
-        <!-- SpotBugs 注解：父 pom dependencyManagement 已管版本（provided），
-             本模块测试代码用 @SuppressFBWarnings 抑制测试固定 SQL 串的误报，仅测试期可见 -->
-        <dependency>
-            <groupId>com.github.spotbugs</groupId>
-            <artifactId>spotbugs-annotations</artifactId>
-            <scope>provided</scope>
         </dependency>
         <!-- slf4j 绑定统一用 logback-classic（违规日志捕获需要 ListAppender），不再引入 slf4j-simple -->
     </dependencies>
