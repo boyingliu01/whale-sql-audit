@@ -2,6 +2,11 @@
 
 All notable changes to whaleAudit will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- 质量治理专项（bb98e6e）：接入治理团队 企业级静态检查工具链（checkstyle/pmd/spotbugs/simian/lizard 五件套 + 官方签名规则集），修复全部 227 项静态检查发现至 0 error / 0 warning（63 项 info 为工具默认隐藏的建议级，含 SQL 审计组件固有的日志 CRLF/SQL 拼接提示）。12 个圈复杂度超 10 的方法按「提取私有辅助方法」重构，行为不变（340 core 测试 + 1 demo harness 全绿 + 83 回归用例通过）。有意设计模式的豁免均以 NOPMD/@SuppressFBWarnings 注明理由（fail-open 安全网、测试固定 SQL 串、cleared=N/A 语义等）。
+
 ## [0.2.0.0] - 2026-09-30
 
 ### Added
