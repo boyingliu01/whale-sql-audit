@@ -3,7 +3,6 @@
 Druid Filter 形态的 SQL 审计组件：在连接池 filter 链中对**程序侧 SQL** 做 AST 级企业 SQL 编码规范检查（WH001–WH008）。
 warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException（阻断）。与 WallFilter 并存互补。
 
-设计文档：`docs/design-whaleAudit-v2.md`；增量约束：`../spec/Delphi外部评审-增量约束注入.md`（G1–G5）。
 **使用手册（安装/接入/开关/治理四步/排障）：`docs/whaleaudit-使用手册.md`**——在别的项目接入时从这里开始。
 
 - 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，5 场景可重放 harness，CI 可跑）。
