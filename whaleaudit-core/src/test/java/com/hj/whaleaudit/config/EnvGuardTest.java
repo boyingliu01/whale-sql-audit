@@ -44,7 +44,7 @@ class EnvGuardTest {
     @Test
     void prodWithExplicitShadowFalseViaJdbcParamsFailsFast() {
         // JDBC 参数三级覆盖路径同样 fail-fast
-        java.util.Properties jdbc = new java.util.Properties();
+        Properties jdbc = new Properties();
         jdbc.setProperty("whale.audit.env", "prod");
         jdbc.setProperty("whale.audit.shadow", "false");
         RuleConfigLoader loader = new RuleConfigLoader("no-such-whale-audit.properties", jdbc);

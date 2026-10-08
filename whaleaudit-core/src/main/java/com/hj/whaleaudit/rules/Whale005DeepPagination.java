@@ -1,14 +1,12 @@
 package com.hj.whaleaudit.rules;
 
 import com.alibaba.druid.DbType;
-import com.alibaba.druid.sql.ast.SQLExpr;
 import com.alibaba.druid.sql.ast.SQLLimit;
 import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExpr;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOperator;
 import com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr;
-import com.alibaba.druid.sql.ast.expr.SQLIntegerExpr;
 import com.alibaba.druid.sql.ast.statement.SQLSelectItem;
 import com.alibaba.druid.sql.ast.statement.SQLSelectQuery;
 import com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock;
@@ -18,7 +16,6 @@ import com.hj.whaleaudit.api.RuleConfig;
 import com.hj.whaleaudit.api.WhaleRule;
 import com.hj.whaleaudit.api.Violation;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -141,14 +138,8 @@ public class Whale005DeepPagination implements WhaleRule {
      * offset 取外层 {@code rn > n} 的字面量 n。
      */
     private Violation checkRownumThreeLayer(SQLSelectQueryBlock outer, long threshold, DbType dbType, com.hj.whaleaudit.api.ViolationLevel level) {
-        if (!(outer.getWhere() instanceof SQLBinaryOpExpr)) {
-            return null;
-        }
-        SQLBinaryOpExpr outerWhere = (SQLBinaryOpExpr) outer.getWhere();
-        if (outerWhere.getOperator() != SQLBinaryOperator.GreaterThan) {
-            return null;
-        }
-        if (!(outerWhere.getLeft() instanceof SQLIdentifierExpr)) {
+        SQLBinaryOpExpr outerWhere = outerRownumWhere(outer);
+        if (outerWhere == null) {
             return null;
         }
         String rnAlias = ((SQLIdentifierExpr) outerWhere.getLeft()).getName();
@@ -156,38 +147,14 @@ public class Whale005DeepPagination implements WhaleRule {
         if (offset == null) {
             return null; // rn > ? 占位符：不可判定
         }
-        if (!(outer.getFrom() instanceof SQLSubqueryTableSource)) {
+        SQLSelectQueryBlock mid = midRownumQueryBlock(outer);
+        if (mid == null) {
             return null;
         }
-        SQLSelectQuery midQuery = ((SQLSubqueryTableSource) outer.getFrom()).getSelect().getQuery();
-        if (!(midQuery instanceof SQLSelectQueryBlock)) {
+        if (!isRownumUpperBound(mid.getWhere())) {
             return null;
         }
-        SQLSelectQueryBlock mid = (SQLSelectQueryBlock) midQuery;
-        if (!(mid.getWhere() instanceof SQLBinaryOpExpr)) {
-            return null;
-        }
-        SQLBinaryOpExpr midWhere = (SQLBinaryOpExpr) mid.getWhere();
-        if (midWhere.getOperator() != SQLBinaryOperator.LessThanOrEqual) {
-            return null;
-        }
-        if (!(midWhere.getLeft() instanceof SQLIdentifierExpr)
-                || !ROWNUM.equalsIgnoreCase(((SQLIdentifierExpr) midWhere.getLeft()).getName())) {
-            return null;
-        }
-        if (RuleSupport.literalValue(midWhere.getRight()) == null) {
-            return null; // ROWNUM <= ? 占位符：不可判定
-        }
-        boolean hasRownumAliased = false;
-        for (SQLSelectItem item : mid.getSelectList()) {
-            if (rnAlias.equalsIgnoreCase(item.getAlias())
-                    && item.getExpr() instanceof SQLIdentifierExpr
-                    && ROWNUM.equalsIgnoreCase(((SQLIdentifierExpr) item.getExpr()).getName())) {
-                hasRownumAliased = true;
-                break;
-            }
-        }
-        if (!hasRownumAliased) {
+        if (!hasRownumAliasedSelectItem(mid, rnAlias)) {
             return null;
         }
         if (offset <= threshold) {
@@ -199,5 +166,60 @@ public class Whale005DeepPagination implements WhaleRule {
                 .dbType(dbType)
                 .violationDesc("深分页: Oracle ROWNUM 三层包裹 offset=" + offset + " 超过阈值 " + threshold)
                 .build();
+    }
+
+    /** 外层形态匹配：WHERE 为 {@code 别名 > 字面量} 的二元比较，返回该节点；不匹配返回 null */
+    private static SQLBinaryOpExpr outerRownumWhere(SQLSelectQueryBlock outer) {
+        if (!(outer.getWhere() instanceof SQLBinaryOpExpr)) {
+            return null;
+        }
+        SQLBinaryOpExpr where = (SQLBinaryOpExpr) outer.getWhere();
+        if (where.getOperator() != SQLBinaryOperator.GreaterThan) {
+            return null;
+        }
+        if (!(where.getLeft() instanceof SQLIdentifierExpr)) {
+            return null;
+        }
+        return where;
+    }
+
+    /** 中层查询块提取：外层 FROM 为子查询表源且其查询体为 SELECT 查询块；否则 null */
+    private static SQLSelectQueryBlock midRownumQueryBlock(SQLSelectQueryBlock outer) {
+        if (!(outer.getFrom() instanceof SQLSubqueryTableSource)) {
+            return null;
+        }
+        SQLSelectQuery midQuery = ((SQLSubqueryTableSource) outer.getFrom()).getSelect().getQuery();
+        if (!(midQuery instanceof SQLSelectQueryBlock)) {
+            return null;
+        }
+        return (SQLSelectQueryBlock) midQuery;
+    }
+
+    /** 中层 WHERE 形态：{@code ROWNUM <= 字面量}（? 占位符不可判定返回 false） */
+    private static boolean isRownumUpperBound(com.alibaba.druid.sql.ast.SQLExpr where) {
+        if (!(where instanceof SQLBinaryOpExpr)) {
+            return false;
+        }
+        SQLBinaryOpExpr midWhere = (SQLBinaryOpExpr) where;
+        if (midWhere.getOperator() != SQLBinaryOperator.LessThanOrEqual) {
+            return false;
+        }
+        if (!(midWhere.getLeft() instanceof SQLIdentifierExpr)
+                || !ROWNUM.equalsIgnoreCase(((SQLIdentifierExpr) midWhere.getLeft()).getName())) {
+            return false;
+        }
+        return RuleSupport.literalValue(midWhere.getRight()) != null;
+    }
+
+    /** 中层 select 项存在 {@code ROWNUM rn}（别名与外层 rnAlias 一致）：三层包裹配套标记 */
+    private static boolean hasRownumAliasedSelectItem(SQLSelectQueryBlock mid, String rnAlias) {
+        for (SQLSelectItem item : mid.getSelectList()) {
+            if (rnAlias.equalsIgnoreCase(item.getAlias())
+                    && item.getExpr() instanceof SQLIdentifierExpr
+                    && ROWNUM.equalsIgnoreCase(((SQLIdentifierExpr) item.getExpr()).getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -16,9 +16,8 @@ public final class NegativeCache {
     public static final int DEFAULT_MAX_ENTRIES = 1000;
     public static final long DEFAULT_TTL_MILLIS = 300_000L;
 
-    private final int maxEntries;
     private final long ttlMillis;
-    private final LinkedHashMap<String, Long> map;
+    private final Map<String, Long> map;
 
     private long hits;
     private long misses;
@@ -32,12 +31,11 @@ public final class NegativeCache {
         if (ttlMillis <= 0) {
             throw new IllegalArgumentException("ttlMillis 必须为正数: " + ttlMillis);
         }
-        this.maxEntries = maxEntries;
         this.ttlMillis = ttlMillis;
         this.map = new LinkedHashMap<String, Long>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
-                boolean evict = size() > NegativeCache.this.maxEntries;
+                boolean evict = NegativeCache.this.size() > maxEntries;
                 if (evict) {
                     evictions++;
                 }

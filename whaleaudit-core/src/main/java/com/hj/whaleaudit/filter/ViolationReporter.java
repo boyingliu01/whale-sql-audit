@@ -2,6 +2,7 @@ package com.hj.whaleaudit.filter;
 
 import com.hj.whaleaudit.api.Violation;
 import com.hj.whaleaudit.cache.NegativeCache;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,33 +47,31 @@ public class ViolationReporter {
      * 限流窗口表：LinkedHashMap(accessOrder=true) LRU 有界。
      * 超上限时先惰性清理已过期窗口，仍超则淘汰最旧（最久未访问）窗口。
      */
-    private final LinkedHashMap<String, Window> windows =
+    private final Map<String, Window> windows =
             new LinkedHashMap<String, Window>(16, 0.75f, true);
     private final int maxWindows;
     private final LongSupplier clock;
 
     private long evictions;
 
-    private static final class Window {
-        long start;
-        long suppressed;
-        long lastSuppressed;
-    }
-
+    @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter() {
         this(DEFAULT_MAX_WINDOWS, System::currentTimeMillis);
     }
 
+    @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter(int maxWindows) {
         this(maxWindows, System::currentTimeMillis);
     }
 
     /** 测试可注入时钟 */
+    @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter(LongSupplier clock) {
         this(DEFAULT_MAX_WINDOWS, clock);
     }
 
     /** 容量上限可配 + 测试可注入时钟 */
+    @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter(int maxWindows, LongSupplier clock) {
         if (maxWindows <= 0) {
             throw new IllegalArgumentException("maxWindows 必须为正整数: " + maxWindows);
@@ -93,15 +92,18 @@ public class ViolationReporter {
             w.suppressed++;
             return false;
         }
+        // 走到这里 w 必为 null（非 null 已提前返回抑制），lastSuppressed 固定取 0
         Window fresh = new Window();
         fresh.start = now();
-        fresh.lastSuppressed = w == null ? 0 : w.suppressed;
+        fresh.lastSuppressed = 0;
         windows.put(key, fresh);
         enforceCapacity();
 
-        VIOLATION_LOG.warn("whaleAudit violation | ruleId={} | level={} | fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}",
-                v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
-                v.getTables(), v.getViolationDesc(), fresh.lastSuppressed);
+        if (VIOLATION_LOG.isWarnEnabled()) {
+            VIOLATION_LOG.warn("whaleAudit violation | ruleId={} | level={} | fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}",
+                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                    v.getTables(), v.getViolationDesc(), fresh.lastSuppressed);
+        }
         return true;
     }
 
@@ -117,16 +119,19 @@ public class ViolationReporter {
             w.suppressed++;
             return false;
         }
+        // 走到这里 w 必为 null（非 null 已提前返回抑制），lastSuppressed 固定取 0
         Window fresh = new Window();
         fresh.start = now();
-        fresh.lastSuppressed = w == null ? 0 : w.suppressed;
+        fresh.lastSuppressed = 0;
         windows.put(key, fresh);
         enforceCapacity();
 
-        String sample = sql.length() > SAMPLE_SQL_MAX_LEN
-                ? sql.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : sql;
-        PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
-                reason, sample.replace('\n', ' '), fresh.lastSuppressed);
+        if (PARSE_LOG.isWarnEnabled()) {
+            String sample = sql.length() > SAMPLE_SQL_MAX_LEN
+                    ? sql.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : sql;
+            PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
+                    reason, sample.replace('\n', ' '), fresh.lastSuppressed);
+        }
         return true;
     }
 
@@ -178,5 +183,12 @@ public class ViolationReporter {
 
     private long now() {
         return clock.getAsLong();
+    }
+
+    /** 限流窗口：窗口起点 + 窗口内抑制计数 */
+    private static final class Window {
+        long start;
+        long suppressed;
+        long lastSuppressed;
     }
 }

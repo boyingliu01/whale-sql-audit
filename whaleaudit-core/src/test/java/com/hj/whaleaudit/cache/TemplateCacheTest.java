@@ -129,7 +129,7 @@ class TemplateCacheTest {
         final int threads = 8;
         final int opsPerThread = 2000;
 
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = Executors.newFixedThreadPool(threads); // NOPMD CloseResource 测试结束后 finally 中统一关闭
         final CountDownLatch start = new CountDownLatch(1);
         final CountDownLatch done = new CountDownLatch(threads);
 
@@ -161,8 +161,11 @@ class TemplateCacheTest {
             });
         }
         start.countDown();
-        assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
-        pool.shutdownNow();
+        try {
+            assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
 
         // 并发期间无异常且计数一致：
         assertThat(cache.size()).isLessThanOrEqualTo(500);

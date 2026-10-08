@@ -61,6 +61,7 @@ class WhaleAuditFilterIntegrationTest {
             try {
                 ds.close();
             } catch (Exception ignored) {
+                // 清理阶段的数据源关闭失败可忽略，不影响测试结论
             }
         }
         dataSources.clear();
@@ -73,20 +74,6 @@ class WhaleAuditFilterIntegrationTest {
     }
 
     // ---------- harness ----------
-
-    private static final class Harness {
-        final DruidDataSource ds;
-        final File configFile;
-        final WhaleAuditFilter filter;
-        final AuditMetrics metrics;
-
-        Harness(DruidDataSource ds, File configFile, WhaleAuditFilter filter) {
-            this.ds = ds;
-            this.configFile = configFile;
-            this.filter = filter;
-            this.metrics = filter.getMetrics();
-        }
-    }
 
     private Harness harness(String name, Properties jdbcOverrides, String... configLines) throws SQLException, IOException {
         File configFile = tmpDir.resolve("whale-audit-ext-" + name + ".properties").toFile();
@@ -155,15 +142,6 @@ class WhaleAuditFilterIntegrationTest {
         return appender;
     }
 
-    private ListAppender<ILoggingEvent> attachParseLogger() {
-        Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.parse");
-        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
-        appenders.add(appender);
-        return appender;
-    }
-
     // ---------- 场景 1：filters 短名注册生效 ----------
 
     @Test
@@ -185,10 +163,10 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            ResultSet rs = st.executeQuery("SELECT * FROM t");
-            rs.close();
-            st.close();
+            try (Statement st = conn.createStatement();
+                 ResultSet ignored = st.executeQuery("SELECT * FROM t")) {
+                // 执行查询即触发 WH002 violation WARN 日志
+            }
         } finally {
             conn.close();
         }
@@ -215,16 +193,16 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
-                    .isInstanceOf(SQLException.class)
-                    .satisfies(e -> {
-                        SQLException se = (SQLException) e;
-                        assertThat(se.getErrorCode()).isEqualTo(93001);
-                        assertThat(se.getSQLState()).isEqualTo("WA001");
-                        assertThat(se.getMessage()).contains("WH001");
-                    });
-            st.close();
+            try (Statement st = conn.createStatement()) {
+                assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
+                        .isInstanceOf(SQLException.class)
+                        .satisfies(e -> {
+                            SQLException se = (SQLException) e;
+                            assertThat(se.getErrorCode()).isEqualTo(93001);
+                            assertThat(se.getSQLState()).isEqualTo("WA001");
+                            assertThat(se.getMessage()).contains("WH001");
+                        });
+            }
         } finally {
             conn.close();
         }
@@ -242,10 +220,10 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            int rows = st.executeUpdate("DELETE FROM t"); // 不抛异常
-            st.close();
-            assertThat(rows).isEqualTo(0);
+            try (Statement st = conn.createStatement()) {
+                int rows = st.executeUpdate("DELETE FROM t"); // 不抛异常
+                assertThat(rows).isEqualTo(0);
+            }
         } finally {
             conn.close();
         }
@@ -265,22 +243,22 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
-                    .isInstanceOf(SQLException.class)
-                    .hasMessageContaining("WH001");
+            try (Statement st = conn.createStatement()) {
+                assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("WH001");
 
-            // 热关闭：改外部文件 + reload，同 SQL 立即放行
-            writeConfig(h.configFile,
-                    "whale.audit.enabled=false",
-                    "whale.audit.rule.WH001.level=error");
-            h.filter.reload();
+                // 热关闭：改外部文件 + reload，同 SQL 立即放行
+                writeConfig(h.configFile,
+                        "whale.audit.enabled=false",
+                        "whale.audit.rule.WH001.level=error");
+                h.filter.reload();
 
-            long evals = h.metrics.getTotalEvaluations();
-            st.executeUpdate("DELETE FROM t"); // 放行
-            st.close();
-            // kill switch 生效后不再评估（直接放行）
-            assertThat(h.metrics.getTotalEvaluations()).isEqualTo(evals);
+                long evals = h.metrics.getTotalEvaluations();
+                st.executeUpdate("DELETE FROM t"); // 放行
+                // kill switch 生效后不再评估（直接放行）
+                assertThat(h.metrics.getTotalEvaluations()).isEqualTo(evals);
+            }
         } finally {
             conn.close();
         }
@@ -298,20 +276,21 @@ class WhaleAuditFilterIntegrationTest {
             long before = h.metrics.getTotalEvaluations();
 
             // ① Statement.execute 直传 SQL
-            Statement st = conn.createStatement();
-            st.execute("SELECT 1");
-            st.close();
+            try (Statement st = conn.createStatement()) {
+                st.execute("SELECT 1");
+            }
 
             // ② executeBatch：StatementProxy batch SQL 列表逐条
-            Statement batch = conn.createStatement();
-            batch.addBatch("INSERT INTO t VALUES (1, 'a')");
-            batch.addBatch("INSERT INTO t VALUES (2, 'b')");
-            batch.executeBatch();
-            batch.close();
+            try (Statement batch = conn.createStatement()) {
+                batch.addBatch("INSERT INTO t VALUES (1, 'a')");
+                batch.addBatch("INSERT INTO t VALUES (2, 'b')");
+                batch.executeBatch();
+            }
 
             // ③ prepareCall（CallableStatement 路径）
-            CallableStatement cs = conn.prepareCall("CALL 1");
-            cs.close();
+            try (CallableStatement ignored = conn.prepareCall("CALL 1")) {
+                // 触发 prepareCall 审计路径即可
+            }
 
             long after = h.metrics.getTotalEvaluations();
             // 1(execute) + 2(batch 两条) + 1(prepareCall)
@@ -330,33 +309,34 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
             long parseFails = h.metrics.getParseFailCount();
 
-            // Oracle PL/SQL 块喂 mysql 方言 → druid 解析失败 → fail-open 放行
-            try {
-                st.execute("BEGIN plsql_proc(1); END;");
-            } catch (SQLException e) {
-                // 允许 H2 语法错误，但绝不可能是审计阻断
-                assertThat(e.getErrorCode()).isNotEqualTo(93001);
-                assertThat(e.getSQLState()).isNotEqualTo("WA001");
-            }
-            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 1);
+            try (Statement st = conn.createStatement()) {
+                // Oracle PL/SQL 块喂 mysql 方言 → druid 解析失败 → fail-open 放行
+                try {
+                    st.execute("BEGIN plsql_proc(1); END;");
+                } catch (SQLException e) {
+                    // 允许 H2 语法错误，但绝不可能是审计阻断
+                    assertThat(e.getErrorCode()).isNotEqualTo(93001);
+                    assertThat(e.getSQLState()).isNotEqualTo("WA001");
+                }
+                assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 1);
 
-            // 第二次同 SQL：负缓存命中（不再解析），parse-fail 仍计数
-            long negHits = h.metrics.getNegativeCacheHits();
-            try {
-                st.execute("BEGIN plsql_proc(1); END;");
-            } catch (SQLException ignored) {
-            }
-            assertThat(h.metrics.getNegativeCacheHits()).isEqualTo(negHits + 1);
-            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 2);
+                // 第二次同 SQL：负缓存命中（不再解析），parse-fail 仍计数
+                long negHits = h.metrics.getNegativeCacheHits();
+                try {
+                    st.execute("BEGIN plsql_proc(1); END;");
+                } catch (SQLException ignored) {
+                    // 预期失败场景：负缓存命中后语法错误仍会抛出，异常即验证目标（计数断言在下方）
+                }
+                assertThat(h.metrics.getNegativeCacheHits()).isEqualTo(negHits + 1);
+                assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 2);
 
-            // 业务 SQL 照常执行
-            ResultSet rs = st.executeQuery("SELECT 1");
-            assertThat(rs.next()).isTrue();
-            rs.close();
-            st.close();
+                // 业务 SQL 照常执行
+                try (ResultSet rs = st.executeQuery("SELECT 1")) { // NOPMD CheckResultSet 块内已调用 next() 并断言
+                    assertThat(rs.next()).isTrue(); // NOPMD CheckResultSet next() 返回值被断言消费
+                }
+            }
         } finally {
             conn.close();
         }
@@ -371,24 +351,24 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
-                    .isInstanceOf(SQLException.class);
+            try (Statement st = conn.createStatement()) {
+                assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
+                        .isInstanceOf(SQLException.class);
 
-            // 外部文件改级别 → reload → 立即生效（缓存键含 configVersion，整体失效）
-            writeConfig(h.configFile, "whale.audit.rule.WH001.level=warn");
-            h.filter.reload();
+                // 外部文件改级别 → reload → 立即生效（缓存键含 configVersion，整体失效）
+                writeConfig(h.configFile, "whale.audit.rule.WH001.level=warn");
+                h.filter.reload();
 
-            long hitsBefore = h.metrics.getCacheHits();
-            st.executeUpdate("DELETE FROM t"); // 不再阻断
-            assertThat(h.metrics.getCacheHits()).isEqualTo(hitsBefore);
+                long hitsBefore = h.metrics.getCacheHits();
+                st.executeUpdate("DELETE FROM t"); // 不再阻断
+                assertThat(h.metrics.getCacheHits()).isEqualTo(hitsBefore);
 
-            // 再改回 error → 再阻断（证明是配置驱动，非缓存残留）
-            writeConfig(h.configFile, "whale.audit.rule.WH001.level=error");
-            h.filter.reload();
-            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
-                    .isInstanceOf(SQLException.class);
-            st.close();
+                // 再改回 error → 再阻断（证明是配置驱动，非缓存残留）
+                writeConfig(h.configFile, "whale.audit.rule.WH001.level=error");
+                h.filter.reload();
+                assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
+                        .isInstanceOf(SQLException.class);
+            }
         } finally {
             conn.close();
         }
@@ -408,20 +388,20 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            long parseFails = h.metrics.getParseFailCount();
-            long shadows = h.metrics.getShadowCount();
+            try (Statement st = conn.createStatement()) {
+                long parseFails = h.metrics.getParseFailCount();
+                long shadows = h.metrics.getShadowCount();
 
-            try {
-                st.execute("BEGIN plsql_proc(1); END;"); // mysql 方言解析失败
-            } catch (SQLException e) {
-                // 允许 H2 语法错误，但绝不可能是审计阻断（G1：prod 只观测不阻断）
-                assertThat(e.getErrorCode()).isNotEqualTo(93001);
-                assertThat(e.getSQLState()).isNotEqualTo("WA001");
+                try {
+                    st.execute("BEGIN plsql_proc(1); END;"); // mysql 方言解析失败
+                } catch (SQLException e) {
+                    // 允许 H2 语法错误，但绝不可能是审计阻断（G1：prod 只观测不阻断）
+                    assertThat(e.getErrorCode()).isNotEqualTo(93001);
+                    assertThat(e.getSQLState()).isNotEqualTo("WA001");
+                }
+                assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 1);
+                assertThat(h.metrics.getShadowCount()).isEqualTo(shadows + 1);
             }
-            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails + 1);
-            assertThat(h.metrics.getShadowCount()).isEqualTo(shadows + 1);
-            st.close();
         } finally {
             conn.close();
         }
@@ -437,15 +417,15 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            assertThatThrownBy(() -> st.execute("BEGIN plsql_proc(1); END;"))
-                    .isInstanceOf(SQLException.class)
-                    .satisfies(e -> {
-                        SQLException se = (SQLException) e;
-                        assertThat(se.getErrorCode()).isEqualTo(93001);
-                        assertThat(se.getSQLState()).isEqualTo("WA001");
-                    });
-            st.close();
+            try (Statement st = conn.createStatement()) {
+                assertThatThrownBy(() -> st.execute("BEGIN plsql_proc(1); END;"))
+                        .isInstanceOf(SQLException.class)
+                        .satisfies(e -> {
+                            SQLException se = (SQLException) e;
+                            assertThat(se.getErrorCode()).isEqualTo(93001);
+                            assertThat(se.getSQLState()).isEqualTo("WA001");
+                        });
+            }
         } finally {
             conn.close();
         }
@@ -460,19 +440,23 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            st.executeQuery("SELECT id FROM t WHERE id = 1").close(); // miss + 写入模板缓存
-            int sizeBefore = h.filter.templateCache().size();
-            assertThat(sizeBefore).isGreaterThan(0);
+            try (Statement st = conn.createStatement()) {
+                try (ResultSet ignored = st.executeQuery("SELECT id FROM t WHERE id = 1")) {
+                    // miss + 写入模板缓存
+                }
+                int sizeBefore = h.filter.templateCache().size();
+                assertThat(sizeBefore).isGreaterThan(0);
 
-            h.filter.reload(); // 配置无变化
+                h.filter.reload(); // 配置无变化
 
-            // 缓存不被清空，同 SQL 仍命中
-            assertThat(h.filter.templateCache().size()).isEqualTo(sizeBefore);
-            long hitsBefore = h.metrics.getCacheHits();
-            st.executeQuery("SELECT id FROM t WHERE id = 1").close();
-            assertThat(h.metrics.getCacheHits()).isEqualTo(hitsBefore + 1);
-            st.close();
+                // 缓存不被清空，同 SQL 仍命中
+                assertThat(h.filter.templateCache().size()).isEqualTo(sizeBefore);
+                long hitsBefore = h.metrics.getCacheHits();
+                try (ResultSet ignored = st.executeQuery("SELECT id FROM t WHERE id = 1")) {
+                    // 命中模板缓存
+                }
+                assertThat(h.metrics.getCacheHits()).isEqualTo(hitsBefore + 1);
+            }
         } finally {
             conn.close();
         }
@@ -504,7 +488,7 @@ class WhaleAuditFilterIntegrationTest {
         final int threads = 8;
         final int opsPerThread = 250;
         final CountDownLatch startLatch = new CountDownLatch(1);
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = Executors.newFixedThreadPool(threads); // NOPMD CloseResource 测试结束后 finally 中统一关闭
         List<Future<List<Long>>> futures = new ArrayList<Future<List<Long>>>();
         final AtomicInteger seq = new AtomicInteger();
 
@@ -516,17 +500,18 @@ class WhaleAuditFilterIntegrationTest {
                     List<Long> latencies = new ArrayList<Long>(opsPerThread);
                     Connection conn = h.ds.getConnection();
                     try {
-                        Statement st = conn.createStatement();
-                        for (int op = 0; op < opsPerThread; op++) {
-                            String sql = (op % 10 == 0)
-                                    ? "SELECT id FROM t WHERE id = " + seq.incrementAndGet() // novel → 解析+规则
-                                    : "SELECT id FROM t WHERE id = 7";                       // 模板 → 缓存命中
-                            long begin = System.nanoTime();
-                            ResultSet rs = st.executeQuery(sql);
-                            rs.close();
-                            latencies.add(System.nanoTime() - begin);
+                        try (Statement st = conn.createStatement()) {
+                            for (int op = 0; op < opsPerThread; op++) {
+                                String sql = (op % 10 == 0)
+                                        ? "SELECT id FROM t WHERE id = " + seq.incrementAndGet() // novel → 解析+规则
+                                        : "SELECT id FROM t WHERE id = 7";                       // 模板 → 缓存命中
+                                long begin = System.nanoTime();
+                                try (ResultSet ignored = st.executeQuery(sql)) {
+                                    // 执行查询计入延迟样本
+                                }
+                                latencies.add(System.nanoTime() - begin);
+                            }
                         }
-                        st.close();
                     } finally {
                         conn.close();
                     }
@@ -537,10 +522,13 @@ class WhaleAuditFilterIntegrationTest {
 
         startLatch.countDown();
         List<Long> all = new ArrayList<Long>(threads * opsPerThread);
-        for (Future<List<Long>> f : futures) {
-            all.addAll(f.get());
+        try {
+            for (Future<List<Long>> f : futures) {
+                all.addAll(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
         }
-        pool.shutdown();
 
         long[] arr = new long[all.size()];
         for (int i = 0; i < all.size(); i++) {
@@ -573,10 +561,10 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            st.executeQuery("SELECT id FROM t WHERE id = 1").close(); // 写入模板 #1
-            st.executeQuery("SELECT id FROM t WHERE id = 2").close(); // 写入模板 #2 → LRU 淘汰 #1
-            st.close();
+            try (Statement st = conn.createStatement()) {
+                st.executeQuery("SELECT id FROM t WHERE id = 1").close(); // 写入模板 #1
+                st.executeQuery("SELECT id FROM t WHERE id = 2").close(); // 写入模板 #2 → LRU 淘汰 #1
+            }
         } finally {
             conn.close();
         }
@@ -597,10 +585,10 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            int rows = st.executeUpdate("DELETE FROM t"); // baseline 先告警：不阻断
-            st.close();
-            assertThat(rows).isEqualTo(0);
+            try (Statement st = conn.createStatement()) {
+                int rows = st.executeUpdate("DELETE FROM t"); // baseline 先告警：不阻断
+                assertThat(rows).isEqualTo(0);
+            }
         } finally {
             conn.close();
         }
@@ -633,9 +621,9 @@ class WhaleAuditFilterIntegrationTest {
         // 提升前：不阻断
         Connection conn = h.ds.getConnection();
         try {
-            Statement st = conn.createStatement();
-            st.executeUpdate("DELETE FROM t");
-            st.close();
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate("DELETE FROM t");
+            }
         } finally {
             conn.close();
         }
@@ -646,16 +634,16 @@ class WhaleAuditFilterIntegrationTest {
 
         Connection conn2 = h.ds.getConnection();
         try {
-            Statement st = conn2.createStatement();
-            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
-                    .isInstanceOf(SQLException.class)
-                    .satisfies(e -> {
-                        SQLException se = (SQLException) e;
-                        assertThat(se.getErrorCode()).isEqualTo(93001);
-                        assertThat(se.getSQLState()).isEqualTo("WA001");
-                        assertThat(se.getMessage()).contains("WH001");
-                    });
-            st.close();
+            try (Statement st = conn2.createStatement()) {
+                assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t"))
+                        .isInstanceOf(SQLException.class)
+                        .satisfies(e -> {
+                            SQLException se = (SQLException) e;
+                            assertThat(se.getErrorCode()).isEqualTo(93001);
+                            assertThat(se.getSQLState()).isEqualTo("WA001");
+                            assertThat(se.getMessage()).contains("WH001");
+                        });
+            }
         } finally {
             conn2.close();
         }
@@ -665,5 +653,21 @@ class WhaleAuditFilterIntegrationTest {
         // 回退通道：enforced → baseline 立即恢复告警态（S3）
         h.filter.getGovernanceController().setRuleGovernance("WH001", "baseline");
         assertThat(h.metrics.getBlockedCount()).isEqualTo(1);
+    }
+
+    // ---------- harness（命名内部类按规范置于类末尾） ----------
+
+    private static final class Harness {
+        final DruidDataSource ds;
+        final File configFile;
+        final WhaleAuditFilter filter;
+        final AuditMetrics metrics;
+
+        Harness(DruidDataSource ds, File configFile, WhaleAuditFilter filter) {
+            this.ds = ds;
+            this.configFile = configFile;
+            this.filter = filter;
+            this.metrics = filter.getMetrics();
+        }
     }
 }

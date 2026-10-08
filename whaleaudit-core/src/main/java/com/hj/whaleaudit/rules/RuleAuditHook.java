@@ -12,11 +12,6 @@ package com.hj.whaleaudit.rules;
  */
 public final class RuleAuditHook {
 
-    /** 未知节点回调（由外层注入，如转接 AuditMetrics.onUnknownNode） */
-    public interface Listener {
-        void onUnknownNode(String nodeType);
-    }
-
     private static volatile Listener listener;
 
     private RuleAuditHook() {
@@ -36,9 +31,14 @@ public final class RuleAuditHook {
         if (l != null) {
             try {
                 l.onUnknownNode(nodeType == null ? "null" : nodeType.getSimpleName());
-            } catch (Throwable ignored) {
+            } catch (Throwable ignored) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：观测钩子绝不影响主流程
                 // 观测钩子绝不影响主流程
             }
         }
+    }
+
+    /** 未知节点回调（由外层注入，如转接 AuditMetrics.onUnknownNode） */
+    public interface Listener {
+        void onUnknownNode(String nodeType);
     }
 }

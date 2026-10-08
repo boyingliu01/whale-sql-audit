@@ -5,7 +5,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.alibaba.druid.pool.DruidDataSource;
-import com.hj.whaleaudit.config.RuleConfigLoader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -42,6 +41,7 @@ class DbTypeProbeWiringTest {
             try {
                 ds.close();
             } catch (Exception ignored) {
+                // 清理阶段的数据源关闭失败可忽略，不影响测试结论
             }
         }
         dataSources.clear();
@@ -122,11 +122,10 @@ class DbTypeProbeWiringTest {
         DruidDataSource ds = dataSources.get(0);
         Connection c = ds.getConnection();
         try {
-            Statement st = c.createStatement();
-            ResultSet rs = st.executeQuery("SELECT 1");
-            assertThat(rs.next()).isTrue();
-            rs.close();
-            st.close();
+            try (Statement st = c.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT 1")) { // NOPMD CheckResultSet 块内已调用 next() 并断言
+                assertThat(rs.next()).isTrue(); // NOPMD CheckResultSet next() 返回值被断言消费
+            }
         } finally {
             c.close();
         }
@@ -143,11 +142,10 @@ class DbTypeProbeWiringTest {
         DruidDataSource ds = dataSources.get(0);
         Connection c = ds.getConnection();
         try {
-            Statement st = c.createStatement();
-            ResultSet rs = st.executeQuery("SELECT 1");
-            assertThat(rs.next()).isTrue();
-            rs.close();
-            st.close();
+            try (Statement st = c.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT 1")) { // NOPMD CheckResultSet 块内已调用 next() 并断言
+                assertThat(rs.next()).isTrue(); // NOPMD CheckResultSet next() 返回值被断言消费
+            }
         } finally {
             c.close();
         }
