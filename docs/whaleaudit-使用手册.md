@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/com/hj/whaleaudit/whaleaudit-core/0.2.0-SNAPSHOT/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/com/hj/whaleaudit/whaleaudit-core/0.2.0/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.2.0-SNAPSHOT.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.2.0.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>com.hj.whaleaudit</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.2.0-SNAPSHOT</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
@@ -62,8 +62,8 @@ mvn install -DskipTests
 ```bash
 # 构建 demo 后运行：5 个场景全部自动断言，失败退出码非 0（场景 5 为分阶段治理端到端）
 mvn -pl whaleaudit-demo package -DskipTests
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0-SNAPSHOT.jar            # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0-SNAPSHOT.jar scenario5  # 只看治理流程
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0.jar            # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0.jar scenario5  # 只看治理流程
 ```
 
 ---
