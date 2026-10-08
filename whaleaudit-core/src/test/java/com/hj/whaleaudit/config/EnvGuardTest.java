@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * G1 环境感知 fail-closed 验收测试（specification.yaml REQ-11）。
+ * G1 环境感知 fail-closed 验收测试（REQ-11）。
  *
  * <p>验收口径：
  * <ol>
