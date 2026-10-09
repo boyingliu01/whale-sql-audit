@@ -11,7 +11,7 @@
 #   - 新增豁免必须给出 reason；reviewBy 到期未复核 -> 测试失败
 #   - file 路径为仓库根相对路径、正斜杠分隔（与 git ls-files 输出一致）
 #
-# 上次盘点：2026-10-09（NOPMD x25、@SuppressFBWarnings x11、-@cs x1，共 37 处）
+# 上次盘点：2026-10-09（NOPMD x25、@SuppressFBWarnings x12、-@cs x1，共 38 处）
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
   rule: "DoubleCheckedLocking"
   reason: "current 字段已 volatile，DCL 语义正确（PMD 误报）"
@@ -85,6 +85,11 @@
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
   rule: "CT_CONSTRUCTOR_THROW"
   reason: "构造期 fail-fast 校验，属设计意图"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceController.java"
+  rule: "NP_BOOLEAN_RETURN_NULL"
+  reason: "null 表达 N/A（enforced 或基线未捕获），REQ-G4 设计语义"
   reviewBy: "2027-10-09"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
