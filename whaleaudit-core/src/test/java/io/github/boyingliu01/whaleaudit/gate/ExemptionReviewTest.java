@@ -75,14 +75,29 @@ class ExemptionReviewTest {
     /** 集外疑似形态黑名单：出现即失败，提示扩展标记集。附可操作的分流指引。 */
     private static final Object[][] EXTRA_SUSPECT = {
             {"@SuppressWarnings\\b",
-                    "PMD 等工具可识别 @SuppressWarnings 抑制，其出现可能掩盖未登记的静态检查豁免。"
+                    "本仓 XP-Gate Java 门禁经 p3c-pmd 运行 PMD 6，默认启用 @SuppressWarnings 抑制识别，"
+                    + "其出现可能掩盖未登记的静态检查豁免。"
                     + "处理：① 改用已登记的三类标记（NOPMD/@SuppressFBWarnings/-@cs）或消除告警根源；"
-                    + "② 确属 javac 编译告警用途且无法避免时，须扩展本测试显式登记该用法（走 code review 并记录）。"},
+                    + "② 确属 javac 编译告警用途且无法避免时，登记到 ALLOWED_SUSPECT_LINES（附理由与复核时间）。"},
             {"CHECKSTYLE\\s*:\\s*OFF",
                     "CHECKSTYLE:OFF 是无差别抑制指令，请移除；确需按规则抑制请改用登记的 -@cs[Rule] 形态。"},
             {"CHECKSTYLE\\s*\\.\\s*OFF",
                     "CHECKSTYLE.OFF 是无差别抑制指令，请移除；确需按规则抑制请改用登记的 -@cs[Rule] 形态。"}
     };
+
+    /**
+     * EXTRA_SUSPECT 的显式登记槽（路径 ② 的落点）：
+     * 键 = 相对路径(正斜杠) + "#" + 命中行 trim 后全文。整行精确匹配防止挪用；
+     * 每条登记必须在 exemptions.yaml 无关、独立于豁免清单，行内注释附理由与复核时间，
+     * 并在 code review 中单独说明。移除源码用法后应同步删除登记。
+     */
+    private static final java.util.Set<String> ALLOWED_SUSPECT_LINES =
+            new java.util.HashSet<>(Arrays.asList(
+                    // 唯一存量条目是 sanity 测试的 fixture（a/Allowed.java 为虚拟路径，验证登记槽可用）；
+                    // 真实登记示例格式：
+                    // "a/X.java#@SuppressWarnings(\"unchecked\") // 泛型数组构造无法避免，评审 #N，复核 2027-10-09"
+                    "a/Allowed.java#@SuppressWarnings(\"unchecked\") // 泛型数组构造无法避免，评审 #N，复核 2027-10-09"
+            ));
 
     // ---------- 匹配键 ----------
 
@@ -175,7 +190,17 @@ class ExemptionReviewTest {
         for (Object[] suspect : EXTRA_SUSPECT) {
             Pattern suspectPattern = Pattern.compile((String) suspect[0]);
             Matcher m = suspectPattern.matcher(content);
-            if (m.find()) {
+            while (m.find()) {
+                // 命中行若已在登记槽显式登记（整行精确匹配），放行
+                int lineStart = content.lastIndexOf('\n', m.start()) + 1;
+                int lineEnd = content.indexOf('\n', m.start());
+                if (lineEnd < 0) {
+                    lineEnd = content.length();
+                }
+                String hitLine = content.substring(lineStart, lineEnd).trim();
+                if (ALLOWED_SUSPECT_LINES.contains(relPath + "#" + hitLine)) {
+                    continue;
+                }
                 throw new AssertionError(relPath + " line " + lineAt(content, m.start())
                         + ": 发现标记集之外的疑似豁免形态 [" + suspect[0] + "] —— fail-closed。"
                         + suspect[1]);
@@ -463,7 +488,18 @@ class ExemptionReviewTest {
             assertThatThrownBy(() -> scanSingleFile("a/Suspect.java",
                     "class Suspect { void f() { int x = 1; } } // @SuppressWarnings(\"all\")\n"))
                     .isInstanceOf(AssertionError.class)
-                    .hasMessageContaining("扩展本测试");
+                    .hasMessageContaining("fail-closed")
+                    .hasMessageContaining("ALLOWED_SUSPECT_LINES");
+        }
+
+        @Test
+        void allowedSuspectLineRegisteredPasses() {
+            // 登记槽放行正例：整行精确匹配后不再失败
+            String content = "class Allowed {\n"
+                    + "    @SuppressWarnings(\"unchecked\") // 泛型数组构造无法避免，评审 #N，复核 2027-10-09\n"
+                    + "}\n";
+            Map<Key, Integer> actual = scanSingleFile("a/Allowed.java", content);
+            assertThat(actual).isEmpty();
         }
 
         @Test

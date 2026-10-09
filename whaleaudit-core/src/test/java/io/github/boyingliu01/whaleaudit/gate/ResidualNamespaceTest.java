@@ -202,10 +202,9 @@ class ResidualNamespaceTest {
         List<String> offenders = new ArrayList<>();
         for (Path f : trackedTextFiles(root)) {
             String rel = root.relativize(f).toString().replace('\\', '/');
-            // 源码树路径本身形如 io/github/boyingliu01/**，路径探针只对非源码目录有意义；
-            // 内容探针（groupId/仓库路径畸形态）对所有文本文件生效
-            if (!rel.contains("io/github/boyingliu01" + "/")
-                    && rel.contains(MALFORMED_REPO_PATH)) {
+            // 路径探针：合法源码路径形如 .../io/github/boyingliu01/whaleaudit/<pkg>/X.java，
+            // 不含 MALFORMED_REPO_PATH 所需的 ".../whaleaudit/whaleaudit-core" 片段，无误伤
+            if (rel.contains(MALFORMED_REPO_PATH)) {
                 offenders.add("(path) " + rel);
             }
             List<SrcLine> scoped = nonWhitelistedLines(f, readLines(f));
