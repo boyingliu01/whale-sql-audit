@@ -1,0 +1,205 @@
+# whaleAudit 豁免复核清单（REQ-2 / AC-2.1，年度复核）
+#
+# 语法契约（ExemptionsParser fail-closed）：
+#   - 根 = 条目映射序列；键固定顺序 file -> rule -> reason -> reviewBy
+#   - 值一律双引号标量（内部 \" 与 \\ 转义合法；冒号/井号直接写）
+#   - 仅整行 # 注释；禁行内注释；禁 tab；UTF-8 BOM 会被剥离
+#   - reviewBy 必须是合法 ISO 日期（yyyy-MM-dd）
+#
+# 登记契约（ExemptionReviewTest 双向核对）：
+#   - 匹配键 = file + rule；同一键的每个源码出现点逐条登记（按出现次数核对）
+#   - 新增豁免必须给出 reason；reviewBy 到期未复核 -> 测试失败
+#   - 维护责任：whaleaudit-core 模块 owner；reviewBy 到期前逐条复核（保留者更新 reviewBy，失效者删条目并移除源码标记）
+#   - file 路径为仓库根相对路径、正斜杠分隔（与 git ls-files 输出一致）
+#
+# 上次盘点：2026-10-09（NOPMD x25、@SuppressFBWarnings x12、-@cs x1，共 38 处）
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+  rule: "DoubleCheckedLocking"
+  reason: "current 字段已 volatile，DCL 语义正确（PMD 误报）"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+  rule: "ParameterNumberCheck"
+  reason: "保留 11 参公共构造器以兼容 0.1/0.2 API，builder 规划中"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造期 fail-fast 校验，属设计意图"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造期 fail-fast 校验，属设计意图"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造期 fail-fast 校验，属设计意图"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造期 fail-fast 校验，属设计意图"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceController.java"
+  rule: "NP_BOOLEAN_RETURN_NULL"
+  reason: "null 表达 N/A（enforced 或基线未捕获），REQ-G4 设计语义"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/RuleAuditHook.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/NegativeCacheTest.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/TemplateCacheTest.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/DbTypeProbeWiringTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/DbTypeProbeWiringTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/DbTypeProbeWiringTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/DbTypeProbeWiringTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "next() 已在块内调用并断言消费"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试固定 SQL 串，无注入面"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试固定 SQL 串，无注入面"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试固定 SQL 串，无注入面"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试固定 SQL 串，无注入面"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试固定 SQL 串，无注入面"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试固定 SQL 串，无注入面"
+  reviewBy: "2027-10-09"
+
+- file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造期 fail-fast 校验，属设计意图"
+  reviewBy: "2027-10-09"
+

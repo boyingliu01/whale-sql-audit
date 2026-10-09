@@ -1,0 +1,87 @@
+package io.github.boyingliu01.whaleaudit.rules;
+
+import com.alibaba.druid.DbType;
+import io.github.boyingliu01.whaleaudit.api.Violation;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class Whale002BareSelectStarTest extends RuleTestSupport {
+
+    private final Whale002BareSelectStar rule = new Whale002BareSelectStar();
+
+    // ---------- 违规 ----------
+
+    @Test
+    void bareStarIsViolation() {
+        List<Violation> vs = check(rule, "SELECT * FROM t WHERE id > 1", DbType.mysql, warnCfg("WH002"));
+        assertThat(vs).hasSize(1);
+        assertThat(vs.get(0).getRuleId()).isEqualTo("WH002");
+    }
+
+    @Test
+    void bareStarInsideSubqueryIsViolation() {
+        List<Violation> vs = check(rule, "SELECT id FROM u WHERE id IN (SELECT * FROM t)", DbType.mysql, warnCfg("WH002"));
+        assertThat(vs).hasSize(1);
+    }
+
+    @Test
+    void insertSelectStarIsViolation() {
+        List<Violation> vs = check(rule, "INSERT INTO x SELECT * FROM t", DbType.mysql, warnCfg("WH002"));
+        assertThat(vs).hasSize(1);
+    }
+
+    // ---------- 合规 ----------
+
+    @Test
+    void explicitColumnsAreOk() {
+        assertThat(check(rule, "SELECT id, name FROM t", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    }
+
+    @Test
+    void insertSelectExplicitColumnsIsOk() {
+        assertThat(check(rule, "INSERT INTO x (a, b) SELECT a, b FROM t WHERE a > 1", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    }
+
+    // ---------- 豁免边界 ----------
+
+    @Test
+    void qualifiedStarIsExempt() {
+        assertThat(check(rule, "SELECT t.* FROM t", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    }
+
+    @Test
+    void multipleQualifiedStarsAreExempt() {
+        assertThat(check(rule, "SELECT a.*, b.* FROM a JOIN b ON a.id = b.id", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    }
+
+    @Test
+    void countStarIsExempt() {
+        assertThat(check(rule, "SELECT COUNT(*) FROM t", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    }
+
+    @Test
+    void starWithCountAggregateStillFlagged() {
+        // 裸 * 与 COUNT(*) 并存时，裸 * 仍判
+        assertThat(check(rule, "SELECT *, COUNT(*) FROM t GROUP BY id", DbType.mysql, warnCfg("WH002"))).hasSize(1);
+    }
+
+    // ---------- 方言边界 ----------
+
+    @Test
+    void postgresBareStarIsViolation() {
+        assertThat(check(rule, "SELECT * FROM t", DbType.postgresql, warnCfg("WH002"))).hasSize(1);
+    }
+
+    @Test
+    void oracleBareStarIsViolation() {
+        assertThat(check(rule, "SELECT * FROM t WHERE ROWNUM <= 10", DbType.oracle, warnCfg("WH002"))).hasSize(1);
+    }
+
+    @Test
+    void oracleQualifiedStarIsExempt() {
+        assertThat(check(rule, "SELECT t.* FROM t WHERE ROWNUM <= 10", DbType.oracle, warnCfg("WH002"))).isEmpty();
+    }
+}
