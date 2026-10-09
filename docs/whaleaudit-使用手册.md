@@ -37,7 +37,7 @@
 whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本地 Maven 仓库（或推到公司私服）：
 
 ```bash
-# 在 whaleAudit 项目根目录执行（JDK 8+，Maven 3.6+）
+# 在 whaleAudit 项目根目录执行（构建需 JDK 9+，以 --release 8 面向 Java 8 编译；运行时 Java 8+。Maven 3.6+）
 mvn install -DskipTests
 ```
 
