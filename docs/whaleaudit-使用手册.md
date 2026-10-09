@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.3.0.0（中性化与质量闭环）· 更新日期：2026-10-08
+> 版本：0.3.0.0（中性化与质量闭环）· 更新日期：2026-10-09
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -41,7 +41,7 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit/whaleaudit-core/0.3.0/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.3.0/`。
 
 > 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.3.0.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
 
@@ -49,7 +49,7 @@ mvn install -DskipTests
 
 ```xml
 <dependency>
-    <groupId>io.github.boyingliu01.whaleaudit</groupId>
+    <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
     <version>0.3.0</version>
 </dependency>

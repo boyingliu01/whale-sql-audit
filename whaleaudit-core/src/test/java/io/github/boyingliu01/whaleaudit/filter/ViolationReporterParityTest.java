@@ -5,8 +5,6 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
@@ -37,6 +35,9 @@ class ViolationReporterParityTest {
 
         /** 该路径的 suppressedBefore 日志事件来源（whale.audit.violation / whale.audit.parse）。 */
         ListAppender<ILoggingEvent> appender();
+
+        /** 仅摘除本 Trigger 挂载的 appender 实例（按引用，不污染其他测试）。 */
+        void detachSelf();
     }
 
     /** 三场景共享的时钟脚本执行结果（Java 8 兼容，不用 record）。 */
@@ -62,8 +63,9 @@ class ViolationReporterParityTest {
         /** report(Violation) 路径：限流键 ruleId|dbType|fingerprint */
         REPORT {
             @Override
-            Trigger triggerFor(ViolationReporter reporter, AtomicLong clock) {
-                ListAppender<ILoggingEvent> appender = ViolationReporterParityTest.attach("whale.audit.violation");
+            Trigger triggerFor(ViolationReporter reporter) {
+                final ListAppender<ILoggingEvent> appender = attach("whale.audit.violation");
+                final Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.violation");
                 return new Trigger() {
                     @Override
                     public boolean hit() {
@@ -74,19 +76,20 @@ class ViolationReporterParityTest {
                     public ListAppender<ILoggingEvent> appender() {
                         return appender;
                     }
-                };
-            }
 
-            @Override
-            void detach() {
-                ViolationReporterParityTest.detach("whale.audit.violation");
+                    @Override
+                    public void detachSelf() {
+                        logger.detachAppender(appender);
+                    }
+                };
             }
         },
         /** reportParseFailure(sql, reason) 路径：限流键 NegativeCache.keyOf(sql) */
         PARSE_FAILURE {
             @Override
-            Trigger triggerFor(ViolationReporter reporter, AtomicLong clock) {
-                ListAppender<ILoggingEvent> appender = ViolationReporterParityTest.attach("whale.audit.parse");
+            Trigger triggerFor(ViolationReporter reporter) {
+                final ListAppender<ILoggingEvent> appender = attach("whale.audit.parse");
+                final Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.parse");
                 return new Trigger() {
                     @Override
                     public boolean hit() {
@@ -97,37 +100,21 @@ class ViolationReporterParityTest {
                     public ListAppender<ILoggingEvent> appender() {
                         return appender;
                     }
-                };
-            }
 
-            @Override
-            void detach() {
-                ViolationReporterParityTest.detach("whale.audit.parse");
+                    @Override
+                    public void detachSelf() {
+                        logger.detachAppender(appender);
+                    }
+                };
             }
         };
 
-        abstract Trigger triggerFor(ViolationReporter reporter, AtomicLong clock);
-
-        abstract void detach();
+        abstract Trigger triggerFor(ViolationReporter reporter);
     }
 
     private static final String SUPPRESSED_BEFORE_MARKER = "suppressedBefore=";
 
-    @BeforeEach
-    void setUp() {
-        // 每个参数化分支独立构造 reporter 与 appender，见 runScript
-    }
-
-    @AfterEach
-    void tearDown() {
-        for (PathKind kind : PathKind.values()) {
-            kind.detach();
-        }
-    }
-
-    /**
-     * 场景 (a) 窗口内连续命中：t=0 首见输出，t=+1m、+2m 均被抑制（计数递增）。
-     */
+    /** 场景 (a) 窗口内连续命中：t=0 首见输出，t=+1m、+2m 均被抑制（计数递增）。 */
     @ParameterizedTest
     @EnumSource(PathKind.class)
     void consecutiveHitsInsideWindowSuppressWithGrowingCounter(PathKind kind) {
@@ -164,7 +151,7 @@ class ViolationReporterParityTest {
     private Outcome runScript(PathKind kind, List<Long> timesMillis) {
         AtomicLong clock = new AtomicLong(0L);
         ViolationReporter reporter = new ViolationReporter(clock::get);
-        Trigger trigger = kind.triggerFor(reporter, clock);
+        Trigger trigger = kind.triggerFor(reporter);
         try {
             List<Boolean> hits = new ArrayList<>(timesMillis.size());
             for (long t : timesMillis) {
@@ -179,7 +166,7 @@ class ViolationReporterParityTest {
                     .collect(Collectors.toList());
             return new Outcome(hits, suppressed);
         } finally {
-            kind.detach();
+            trigger.detachSelf();
         }
     }
 
@@ -200,24 +187,5 @@ class ViolationReporterParityTest {
         appender.start();
         logger.addAppender(appender);
         return appender;
-    }
-
-    private static void detach(String loggerName) {
-        Logger logger = (Logger) LoggerFactory.getLogger(loggerName);
-        // iteratorForAppenders() 返回的是快照迭代器，迭代器自身的 remove 不作用于 logger；
-        // ListAppender 默认 name 为 null，也不能按名字摘除。
-        // 先收集本测试挂载的 ListAppender 实例引用，再逐个按实例 detach，避免污染其他测试
-        List<ch.qos.logback.core.Appender<ILoggingEvent>> toDetach = new ArrayList<>();
-        java.util.Iterator<ch.qos.logback.core.Appender<ILoggingEvent>> it =
-                logger.iteratorForAppenders();
-        while (it.hasNext()) {
-            ch.qos.logback.core.Appender<ILoggingEvent> appender = it.next();
-            if (appender instanceof ListAppender) {
-                toDetach.add(appender);
-            }
-        }
-        for (ch.qos.logback.core.Appender<ILoggingEvent> appender : toDetach) {
-            logger.detachAppender(appender);
-        }
     }
 }

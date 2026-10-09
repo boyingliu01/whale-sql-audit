@@ -9,6 +9,7 @@
 # 登记契约（ExemptionReviewTest 双向核对）：
 #   - 匹配键 = file + rule；同一键的每个源码出现点逐条登记（按出现次数核对）
 #   - 新增豁免必须给出 reason；reviewBy 到期未复核 -> 测试失败
+#   - 维护责任：whaleaudit-core 模块 owner；reviewBy 到期前逐条复核（保留者更新 reviewBy，失效者删条目并移除源码标记）
 #   - file 路径为仓库根相对路径、正斜杠分隔（与 git ls-files 输出一致）
 #
 # 上次盘点：2026-10-09（NOPMD x25、@SuppressFBWarnings x12、-@cs x1，共 38 处）

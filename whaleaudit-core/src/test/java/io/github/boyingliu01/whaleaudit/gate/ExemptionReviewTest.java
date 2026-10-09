@@ -58,9 +58,9 @@ class ExemptionReviewTest {
 
     // ---------- 标记集正则（AC-2.2，穷尽三类 + EXTRA_SUSPECT 黑名单） ----------
 
-    /** NOPMD：rule = 其后首个 token；group(1)==null 表示缺 token（失败）。 */
+    /** NOPMD：rule = 其后首个 token；group(1)==null 表示缺 token（失败）。前置 lookbehind 防误匹配词中 NOPMD。 */
     private static final Pattern NOPMD_WITH_RULE =
-            Pattern.compile("NOPMD(?:\\s+([A-Za-z][A-Za-z0-9_]*))?");
+            Pattern.compile("(?<![A-Za-z0-9_$])NOPMD(?:\\s+([A-Za-z][A-Za-z0-9_]*))?");
 
     private static final Pattern SFB_ANNOTATION =
             Pattern.compile("@(?:(?:[A-Za-z0-9_]+\\.)*)SuppressFBWarnings\\b");
@@ -72,11 +72,16 @@ class ExemptionReviewTest {
     private static final Pattern CS_OCCURRENCE = Pattern.compile("-@cs\\[");
     private static final Pattern CS_VALUE = Pattern.compile("-@cs\\[([A-Za-z0-9_]+)\\]");
 
-    /** 集外疑似形态黑名单：出现即失败，提示扩展标记集。 */
-    private static final Pattern[] EXTRA_SUSPECT = {
-            Pattern.compile("@SuppressWarnings\\b"),
-            Pattern.compile("CHECKSTYLE\\s*:\\s*OFF"),
-            Pattern.compile("CHECKSTYLE\\s*\\.\\s*OFF")
+    /** 集外疑似形态黑名单：出现即失败，提示扩展标记集。附可操作的分流指引。 */
+    private static final Object[][] EXTRA_SUSPECT = {
+            {"@SuppressWarnings\\b",
+                    "PMD 等工具可识别 @SuppressWarnings 抑制，其出现可能掩盖未登记的静态检查豁免。"
+                    + "处理：① 改用已登记的三类标记（NOPMD/@SuppressFBWarnings/-@cs）或消除告警根源；"
+                    + "② 确属 javac 编译告警用途且无法避免时，须扩展本测试显式登记该用法（走 code review 并记录）。"},
+            {"CHECKSTYLE\\s*:\\s*OFF",
+                    "CHECKSTYLE:OFF 是无差别抑制指令，请移除；确需按规则抑制请改用登记的 -@cs[Rule] 形态。"},
+            {"CHECKSTYLE\\s*\\.\\s*OFF",
+                    "CHECKSTYLE.OFF 是无差别抑制指令，请移除；确需按规则抑制请改用登记的 -@cs[Rule] 形态。"}
     };
 
     // ---------- 匹配键 ----------
@@ -167,12 +172,13 @@ class ExemptionReviewTest {
     }
 
     private static void rejectExtraSuspectForms(String relPath, String content) {
-        for (Pattern suspect : EXTRA_SUSPECT) {
-            Matcher m = suspect.matcher(content);
+        for (Object[] suspect : EXTRA_SUSPECT) {
+            Pattern suspectPattern = Pattern.compile((String) suspect[0]);
+            Matcher m = suspectPattern.matcher(content);
             if (m.find()) {
                 throw new AssertionError(relPath + " line " + lineAt(content, m.start())
-                        + ": 发现标记集之外的疑似豁免形态 [" + suspect.pattern()
-                        + "] —— fail-closed：请将其纳入登记标记集（扩展本测试）或移除该用法");
+                        + ": 发现标记集之外的疑似豁免形态 [" + suspect[0] + "] —— fail-closed。"
+                        + suspect[1]);
             }
         }
     }
@@ -294,7 +300,7 @@ class ExemptionReviewTest {
 
     /** 工作树与索引必须一致（防止半完成提交误判清零）；只看 Y 位（worktree 状态）。 */
     private static void requireWorkTreeConsistentWithIndex(Path repoRoot) throws Exception {
-        String out = git(repoRoot, "status", "--porcelain", "--", "*.java");
+        String out = git(repoRoot, "-c", "core.quotepath=off", "status", "--porcelain", "--", "*.java");
         List<String> dirty = new ArrayList<>();
         for (String line : out.split("\n")) {
             line = line.replace("\r", "");
@@ -313,7 +319,7 @@ class ExemptionReviewTest {
     }
 
     private static List<String> trackedJavaFiles(Path repoRoot) throws Exception {
-        String out = git(repoRoot, "ls-files", "--", "*.java");
+        String out = git(repoRoot, "-c", "core.quotepath=off", "ls-files", "--", "*.java");
         List<String> files = new ArrayList<>();
         for (String line : out.split("\n")) {
             line = line.replace("\r", "").trim();
@@ -403,8 +409,10 @@ class ExemptionReviewTest {
         @EnumSource(UnregisteredMarker.class)
         void unregisteredMarkerFails(UnregisteredMarker marker) throws IOException {
             String rel = writeSample("Sample.java", "class Sample {\n" + marker.snippet() + "}\n");
-            Map<Key, Integer> actual = scanSingleFile(rel,
-                    "class Sample {\n" + marker.snippet() + "}\n");
+            // 样本从 @TempDir 文件真实读回（AC-2.4：参数化 scan-root 注入未登记样本，非装饰性写入）
+            String content = new String(
+                    Files.readAllBytes(tempDir.resolve(rel)), StandardCharsets.UTF_8);
+            Map<Key, Integer> actual = scanSingleFile(rel, content);
             Map<Key, Integer> expected = new HashMap<>();
             assertThatThrownBy(() -> assertBidirectionalMatch(expected, actual))
                     .isInstanceOf(AssertionError.class)

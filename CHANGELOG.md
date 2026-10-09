@@ -2,6 +2,8 @@
 
 All notable changes to whaleAudit will be documented in this file.
 
+<!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
+     该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 <!-- legacy-refs:start -->
 ## [0.3.0.0] - 2026-10-09
 
@@ -9,7 +11,7 @@ All notable changes to whaleAudit will be documented in this file.
 - 包名与 Maven 坐标中性化（issue #1）：
   - Java 包：`com.hj.whaleaudit` → `io.github.boyingliu01.whaleaudit`（所有 import 需相应更新）
   - Maven groupId：`com.hj.whaleaudit` → `io.github.boyingliu01`（artifactId 不变：whaleaudit-core / whaleaudit-demo）
-  - 本地仓库路径随之变为 `~/.m2/repository/io/github/boyingliu01/whaleaudit/...`
+  - 本地仓库路径随之变为 `~/.m2/repository/io/github/boyingliu01/...`
 - **不提供 relocation POM / 过渡 shim**（项目刚开源、无外部使用方，请按上述映射直接替换）
 - 保持不变：Druid filter 短名 `whaleAudit`、全部 `whale.audit.*` 配置键、JMX ObjectName（`whale.audit:type=...`）、logger 名（`whale.audit.*`）
 
