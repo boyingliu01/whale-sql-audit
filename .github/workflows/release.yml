@@ -23,6 +23,15 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - name: Verify tag matches VERSION
+        run: |
+          VER="$(cat VERSION)"
+          TAG="${GITHUB_REF#refs/tags/}"
+          if [ "v${VER}" != "${TAG}" ]; then
+            echo "::error::tag ${TAG} does not match VERSION file (expected v${VER}); VERSION is the authoritative release identity"
+            exit 1
+          fi
+
       - name: Build and verify
         run: mvn -B -ntp verify
 
