@@ -49,7 +49,7 @@ class DruidFilterRegistrationTest {
             props.load(in);
         }
         String registered = props.getProperty("druid.filters.whaleAudit");
-        if (registered == null || registered.isBlank()) {
+        if (registered == null || registered.trim().isEmpty()) {
             fail("druid.filters.whaleAudit missing or blank in META-INF/druid-filter.properties");
         }
         assertEquals(EXPECTED_FQN, registered.trim(),
@@ -61,11 +61,16 @@ class DruidFilterRegistrationTest {
     @Test
     void versionFileMatchesPomVersionWithFourSegmentConvention() throws IOException {
         Path root = repoRoot();
-        String versionFile = Files.readString(root.resolve("VERSION"), StandardCharsets.UTF_8)
-                .trim();
-        String pom = Files.readString(root.resolve("pom.xml"), StandardCharsets.UTF_8);
-        Matcher m = Pattern.compile("<version>(\\d+\\.\\d+\\.\\d+)</version>").matcher(pom);
-        assertTrue(m.find(), "no 3-segment <version> found in root pom; fail-closed");
+        String versionFile = new String(
+                Files.readAllBytes(root.resolve("VERSION")), StandardCharsets.UTF_8).trim();
+        String pom = new String(
+                Files.readAllBytes(root.resolve("pom.xml")), StandardCharsets.UTF_8);
+        // 锚定 project 自身坐标（whaleaudit-parent 的 <version>），而非 pom 中任意首个三段式版本
+        Matcher m = Pattern.compile(
+                "<artifactId>whaleaudit-parent</artifactId>\\s*<version>(\\d+\\.\\d+\\.\\d+)</version>")
+                .matcher(pom);
+        assertTrue(m.find(),
+                "no 3-segment <version> anchored to whaleaudit-parent found in root pom; fail-closed");
         String pomVersion = m.group(1);
         assertEquals(pomVersion + ".0", versionFile,
                 "VERSION must be the 4-segment form of the pom version (e.g. 0.3.0 <-> 0.3.0.0)");
