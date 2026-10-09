@@ -5,6 +5,27 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 
 **使用手册（安装/接入/开关/治理四步/排障）：`docs/whaleaudit-使用手册.md`**——在别的项目接入时从这里开始。
 
+<!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
+     该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
+<!-- legacy-refs:start -->
+### 从 0.2.x 升级到 0.3.0（BREAKING：包名/坐标中性化）
+
+| 旧 | 新 |
+|---|---|
+| `import com.hj.whaleaudit.**` | `import io.github.boyingliu01.whaleaudit.**` |
+| groupId `com.hj.whaleaudit` | groupId `io.github.boyingliu01` |
+
+```xml
+<dependency>
+  <groupId>io.github.boyingliu01</groupId>
+  <artifactId>whaleaudit-core</artifactId>
+  <version>0.3.0</version>
+</dependency>
+```
+
+Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变，无需改动。
+<!-- legacy-refs:end -->
+
 - 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，5 场景可重放 harness，CI 可跑）。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
 
@@ -129,7 +150,7 @@ MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）�
 ### JMX
 
 ObjectName：`whale.audit:type=Metrics,ds=<dataSourceId>`（多数据源不冲突）；注册失败降级为仅周期日志，不阻断。
-MXBean：`com.hj.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
+MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
 
 ### 指标清单
 
@@ -208,11 +229,20 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（5 场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端）：
 
 ```bash
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0-SNAPSHOT.jar          # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.0-SNAPSHOT.jar scenario5 # 单场景重放（治理 rollout）
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar          # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar scenario5 # 单场景重放（治理 rollout）
 ```
 
 当前 core 覆盖率基线（mvn verify 产出）：**行 83.6%、分支 73.5%、指令 84.8%**。
+
+### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
+
+`gate` 包下的 ResidualNamespaceTest / DruidFilterRegistrationTest / ExemptionReviewTest 是**本地质量护栏**：
+
+- 权威静态门禁在 XP-Gate 工具链；这些测试可被 `-DskipTests` 整批跳过，CI 不得对 core 模块加 `-DskipTests` 跑 verify。
+- 依赖 `.git` 存在（`git ls-files` / `git status` 取扫描集）。从 ZIP/tarball 源码分发形态构建时这两类测试会失败，属预期边界，不代表代码损坏。
+- `ExemptionReviewTest` 要求提交前 `.java` 工作树与索引一致（未暂存/未跟踪的 `.java` 会判失败），请在 `git add` 之后运行 verify。
+- `exemptions.yaml` 的 `reviewBy`（当前 2027-10-09）到期未复核时构建会红：这是年度复核提醒而非构建损坏。续期方式 = 逐条复核豁免是否仍必要，保留者更新 `reviewBy`，失效者删除条目与对应源码标记。维护责任归属：whaleaudit-core 模块 owner。
 
 ## License
 

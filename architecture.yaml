@@ -2,28 +2,28 @@
 # 后续可接 ArchUnit（src/test/java/architecture）做编译期强制，当前为文档化声明。
 layers:
   - name: api          # 纯 SPI 契约层：不依赖任何其他层，不依赖 Spring
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/api/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/**"]
     allowed_imports: []
   - name: config       # 配置加载/环境防护（G1 fail-closed 在此层）
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/config/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/**"]
     allowed_imports: [api]
   - name: cache        # 模板缓存与指纹
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/cache/**", "whaleaudit-core/src/main/java/com/hj/whaleaudit/fingerprint/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/**", "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/**"]
     allowed_imports: [api]
   - name: rules        # 企业 SQL 规范 AST 规则（每规则一类，互不依赖）
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/rules/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/**"]
     allowed_imports: [api]
   - name: probe        # dbType 探测降级链
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/probe/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/**"]
     allowed_imports: [api]
   - name: metrics      # JMX 指标与汇总日志
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/metrics/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/**"]
     allowed_imports: [api, cache]
   - name: governance   # 分阶段治理（mode/阶段/有效级别解析/rollup/基线/JMX 热操作）
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/governance/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/**"]
     allowed_imports: [api, config, metrics]
   - name: filter       # Druid Filter 入口编排（唯一允许依赖所有层的层）
-    paths: ["whaleaudit-core/src/main/java/com/hj/whaleaudit/filter/**"]
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/**"]
     allowed_imports: [api, config, cache, rules, probe, metrics, governance]
 
 forbidden:

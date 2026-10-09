@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.2.1.0（质量治理专项）· 更新日期：2026-10-08
+> 版本：0.3.0.0（中性化与质量闭环）· 更新日期：2026-10-09
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -37,21 +37,21 @@
 whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本地 Maven 仓库（或推到公司私服）：
 
 ```bash
-# 在 whaleAudit 项目根目录执行（JDK 8+，Maven 3.6+）
+# 在 whaleAudit 项目根目录执行（构建需 JDK 9+，以 --release 8 面向 Java 8 编译；运行时 Java 8+。Maven 3.6+）
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/com/hj/whaleaudit/whaleaudit-core/0.2.1/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.3.0/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.2.1.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.3.0.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
 ```xml
 <dependency>
-    <groupId>com.hj.whaleaudit</groupId>
+    <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.2.1</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
@@ -62,8 +62,8 @@ mvn install -DskipTests
 ```bash
 # 构建 demo 后运行：5 个场景全部自动断言，失败退出码非 0（场景 5 为分阶段治理端到端）
 mvn -pl whaleaudit-demo package -DskipTests
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.1.jar            # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.2.1.jar scenario5  # 只看治理流程
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar            # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar scenario5  # 只看治理流程
 ```
 
 ---
