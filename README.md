@@ -5,6 +5,25 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 
 **使用手册（安装/接入/开关/治理四步/排障）：`docs/whaleaudit-使用手册.md`**——在别的项目接入时从这里开始。
 
+<!-- legacy-refs:start -->
+### 从 0.2.x 升级到 0.3.0（BREAKING：包名/坐标中性化）
+
+| 旧 | 新 |
+|---|---|
+| `import com.hj.whaleaudit.**` | `import io.github.boyingliu01.whaleaudit.**` |
+| groupId `com.hj.whaleaudit` | groupId `io.github.boyingliu01` |
+
+```xml
+<dependency>
+  <groupId>io.github.boyingliu01</groupId>
+  <artifactId>whaleaudit-core</artifactId>
+  <version>0.3.0</version>
+</dependency>
+```
+
+Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变，无需改动。
+<!-- legacy-refs:end -->
+
 - 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，5 场景可重放 harness，CI 可跑）。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
 
@@ -129,7 +148,7 @@ MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）�
 ### JMX
 
 ObjectName：`whale.audit:type=Metrics,ds=<dataSourceId>`（多数据源不冲突）；注册失败降级为仅周期日志，不阻断。
-MXBean：`com.hj.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
+MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
 
 ### 指标清单
 
