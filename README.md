@@ -1,5 +1,7 @@
 # whaleAudit
 
+> **参赛说明**：本仓库（whale-sql-audit）为公司研发云「代码之美」竞赛参赛作品——SQL 质量实时扫描工具，用于解决「众智解难」中的问题：<https://dc.iwhalecloud.com/qa/90>。
+
 Druid Filter 形态的 SQL 审计组件：在连接池 filter 链中对**程序侧 SQL** 做 AST 级企业 SQL 编码规范检查（WH001–WH008）。
 warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException（阻断）。与 WallFilter 并存互补。
 
