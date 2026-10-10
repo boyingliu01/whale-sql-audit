@@ -1,0 +1,67 @@
+# 贡献指南（CONTRIBUTING）
+
+感谢关注 whaleAudit。本文档说明如何参与本项目的开发与提交。
+
+## 1. 开发环境
+
+| 项 | 要求 |
+|---|---|
+| JDK | 构建/验证用 JDK 21（CI 口径）；编译 target 为 **Java 8**，提交的代码不得使用 Java 8 之后的语言/API 特性 |
+| Maven | 3.8+ |
+| 依赖 | 运行时仅 Druid 1.2.25 + SLF4J；测试面含 JUnit 5 / AssertJ / Mockito / H2 |
+
+## 2. 构建与测试
+
+```bash
+# 全量构建 + 测试 + 覆盖率（与 CI 等价）
+mvn -B -ntp verify
+
+# 只跑单模块测试
+mvn -B -ntp -pl whaleaudit-core test
+```
+
+全部测试必须通过才可合并。当前测试基线见 README（404+）。
+
+## 3. 项目结构
+
+```
+whaleaudit-core/   # Filter/SPI/规则/缓存/配置/指标（运行时库）
+whaleaudit-demo/   # Spring Boot 2.7 + H2 可重放 harness（5 场景，CI 可跑）
+docs/              # 使用手册
+```
+
+- 架构分层约束见 `architecture.yaml`（api / config / cache / rules / … 各层 allowed_imports）。
+- 各规则一个类（`Whale001~008`），互不依赖；新增规则请遵循同模式并同步使用手册。
+
+## 4. 本项目的特殊门禁（提交前必读）
+
+以下测试是**行为守卫**，改动相关代码时必须保持或同步更新：
+
+| 守卫 | 作用 |
+|---|---|
+| `RuleSupportParityTest` | 规则输出 parity 快照（90 条语料 digest）。**禁止在 CI 上 regenerate**（`-Dparity.regenerate` 仅本地有效，CI 环境硬拒）。行为变化需评审后本地重拍基线 |
+| `MetricsDocConsistencyTest` | 使用手册分类表 ↔ `RuleSupport` 源文本双向同源校验 |
+| `ExemptionReviewTest` | 豁免清单评审工作树守卫 |
+| VERSION ↔ pom ↔ CHANGELOG 一致性 | 版本三处一致由测试锁定 |
+
+## 5. Issue / PR 流程
+
+1. **先提 issue**：描述问题/建议，附最小复现 SQL 与 dbType。现有 issue 若已覆盖请补充场景而非重复开帖。
+2. **分支命名**：`fix/<issue号>-<短描述>` 或 `feat/<短描述>`。
+3. **PR 要求**：
+   - 标题格式：`fix:` / `feat:` / `refactor:` / `docs:` 前缀 + 简述；正文引用 issue（`Refs #N` / `Closes #N`）。
+   - 行为变化必须附 CHANGELOG 条目（`CHANGELOG.md` 新增小节）。
+   - 涉及规则输出变化的：parity 基线重拍需在 PR 中说明评审结论。
+   - CI 全绿 + 至少一名维护者 review 通过后合并。
+4. **合并策略**：main 保护，PR squash 或 merge commit 均可；发布以 PR 整体为单位回退（revert merge commit），不做单切片回退。
+
+## 6. 版本与发布
+
+- 版本号 `MAJOR.MINOR.PATCH`，三处同步：`VERSION` / 三个 `pom.xml` / `CHANGELOG.md`。
+- 发布流程：PR 合并 → 打 tag（`v<major>.<minor>.<patch>.0`）→ GitHub Release（core/demo 两个 jar）。
+
+## 7. 行为约定
+
+- 提交信息使用英文祈使句，正文可中文。
+- 文档（README / 使用手册）与代码同 PR 更新，不留「代码先行、文档后补」。
+- 不要在 issue/PR/提交信息中粘贴带真实业务数据或内网信息的 SQL。
