@@ -222,7 +222,7 @@ class RuleSupportParityTest {
      * 在 CI 误触发会静默重写基线使门禁恒绿——这恰是本测试要防的"静默变更"。
      */
     private static void requireLocalEnvironment() {
-        for (String envKey : new String[] {"CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILD_NUMBER", "JENKINS_URL"}) {
+        for (String envKey : new String[] {"CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILD_NUMBER", "JENKINS_URL", "TEAMCITY_VERSION"}) {
             if (System.getenv(envKey) != null) {
                 throw new AssertionError("parity 基线再生成仅允许本地执行（检测到 CI 环境变量 " + envKey
                         + "）。基线更新必须走人工评审：本地重生成 → diff 审查 → 提交。");

@@ -166,7 +166,7 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
 | `InternalErrorCount` | 审计器内部异常（fail-open 同步计数，应恒为 0） |
 | `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符；mysql 裸版本串如 `5.6.51` 自 0.3.1 正常匹配）。处置 playbook 见使用手册 §6.2.1 |
-| `UnknownNodeCounts` | 遍历未下钻的 AST 节点类型计数（G4）。0.3.1 起普通 `FROM t` 表源与 `SQLIntervalExpr` 不再计入——**语义变更，非 0 即告警类看板请重拍基线**；语义与分类表见使用手册 §6.2.1（与代码白名单双向锁定） |
+| `UnknownNodeCounts` | 遍历未下钻的 AST 节点类型计数（G4）。0.3.1 起普通 `FROM t` 表源与 `SQLIntervalExpr` 不再计入——**语义变更，非 0 即告警类看板请重拍基线（升级后该指标预期趋近 0，请将其告警基线重置为新稳态）**；语义与分类表见使用手册 §6.2.1（与代码白名单双向锁定） |
 
 周期汇总日志：5 分钟一次（`whaleAudit metrics[ds=...]` 单行全量）。
 
