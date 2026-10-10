@@ -49,8 +49,8 @@ class MetricsDocConsistencyTest {
     /** 代码侧：KNOWN_LEAF_TYPES 初始化块内一类型一行的 "XxxExpr.class," 契约。 */
     private static final Pattern CLASS_LITERAL = Pattern.compile("([A-Za-z0-9_.]+)\\.class");
 
-    /** 文档侧：哨兵区间内反引号包裹的标识符。 */
-    private static final Pattern TICKED_NAME = Pattern.compile("`([A-Za-z][A-Za-z0-9]*)`");
+    /** 文档侧：哨兵区间内反引号包裹的类型名（收紧为 *Expr 形态，白名单 8 类型均以此结尾）。 */
+    private static final Pattern TICKED_NAME = Pattern.compile("`([A-Za-z][A-Za-z0-9]*Expr)`");
 
     @Test
     void manualLeafTableMatchesKnownLeafTypesBidirectionally() throws Exception {
@@ -118,7 +118,8 @@ class MetricsDocConsistencyTest {
     }
 
     private static Path resolveRepoRoot() {
-        Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        Path start = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        Path dir = start;
         while (dir != null) {
             if (Files.isDirectory(dir.resolve("whaleaudit-core"))
                     && Files.isDirectory(dir.resolve("whaleaudit-demo"))) {
@@ -126,7 +127,7 @@ class MetricsDocConsistencyTest {
             }
             dir = dir.getParent();
         }
-        throw new AssertionError("repo-root 解析失败：自 " + dir
+        throw new AssertionError("repo-root 解析失败：自 " + start
                 + " 向上未找到同时含 whaleaudit-core 与 whaleaudit-demo 的祖先目录");
     }
 }

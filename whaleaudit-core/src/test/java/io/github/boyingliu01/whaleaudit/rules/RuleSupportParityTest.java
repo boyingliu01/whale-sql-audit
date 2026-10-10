@@ -2,7 +2,7 @@ package io.github.boyingliu01.whaleaudit.rules;
 
 /*
  * ═══════════════════════════════════════════════════════════════════════════
- * 【规则判定 parity 快照门禁（sprint-20261010-19 / issue #4 的 DD-005）】
+ * 【规则判定 parity 快照门禁（sprint-20261010-19 / issue #4 的 DR-005（设计决策，见 .sprint-state/decisions.md））】
  *
  * 目的：SQLIntervalExpr 下钻（walkTailExpr 新分支）会向规则投递新的 onExpr 事件，
  * 理论上 WH004/006/008 可能新命中。本测试以 (sql, dbType) 为键的全量语料快照，
@@ -23,6 +23,13 @@ package io.github.boyingliu01.whaleaudit.rules;
  *
  * INTERVAL 新命中处置：diff 中新增的违规逐条评审——合理新捕获则重生成基线
  * 并在本文件 HISTORY 注释记录理由；判定为误伤则修实现，不许改基线迁就。
+ *
+ * HISTORY（INTERVAL 新命中评审记录，0.3.1 首版）：
+ *   - 本发布 INTERVAL 语料（ISSUE_CORPUS 7 条）零新增命中（值子表达式全为字面量，
+ *     不触发 WH001~WH008 判定路径），基线即改动前行为，无需更新。—— 已评审
+ *
+ * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
+ * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
@@ -76,6 +83,7 @@ class RuleSupportParityTest {
         TreeMap<String, String> current = buildCurrentDigests();
 
         if (Boolean.getBoolean(REGENERATE_PROPERTY)) {
+            requireLocalEnvironment();
             writeBaseline(current);
             return;
         }
@@ -207,6 +215,19 @@ class RuleSupportParityTest {
             throw new IllegalStateException("parity 基线读取失败: " + BASELINE_RESOURCE, e);
         }
         return props;
+    }
+
+    /**
+     * CI 环境硬拒（走查 A-M2/B-M1/C-M4 收口）：regenerate 是评审后的本地显式动作，
+     * 在 CI 误触发会静默重写基线使门禁恒绿——这恰是本测试要防的"静默变更"。
+     */
+    private static void requireLocalEnvironment() {
+        for (String envKey : new String[] {"CI", "GITHUB_ACTIONS", "TF_BUILD", "BUILD_NUMBER", "JENKINS_URL"}) {
+            if (System.getenv(envKey) != null) {
+                throw new AssertionError("parity 基线再生成仅允许本地执行（检测到 CI 环境变量 " + envKey
+                        + "）。基线更新必须走人工评审：本地重生成 → diff 审查 → 提交。");
+            }
+        }
     }
 
     /** 仅本地再生成用：写出按 key 排序的基线（稳定 diff），并打印条数。 */

@@ -143,7 +143,7 @@ class DbTypeProbeTest {
         assertThat(DbTypeProbe.matches(DbType.oracle, null)).isFalse();
     }
 
-    // ---------- issue #5：mysql 裸版本串放宽（仅 case mysql 分支，DD-002） ----------
+    // ---------- issue #5：mysql 裸版本串放宽（仅 case mysql 分支，DR-002） ----------
 
     @Test
     void bareVersionStringsMatchMysql() {
