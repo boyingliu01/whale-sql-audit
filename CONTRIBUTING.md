@@ -40,6 +40,8 @@ docs/              # 使用手册
 | 守卫 | 作用 |
 |---|---|
 | `RuleSupportParityTest` | 规则输出 parity 快照（90 条语料 digest）。**禁止在 CI 上 regenerate**（`-Dparity.regenerate` 仅本地有效，CI 环境硬拒）。行为变化需评审后本地重拍基线 |
+| `RuleSupportDispatchStructureTest` | `RuleSupport` 注册表分发结构守卫（issue #8）：四个 `*_DISPATCH` 锚点存在、每条目单行落行（`entry(` 配对右括号同行）、dispatch 方法体零 instanceof。**纪律**：新增节点类型 = 对应声明块加一行 `entry(...)`，复杂处置提取为具名 `handleXxx` 方法引用；勿在 dispatch 方法体内写内联 instanceof |
+| `DispatchRegistryInvariantTest` | 注册不变量（运行时）：条目锚点两两无祖先-后代关系、条目↔已知叶子白名单交叉无关、反 catch-all。新增条目若与既有条目构成父子关系会 fail——属契约演进，须显式豁免并记录理由 |
 | `MetricsDocConsistencyTest` | 使用手册分类表 ↔ `RuleSupport` 源文本双向同源校验 |
 | `ExemptionReviewTest` | 豁免清单评审工作树守卫 |
 | VERSION ↔ pom ↔ CHANGELOG 一致性 | 版本三处一致由测试锁定 |

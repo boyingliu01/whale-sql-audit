@@ -149,6 +149,8 @@ final class RuleSupport {
      * 的非空域精确一致（Druid 1.2.25 仅 SQLIdentifierExpr/SQLPropertyExpr 返回非 null 表名）。
      * 刻意不放宽到 SQLName：其余实现 getTableName() 返回 null，会复活
      * "骨架认为已知、规则拿不到表名"的口径分裂。复杂 expr 形态（表值函数等）仍计 unknown。
+     * 注：体内 {@code ts instanceof SQLExprTableSource} 与条目 anchor 语义重叠——
+     * 保留为谓词自洽性防御（本方法可独立于注册表复用），非死代码，勿删。
      */
     private static boolean isKnownLeafTableSource(SQLTableSource ts) {
         if (!(ts instanceof SQLExprTableSource)) {

@@ -53,7 +53,10 @@ class DispatchRegistryInvariantTest {
 
     @Test
     void exprAnchorsAreUnrelatedToKnownLeafTypes() {
-        // (b-ii) 交叉方向：条目锚点不得是白名单类型的子类或父类
+        // (b-ii) 交叉方向：条目锚点不得是白名单类型的子类或父类。
+        // 豁免说明：仅 EXPR_DISPATCH 参与本断言——else 守卫（isKnownLeaf）只存在于
+        // expr 分发路径，statement/queryNode/tableSource 的类型域与叶子白名单（均为
+        // SQLExpr 层级）天然不相交，交叉检查无判定意义。
         List<Class<? extends SQLExpr>> anchors = RuleSupport.EXPR_DISPATCH.anchors();
         for (Class<? extends SQLExpr> anchor : anchors) {
             for (Class<? extends SQLObject> leaf : RuleSupport.KNOWN_LEAF_TYPES) {
