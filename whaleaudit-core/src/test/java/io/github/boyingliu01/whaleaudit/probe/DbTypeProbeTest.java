@@ -82,14 +82,17 @@ class DbTypeProbeTest {
     @Test
     @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
     void mismatchDetectedFromVersionQuery() throws Exception {
+        // 0.3.1 起（issue #5）数字开头的版本串（含 "2.2.224 H2" 类）判 MATCHED——
+        // 与 TiDB/OceanBase 同属显式接受的放宽面；MISMATCHED 反例改用字母开头产品串
         when(stmt.executeQuery(anyString())).thenReturn(rs);
         when(rs.next()).thenReturn(true); // NOPMD CheckResultSet mock 无游标语义
-        when(rs.getString(1)).thenReturn("2.2.224 H2");
+        when(rs.getString(1)).thenReturn("PostgreSQL 16.2");
 
         DbTypeProbe.ProbeResult result = probe.probe(conn, DbType.mysql);
 
         assertThat(result.getStatus()).isEqualTo(DbTypeProbe.Status.MISMATCHED);
-        assertThat(result.getProductName()).contains("H2");
+        assertThat(result.getMethod()).isEqualTo(DbTypeProbe.Method.VERSION_QUERY);
+        assertThat(result.getProductName()).contains("PostgreSQL");
     }
 
     @Test
@@ -138,5 +141,48 @@ class DbTypeProbeTest {
         assertThat(DbTypeProbe.matches(DbType.postgresql, "PostgreSQL 15")).isTrue();
         assertThat(DbTypeProbe.matches(DbType.mysql, "Oracle")).isFalse();
         assertThat(DbTypeProbe.matches(DbType.oracle, null)).isFalse();
+    }
+
+    // ---------- issue #5：mysql 裸版本串放宽（仅 case mysql 分支，DD-002） ----------
+
+    @Test
+    void bareVersionStringsMatchMysql() {
+        // issue 实测形态 + 常见后缀变体
+        assertThat(DbTypeProbe.matches(DbType.mysql, "5.6.51")).isTrue();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "5.7.42-log")).isTrue();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "8.0.33")).isTrue();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "10.5.18-MariaDB")).isTrue();
+        // metadata 来源可能带首尾空白：trim 后匹配
+        assertThat(DbTypeProbe.matches(DbType.mysql, "  5.6.51  ")).isTrue();
+        // 显式接受行为：TiDB / OceanBase MySQL 模式等兼容库的数字开头版本串
+        // 护栏：非 MySQL 兼容库上 SELECT VERSION() 通常失败并降级到字母开头的产品名
+        assertThat(DbTypeProbe.matches(DbType.mysql, "5.7.25-TiDB-v6.5.0")).isTrue();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "5.7.25-OceanBase_CE")).isTrue();
+        // 带其他库后缀的版本串同样在放宽面内（如 H2 兼容模式的 SELECT VERSION()）
+        assertThat(DbTypeProbe.matches(DbType.mysql, "2.2.224 H2")).isTrue();
+    }
+
+    @Test
+    void nonNumericProductNamesStillMismatchMysql() {
+        // 反例面：其他数据库产品串均以字母开头，不匹配裸版本正则且不含 mysql
+        assertThat(DbTypeProbe.matches(DbType.mysql, "PostgreSQL 16.2 (Ubuntu 16.2-1.pgdg22.04+1)")).isFalse();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "Oracle Database 19c Standard Edition")).isFalse();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "Microsoft SQL Server 2019 (RTM-CU22)")).isFalse();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "H2 2.2.224")).isFalse();
+    }
+
+    @Test
+    void bareVersionRelaxationStaysInsideMysqlBranch() {
+        // 锁死"放宽提升为全局规则"的回归：configured 配错 + 数字串 → 仍 MISMATCHED
+        assertThat(DbTypeProbe.matches(DbType.postgresql, "5.6.51")).isFalse();
+        assertThat(DbTypeProbe.matches(DbType.oracle, "8.0.33")).isFalse();
+    }
+
+    @Test
+    void singleSegmentOrNonVersionStringsMismatchMysql() {
+        // 单段数字 / 非版本数字串：无点分隔，不构成两段版本号
+        assertThat(DbTypeProbe.matches(DbType.mysql, "5")).isFalse();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "12345")).isFalse();
+        assertThat(DbTypeProbe.matches(DbType.mysql, "")).isFalse();
     }
 }
