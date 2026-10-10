@@ -25,6 +25,14 @@ public final class DbTypeProbe {
 
     private static final Logger LOG = LoggerFactory.getLogger(DbTypeProbe.class);
 
+    /**
+     * 裸版本串前缀（issue #5）：MySQL 兼容库 {@code SELECT VERSION()} 的
+     * 典型形态（{@code 5.6.51} / {@code 5.7.42-log} / {@code 8.0.33}）。
+     * 输入先 trim，串首锚定（{@code find()} + {@code ^}）；静态预编译（调用频度=每池每汇总）。
+     */
+    private static final java.util.regex.Pattern BARE_VERSION_PREFIX =
+            java.util.regex.Pattern.compile("^\\d+\\.\\d+");
+
     private final AtomicBoolean warnLogged = new AtomicBoolean(false);
     private final AtomicLong unknownCount = new AtomicLong();
 
@@ -125,7 +133,18 @@ public final class DbTypeProbe {
         return null;
     }
 
-    /** 产品名是否与配置方言匹配（大小写不敏感的包含匹配） */
+    /**
+     * 产品名是否与配置方言匹配（大小写不敏感的包含匹配）。
+     *
+     * <p>issue #5：MySQL 兼容库的 {@code SELECT VERSION()} 常返回裸版本串
+     * （{@code 5.6.51}、{@code 5.7.42-log}、{@code 8.0.33}、{@code 10.5.18-MariaDB}），
+     * 不含 "mysql" 字样。case mysql 分支（含 mariadb 匹配语义）额外接受
+     * trim 后以两段版本号开头的串；<b>放宽仅限本分支</b>——其他方言判定不变
+     * （防 configured 配错 + 数字串误判 MATCHED 的漏判回归，反例测试锁定）。
+     * 护栏说明：TiDB / OceanBase MySQL 模式等兼容库的版本串（数字开头）会被
+     * 判 MATCHED——这是显式接受的行为；非 MySQL 兼容库上版本查询通常失败，
+     * 降级到以字母开头的 JDBC 元数据产品名，不会误入本分支的数字前缀判定。</p>
+     */
     static boolean matches(DbType configured, String productName) {
         if (productName == null) {
             return false;
@@ -135,7 +154,8 @@ public final class DbTypeProbe {
             case oracle:
                 return p.contains("oracle");
             case mysql:
-                return p.contains("mysql") || p.contains("mariadb");
+                return p.contains("mysql") || p.contains("mariadb")
+                        || BARE_VERSION_PREFIX.matcher(p.trim()).find();
             case postgresql:
                 return p.contains("postgre");
             default:
