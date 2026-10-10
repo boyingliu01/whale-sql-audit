@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.3.0.0（中性化与质量闭环）· 更新日期：2026-10-09
+> 版本：0.3.1.0（覆盖收敛与 probe 放宽）· 更新日期：2026-10-10
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -294,7 +294,33 @@ setRuleGovernance("WH001", "auto")       // 清除 override，恢复跟随配置
 | `CallbackCoverageGapCount` | 非 0 = 有 SQL 取不到，存在审计盲区 |
 | `InternalErrorCount` | 应恒为 0 |
 | `ProbeMismatchCount` | 配置方言与真实库不符（如配 mysql 实连 oracle） |
-| `UnknownNodeCounts` | 非 0 = Druid 升级引入新语法，需补规则 |
+| `UnknownNodeCounts` | 非 0 = 遍历遇未下钻节点（0.3.1 起语义已收窄，详见 §6.2.1） |
+
+#### 6.2.1 `UnknownNodeCounts` 指标语义与处置口径（0.3.1 起）
+
+`UnknownNodeCounts` 是**遍历骨架未下钻的 AST 节点类型计数**：
+
+- 非 0 **不等于误判**，含义是「这些位置的 SQL 结构规则没有检查到」——只代表覆盖盲区，不代表判定错误；
+- **处置动线**：先看键里的节点类型是否在下表「已知叶子」中（不应出现，出现即报 issue）；若是「未识别容器」类新节点（通常是 Druid 升级引入），带 SQL 样例提 issue，由维护方评估是否需要纳入规则检查；
+- **0.3.1 语义变更**：普通表源（`FROM t` / `FROM db.t`）与 `SQLIntervalExpr`（时间区间）不再计入——这是**一次性基线重置**，基于「非 0 即告警」的看板需重新拍基线；本表与代码白名单由 `MetricsDocConsistencyTest` 双向锁定，出现漂移会在 `mvn verify` 直接失败。
+
+#### 已知叶子分类表（与 `RuleSupport.KNOWN_LEAF_TYPES` 同源，勿手改漂移）
+
+<!-- known-leaf:start -->
+以下类型是遍历骨架的**设计叶子**（按叶子处理、无需下钻，不计入 unknownNodes）：
+`SQLLiteralExpr`（字面量族，含整型/字符串/十六进制等全部实现）、`SQLIdentifierExpr`（标识符，同时是 `FROM t` 表源叶子的判定域）、`SQLPropertyExpr`（属主引用，同时是 `FROM db.t` 表源叶子的判定域）、`SQLVariantRefExpr`（变量引用）、`SQLAllColumnExpr`（`*` 列）、`SQLDefaultExpr`（DEFAULT）、`SQLBooleanExpr`（布尔字面量）、`OracleOuterExpr`（Oracle `(+)` 外连接标记）。
+<!-- known-leaf:end -->
+
+**未识别容器**（仍计入 unknownNodes，需关注）：上述清单之外的、持有子结构的节点类型——骨架对其「不下降、只计数」，是覆盖观测信号（宁可漏判走观测，不可误判）。典型触发：Druid 升级引入新语法节点。已知不计入的合法容器：`SQLIntervalExpr`（`INTERVAL n UNIT`，0.3.1 起下钻其值子表达式）。
+
+#### `ProbeMismatchCount` 告警处置 playbook
+
+| 状态 | 含义 | 处置动线 |
+|---|---|---|
+| `MISMATCHED`（probeMismatch） | 探测**成功**拿到产品串，但与配置方言不匹配 | **核对 `whale.audit.dbtype` 配置与真实库是否一致**（这是配置正确性信号）。MySQL 兼容库（含 TiDB / OceanBase MySQL 模式）返回裸版本串（如 `5.6.51`、`5.7.42-log`、`10.5.18-MariaDB`）自 0.3.1 起正常判 MATCHED，不再刷计数 |
+| `UNKNOWN`（probeUnknown） | 探测降级链（版本查询 → JDBC 元数据）**全部失败**，拿不到产品名 | **排查探测查询连通性/权限**（如 `SELECT VERSION()` 被拦截、账号无权限）——这是基础设施/可观测缺口信号，与 dbType 配置无关，**不要去改配置** |
+
+两个计数器语义不同、动线不同，不可混同排查。
 
 ### 6.3 常见问题
 

@@ -42,6 +42,11 @@ import java.util.List;
  * Oracle 方言节点（如 OracleSelectQueryBlock）的 accept0 会把 visitor 强转为
  * OracleASTVisitor，通用 visitor 会抛 ClassCastException；手工遍历对方言安全，
  * 且未识别的容器节点不下降（宁可漏判走观测，不可误判）。</p>
+ *
+ * <p>覆盖审计口径（unknownNodes 指标，文档见 docs/whaleaudit-使用手册.md §6.2.1）：
+ * 已知叶子（{@link #KNOWN_LEAF_TYPES}）与已知叶表源（FROM t / FROM db.t）不计；
+ * 合法容器（SQLIntervalExpr）下钻后不计；其余未识别容器「不下降、只计数」。
+ * 分类表与白名单由 MetricsDocConsistencyTest 双向锁定，改白名单必须同步手册。</p>
  */
 final class RuleSupport {
 
@@ -115,10 +120,27 @@ final class RuleSupport {
             walkQuery(((SQLSubqueryTableSource) ts).getSelect(), w);
         } else if (ts instanceof SQLUnionQueryTableSource) {
             walkQueryNode(((SQLUnionQueryTableSource) ts).getUnion(), w);
+        } else if (isKnownLeafTableSource(ts)) {
+            // 已知叶表源（FROM t / FROM db.t）：onTableSource 已交给规则，无需下钻，不计 unknown（G4）
         } else {
             // 未识别的表源：不下降，计入覆盖审计（G4）
             RuleAuditHook.notifyUnknownNode(ts.getClass());
         }
+    }
+
+    /**
+     * 表源路径的已知叶子判定：与 {@link SQLExprTableSource#getTableName()} 的非空域
+     * 精确一致（Druid 1.2.25 仅 SQLIdentifierExpr/SQLPropertyExpr 返回非 null 表名）。
+     * 刻意不放宽到 SQLName：其余实现 getTableName() 返回 null，会复活
+     * "骨架认为已知、规则拿不到表名"的口径分裂。复杂 expr 形态（表值函数等）仍计 unknown。
+     */
+    private static boolean isKnownLeafTableSource(SQLTableSource ts) {
+        if (!(ts instanceof SQLExprTableSource)) {
+            return false;
+        }
+        SQLExpr expr = ((SQLExprTableSource) ts).getExpr();
+        return expr instanceof com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr
+                || expr instanceof com.alibaba.druid.sql.ast.expr.SQLPropertyExpr;
     }
 
     /**
@@ -218,7 +240,7 @@ final class RuleSupport {
         walkTailExpr(e, w, ctx);
     }
 
-    /** 按节点类型下钻（第 3 段）：CASE/BETWEEN/CAST；其余未知容器节点计入覆盖审计（G4） */
+    /** 按节点类型下钻（第 3 段）：CASE/BETWEEN/CAST/INTERVAL；其余未知容器节点计入覆盖审计（G4） */
     private static void walkTailExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
         if (e instanceof SQLCaseExpr) {
             SQLCaseExpr c = (SQLCaseExpr) e;
@@ -241,6 +263,12 @@ final class RuleSupport {
             walkExpr(((SQLCastExpr) e).getExpr(), w, ctx);
             return;
         }
+        if (e instanceof com.alibaba.druid.sql.ast.expr.SQLIntervalExpr) {
+            // INTERVAL 是合法容器（issue #4）：下钻值子表达式，unit 不含可检查结构。
+            // ctx 原样透传——INTERVAL 值是外层谓词的一部分，不改变 WHERE/HAVING/ON 语义。
+            walkExpr(((com.alibaba.druid.sql.ast.expr.SQLIntervalExpr) e).getValue(), w, ctx);
+            return;
+        }
         if (!isKnownLeaf(e)) {
             // 未识别的容器节点：不下降（宁可漏判走观测），计入覆盖审计（G4）。
             // 已知叶子（字面量/列引用/占位符等）本就无需下钻，不计。
@@ -248,16 +276,31 @@ final class RuleSupport {
         }
     }
 
-    /** walkExpr 已知叶子白名单：这些类型本就按叶子处理，不算未知节点 */
+    /**
+     * walkExpr 已知叶子白名单：这些类型本就按叶子处理，不算未知节点（G4）。
+     * 一类型一行的 .class 字面量形态是 MetricsDocConsistencyTest 的源文本扫描契约（勿合并行）。
+     * 判定谓词为 isInstance 而非精确类匹配：SQLLiteralExpr 是接口，
+     * 精确匹配会让其全部实现类（SQLIntegerExpr 等）掉出白名单、unknown 大面积误报。
+     */
+    private static final java.util.List<Class<? extends SQLObject>> KNOWN_LEAF_TYPES =
+            java.util.Collections.unmodifiableList(
+                    java.util.Arrays.<Class<? extends SQLObject>>asList(
+                            com.alibaba.druid.sql.ast.expr.SQLLiteralExpr.class,
+                            com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr.class,
+                            com.alibaba.druid.sql.ast.expr.SQLPropertyExpr.class,
+                            com.alibaba.druid.sql.ast.expr.SQLVariantRefExpr.class,
+                            com.alibaba.druid.sql.ast.expr.SQLAllColumnExpr.class,
+                            com.alibaba.druid.sql.ast.expr.SQLDefaultExpr.class,
+                            com.alibaba.druid.sql.ast.expr.SQLBooleanExpr.class,
+                            com.alibaba.druid.sql.dialect.oracle.ast.expr.OracleOuterExpr.class));
+
     private static boolean isKnownLeaf(SQLExpr e) {
-        return e instanceof com.alibaba.druid.sql.ast.expr.SQLLiteralExpr
-                || e instanceof com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr
-                || e instanceof com.alibaba.druid.sql.ast.expr.SQLPropertyExpr
-                || e instanceof com.alibaba.druid.sql.ast.expr.SQLVariantRefExpr
-                || e instanceof com.alibaba.druid.sql.ast.expr.SQLAllColumnExpr
-                || e instanceof com.alibaba.druid.sql.ast.expr.SQLDefaultExpr
-                || e instanceof com.alibaba.druid.sql.ast.expr.SQLBooleanExpr
-                || e instanceof com.alibaba.druid.sql.dialect.oracle.ast.expr.OracleOuterExpr;
+        for (Class<? extends SQLObject> t : KNOWN_LEAF_TYPES) {
+            if (t.isInstance(e)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 递归收集目标表名（UPDATE/DELETE 白名单判定用）；子查询内的表不收集 */
