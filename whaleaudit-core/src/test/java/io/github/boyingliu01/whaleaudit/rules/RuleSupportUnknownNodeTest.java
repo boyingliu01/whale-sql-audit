@@ -250,8 +250,6 @@ class RuleSupportUnknownNodeTest {
 
     // ---------- sprint-20261010-08 / issue #8：注册表扩展演示（AC-2b）+ 方言子类命中（AC-6） ----------
 
-    /** 测试本地未知容器样例：不在任何注册表/白名单内（walkExpr 兜底路径验证用）。 */
-
     @Test
     void registrySinglePointRegistrationDemo() {
         // AC-2b 扩展性演示（issue #8「单点注册一行」）：
@@ -273,6 +271,17 @@ class RuleSupportUnknownNodeTest {
         });
 
         com.alibaba.druid.sql.ast.expr.SQLArrayExpr dummy = new com.alibaba.druid.sql.ast.expr.SQLArrayExpr();
+        // 前提自检（走查 R1-A Major 修复）：演示节点「不在任何注册表锚点/已知叶子白名单内」
+        // 是本用例的前提，绑定 Druid 1.2.25 类层级；显式断言使 Druid 升级改变层级时 fail-loud
+        // 在前提处而非行为断言处暴露（契约演进时按需求 AC-7 注记处理，不得静默换样例）。
+        for (Class<? extends com.alibaba.druid.sql.ast.SQLExpr> anchor : RuleSupport.EXPR_DISPATCH.anchors()) {
+            assertThat(anchor.isInstance(dummy))
+                    .as("演示节点前提：SQLArrayExpr 不得命中任何 expr 注册条目锚点").isFalse();
+        }
+        for (Class<? extends SQLObject> leaf : RuleSupport.KNOWN_LEAF_TYPES) {
+            assertThat(leaf.isInstance(dummy))
+                    .as("演示节点前提：SQLArrayExpr 不得命中已知叶子白名单").isFalse();
+        }
         RuleSupport.walkExpr(dummy, new RuleSupport.Walker());
         assertThat(reported).as("未注册节点应走兜底计 unknown").hasSize(1);
 
