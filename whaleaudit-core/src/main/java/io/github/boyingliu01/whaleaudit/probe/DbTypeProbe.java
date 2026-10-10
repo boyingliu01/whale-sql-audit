@@ -141,9 +141,11 @@ public final class DbTypeProbe {
      * 不含 "mysql" 字样。case mysql 分支（含 mariadb 匹配语义）额外接受
      * trim 后以两段版本号开头的串；<b>放宽仅限本分支</b>——其他方言判定不变
      * （防 configured 配错 + 数字串误判 MATCHED 的漏判回归，反例测试锁定）。
-     * 护栏说明：TiDB / OceanBase MySQL 模式等兼容库的版本串（数字开头）会被
-     * 判 MATCHED——这是显式接受的行为；非 MySQL 兼容库上版本查询通常失败，
-     * 降级到以字母开头的 JDBC 元数据产品名，不会误入本分支的数字前缀判定。</p>
+     * 护栏说明：真实护栏是「非 MySQL 兼容库的产品串均以字母开头」（如
+     * {@code PostgreSQL 16.2}、{@code Oracle Database 19c}），不会命中数字前缀判定；
+     * 少数数字开头的非 MySQL 串（如 H2 的 {@code SELECT VERSION()} 返回
+     * {@code 2.2.224}）会被判 MATCHED——这是显式接受的放宽面（H2 等 MySQL
+     * 兼容模式库恰属此类），已有测试锁定。</p>
      */
     static boolean matches(DbType configured, String productName) {
         if (productName == null) {

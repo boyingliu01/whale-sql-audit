@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.3.0.0（中性化与质量闭环）· 更新日期：2026-10-09
+> 版本：0.3.1.0（覆盖收敛与 probe 放宽）· 更新日期：2026-10-10
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -294,7 +294,7 @@ setRuleGovernance("WH001", "auto")       // 清除 override，恢复跟随配置
 | `CallbackCoverageGapCount` | 非 0 = 有 SQL 取不到，存在审计盲区 |
 | `InternalErrorCount` | 应恒为 0 |
 | `ProbeMismatchCount` | 配置方言与真实库不符（如配 mysql 实连 oracle） |
-| `UnknownNodeCounts` | 非 0 = Druid 升级引入新语法，需补规则 |
+| `UnknownNodeCounts` | 非 0 = 遍历遇未下钻节点（0.3.1 起语义已收窄，详见 §6.2.1） |
 
 #### 6.2.1 `UnknownNodeCounts` 指标语义与处置口径（0.3.1 起）
 
