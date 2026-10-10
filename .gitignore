@@ -13,3 +13,6 @@ repository/
 
 # delphi 走查证据仅本地保留（pre-push 钩子按工作区副本与 HEAD 校验，进 git 必然 head 漂移）
 .code-walkthrough-result.json
+
+# sprint-flow 历史档案仅本地保留（内部过程文档，不入库）
+.sprint-history/
