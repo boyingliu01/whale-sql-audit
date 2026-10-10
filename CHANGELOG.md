@@ -4,6 +4,21 @@ All notable changes to whaleAudit will be documented in this file.
 
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
+
+## [0.3.1.0] - 2026-10-10
+
+### Fixed
+- 规则 visitor 覆盖收敛（issue #4）：`SQLIntervalExpr`（`INTERVAL n UNIT`）作为合法容器下钻其值子表达式（ExprContext 原样透传），其内部结构可被 WH001~WH008 规则检查——闭合「违规结构藏在 INTERVAL 内被放行」的漏判盲区
+- dbType 首连探测裸版本串误判（issue #5）：mysql 方言的产品串匹配放宽——`trim` 后以两段版本号开头（`5.6.51`、`5.7.42-log`、`8.0.33`、`10.5.18-MariaDB`）即判 MATCHED，不再每 5 分钟刷 `probeMismatch`；放宽仅作用于 mysql 分支，其他方言判定不变（含反例测试锁定）
+
+### Changed
+- **`UnknownNodeCounts` 指标语义变更（基线重置）**：普通表源（`FROM t` / `FROM db.t`）与 `SQLIntervalExpr` 不再计入 unknownNodes——本版本起该指标只反映「真正未下钻的容器节点」，非 0 更值得看。这是一次性基线重置，基于「非 0 即告警」的看板请重拍基线；欢迎反馈真实 unknownNodes 分布。语义与处置口径详见使用手册 §6.2.1（分类表与代码白名单由 `MetricsDocConsistencyTest` 双向锁定）
+- `ProbeMismatchCount` 告警处置 playbook（MISMATCHED=配置正确性信号 vs UNKNOWN=探测链缺口信号）见使用手册 §6.2.1
+
+### Added
+- parity 快照门禁 `RuleSupportParityTest`：以 (sql, dbType) 为键对全量回归语料 + issue 触发形态做规则判定 digest 比对，任何遍历骨架改动引入的判定变化必须显式评审后更新基线（不静默变更）
+- 文档同源守卫 `MetricsDocConsistencyTest`：使用手册 unknownNodes 分类表 ↔ `RuleSupport.KNOWN_LEAF_TYPES` 双向校验，文档腐化在 `mvn verify` 直接失败
+
 <!-- legacy-refs:start -->
 ## [0.3.0.0] - 2026-10-09
 

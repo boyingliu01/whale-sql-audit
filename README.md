@@ -19,7 +19,7 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
@@ -165,8 +165,8 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload
 | `NegativeCacheHits` | 负缓存命中数 |
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
 | `InternalErrorCount` | 审计器内部异常（fail-open 同步计数，应恒为 0） |
-| `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符） |
-| `UnknownNodeCounts` | 未知 AST 节点计数（G4，非 0 即 Druid 升级引入新节点需补规则） |
+| `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符；mysql 裸版本串如 `5.6.51` 自 0.3.1 正常匹配）。处置 playbook 见使用手册 §6.2.1 |
+| `UnknownNodeCounts` | 遍历未下钻的 AST 节点类型计数（G4）。0.3.1 起普通 `FROM t` 表源与 `SQLIntervalExpr` 不再计入——**语义变更，非 0 即告警类看板请重拍基线（升级后该指标预期趋近 0，请将其告警基线重置为新稳态）**；语义与分类表见使用手册 §6.2.1（与代码白名单双向锁定） |
 
 周期汇总日志：5 分钟一次（`whaleAudit metrics[ds=...]` 单行全量）。
 
@@ -206,8 +206,13 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload
 `whaleaudit-core/src/test/resources/regression/wh001-008-cases.properties`：每条规则的正/反例 SQL 数据文件，
 由 `RegressionCasesTest` 数据驱动执行。
 
-**Druid 升级必跑**：`mvn -pl whaleaudit-core test`（回归用例集 + 全量单测）。配套防静默漏判：`UnknownNodeCounts`
-指标非 0 即告警（语句遍历遇到规则未覆写的 AST 节点类型）。
+**Druid 升级必跑**：`mvn -pl whaleaudit-core test`（回归用例集 + 全量单测）。配套防静默漏判双门禁：`UnknownNodeCounts`
+指标非 0 即告警（语句遍历遇到规则未下钻的 AST 节点类型，语义见使用手册 §6.2.1）；`RuleSupportParityTest`
+parity 快照（语料判定的 digest 基线比对，任何骨架改动引入的判定变化必须显式评审后更新基线）。
+
+parity 基线更新动线：判定变化经评审确认后，本地执行
+`mvn -pl whaleaudit-core test -Dtest=RuleSupportParityTest -Dparity.regenerate=true`
+重生成基线并随 diff 提交（CI 环境硬拒该开关，防门禁静默失效）。
 
 ## 7. 测试与构建
 
@@ -229,8 +234,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（5 场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端）：
 
 ```bash
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar          # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar scenario5 # 单场景重放（治理 rollout）
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.1.jar          # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.1.jar scenario5 # 单场景重放（治理 rollout）
 ```
 
 当前 core 覆盖率基线（mvn verify 产出）：**行 83.6%、分支 73.5%、指令 84.8%**。
