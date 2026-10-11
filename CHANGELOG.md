@@ -5,6 +5,14 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.3.2.0] - 2026-10-10
+
+### Refactor
+- **unknownNodes 遍历骨架注册表化（issue #8，行为等价重构）**：`RuleSupport` 的 instanceof 分发链（语句根 / 查询节点 / 表源 / 表达式三段，共 25 个逐类型分支）收敛为 4 个 `DispatchRegistry` 注册表 + 统一分发循环（`STATEMENT_DISPATCH` / `QUERY_DISPATCH` / `TABLE_SOURCE_DISPATCH` / `EXPR_DISPATCH`，first-match isInstance）。新增 AST 节点类型 = 在对应声明块加一行 `entry(...)`（复杂处置提具名 `handleXxx` 方法引用），不再需要找对 dispatch 段插对位置
+- 行为等价由三重守卫锁定：parity 快照（90 语料 digest 逐条不变）、新结构守卫 `RuleSupportDispatchStructureTest`（注册表锚点 / 一条目一行 / dispatch 方法体零 instanceof）、不变量守卫 `DispatchRegistryInvariantTest`（条目锚点两两无祖先-后代关系、条目↔已知叶子白名单交叉无关、反 catch-all——兜底保持为分发循环 else 默认动作）
+- 方言安全显式锁定：`OracleSelectQueryBlock` / `OracleSelectTableReference` 等方言子类经 isInstance 命中父类型处置（新增显式用例）；不引入 SQLASTVisitor（方言 accept0 ClassCastException 风险不变理由见 `RuleSupport` javadoc）
+- 使用手册 §6.2.1 核对：分类表与指标语义无涉本次结构重构（known-leaf 哨兵区间不变，`MetricsDocConsistencyTest` 提取逻辑零修改即通过），标注不适用
+
 ## [0.3.1.0] - 2026-10-10
 
 ### Fixed
