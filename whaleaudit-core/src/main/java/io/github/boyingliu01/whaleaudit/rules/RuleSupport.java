@@ -13,6 +13,7 @@ import com.alibaba.druid.sql.ast.expr.SQLCaseExpr;
 import com.alibaba.druid.sql.ast.expr.SQLExistsExpr;
 import com.alibaba.druid.sql.ast.expr.SQLInListExpr;
 import com.alibaba.druid.sql.ast.expr.SQLInSubQueryExpr;
+import com.alibaba.druid.sql.ast.expr.SQLIntervalExpr;
 import com.alibaba.druid.sql.ast.expr.SQLMethodInvokeExpr;
 import com.alibaba.druid.sql.ast.expr.SQLNotExpr;
 import com.alibaba.druid.sql.ast.expr.SQLQueryExpr;
@@ -38,39 +39,78 @@ import java.util.List;
 /**
  * 规则包内共享的 AST 遍历辅助（同包访问，不构成规则间依赖）。
  *
- * <p>采用 instanceof 白名单式手工遍历而非 SQLASTVisitor：Druid 1.2.25 中
- * Oracle 方言节点（如 OracleSelectQueryBlock）的 accept0 会把 visitor 强转为
- * OracleASTVisitor，通用 visitor 会抛 ClassCastException；手工遍历对方言安全，
- * 且未识别的容器节点不下降（宁可漏判走观测，不可误判）。</p>
+ * <p>采用注册表式手工遍历（{@link DispatchRegistry} first-match）而非 SQLASTVisitor：
+ * Druid 1.2.25 中 Oracle 方言节点（如 OracleSelectQueryBlock）的 accept0 会把 visitor
+ * 强转为 OracleASTVisitor，通用 visitor 会抛 ClassCastException；手工遍历对方言安全，
+ * 且未识别的容器节点不下降（宁可漏判走观测，不可误判）。注册表条目按锚定类型
+ * {@code isInstance} 匹配，方言子类（OracleSelectQueryBlock extends SQLSelectQueryBlock
+ * 等，javap @ 1.2.25 实证）命中父类型处置。</p>
  *
  * <p>覆盖审计口径（unknownNodes 指标，文档见 docs/whaleaudit-使用手册.md §6.2.1）：
- * 已知叶子（{@link #KNOWN_LEAF_TYPES}）与已知叶表源（FROM t / FROM db.t）不计；
- * 合法容器（SQLIntervalExpr）下钻后不计；其余未识别容器「不下降、只计数」。
- * 分类表与白名单由 MetricsDocConsistencyTest 双向锁定，改白名单必须同步手册。</p>
+ * 已知叶子（{@link #KNOWN_LEAF_TYPES}）与已知叶表源（FROM t / FROM db.t，谓词条目）
+ * 不计；合法容器经注册表下钻后不计；其余未识别容器「不下降、只计数」（分发循环
+ * else 默认动作，兜底不实现为注册条目）。分类表与白名单由 MetricsDocConsistencyTest
+ * 双向锁定，改白名单必须同步手册。</p>
  */
 final class RuleSupport {
 
     private RuleSupport() {
     }
 
+    // ==================== 注册表声明（C7 契约：一锚点一声明块，一条目一行） ====================
+
+    /** 语句根分发（注册序镜像原 walkStatement instanceof 分支序，C4a） */
+    static final DispatchRegistry<SQLStatement> STATEMENT_DISPATCH = DispatchRegistry.of(
+            entry(SQLSelectStatement.class, null, (root, w, ctx) -> walkQuery(((SQLSelectStatement) root).getSelect(), w)),
+            entry(SQLInsertStatement.class, null, (root, w, ctx) -> walkQuery(((SQLInsertStatement) root).getQuery(), w)),
+            entry(SQLUpdateStatement.class, null, RuleSupport::handleUpdateStatement),
+            entry(SQLDeleteStatement.class, null, RuleSupport::handleDeleteStatement));
+
+    /** 查询节点分发（镜像原 walkQueryNode 分支序） */
+    static final DispatchRegistry<SQLSelectQuery> QUERY_DISPATCH = DispatchRegistry.of(
+            entry(SQLSelectQueryBlock.class, null, RuleSupport::handleSelectQueryBlock),
+            entry(SQLUnionQuery.class, null, RuleSupport::handleUnionQuery));
+
+    /** 表源分发（镜像原 walkTableSource 分支序；第 4 条为 C5 谓词型复合条目——已知叶表源） */
+    static final DispatchRegistry<SQLTableSource> TABLE_SOURCE_DISPATCH = DispatchRegistry.of(
+            entry(SQLJoinTableSource.class, null, RuleSupport::handleJoinTableSource),
+            entry(SQLSubqueryTableSource.class, null, (ts, w, ctx) -> walkQuery(((SQLSubqueryTableSource) ts).getSelect(), w)),
+            entry(SQLUnionQueryTableSource.class, null, (ts, w, ctx) -> walkQueryNode(((SQLUnionQueryTableSource) ts).getUnion(), w)),
+            entry(SQLExprTableSource.class, RuleSupport::isKnownLeafTableSource, RuleSupport::handleKnownLeafTableSource));
+
+    /**
+     * 表达式容器分发（expr 三段合一：段1→段2→段3 的注册序镜像原
+     * walkExprChildren→walkSubQueryBearingExpr→walkTailExpr 分支序，C4a）。
+     */
+    static final DispatchRegistry<SQLExpr> EXPR_DISPATCH = DispatchRegistry.of(
+            // expr 段1：二元/一元/IN 系
+            entry(SQLBinaryOpExpr.class, null, RuleSupport::handleBinaryOpExpr),
+            entry(SQLBinaryOpExprGroup.class, null, RuleSupport::handleBinaryOpExprGroup),
+            entry(SQLUnaryExpr.class, null, RuleSupport::handleUnaryExpr),
+            entry(SQLNotExpr.class, null, RuleSupport::handleNotExpr),
+            entry(SQLInSubQueryExpr.class, null, RuleSupport::handleInSubQueryExpr),
+            entry(SQLInListExpr.class, null, RuleSupport::handleInListExpr),
+            // expr 段2：EXISTS/ANY/ALL/SOME/标量子查询/函数调用
+            entry(SQLExistsExpr.class, null, RuleSupport::handleExistsExpr),
+            entry(SQLAnyExpr.class, null, RuleSupport::handleAnyExpr),
+            entry(SQLAllExpr.class, null, RuleSupport::handleAllExpr),
+            entry(SQLSomeExpr.class, null, RuleSupport::handleSomeExpr),
+            entry(SQLQueryExpr.class, null, RuleSupport::handleQueryExpr),
+            entry(SQLMethodInvokeExpr.class, null, RuleSupport::handleMethodInvokeExpr),
+            // expr 段3：CASE/BETWEEN/CAST/INTERVAL
+            entry(SQLCaseExpr.class, null, RuleSupport::handleCaseExpr),
+            entry(SQLBetweenExpr.class, null, RuleSupport::handleBetweenExpr),
+            entry(SQLCastExpr.class, null, (e, w, ctx) -> walkExpr(((SQLCastExpr) e).getExpr(), w, ctx)),
+            entry(SQLIntervalExpr.class, null, RuleSupport::handleIntervalExpr));
+
+    // ==================== 遍历入口与分发循环（兜底 = else 默认动作，非注册条目） ====================
+
     /**
      * 遍历一条语句：SELECT 的 query、INSERT-SELECT 的查询体、UPDATE/DELETE 的
      * 目标表与 WHERE。SELECT 列表表达式不进入 onExpr（WH002 自行扫描 select items）。
      */
     static void walkStatement(SQLStatement root, Walker w) {
-        if (root instanceof SQLSelectStatement) {
-            walkQuery(((SQLSelectStatement) root).getSelect(), w);
-        } else if (root instanceof SQLInsertStatement) {
-            walkQuery(((SQLInsertStatement) root).getQuery(), w);
-        } else if (root instanceof SQLUpdateStatement) {
-            SQLUpdateStatement u = (SQLUpdateStatement) root;
-            walkTableSource(u.getTableSource(), w);
-            walkExpr(u.getWhere(), w, Walker.ExprContext.WHERE);
-        } else if (root instanceof SQLDeleteStatement) {
-            SQLDeleteStatement d = (SQLDeleteStatement) root;
-            walkTableSource(d.getTableSource(), w);
-            walkExpr(d.getWhere(), w, Walker.ExprContext.WHERE);
-        } else {
+        if (!STATEMENT_DISPATCH.dispatch(root, w, Walker.ExprContext.OTHER)) {
             // 未识别的语句根（DDL/方言语句等）：规则不下钻，计入覆盖审计（G4）
             RuleAuditHook.notifyUnknownNode(root.getClass());
         }
@@ -87,20 +127,7 @@ final class RuleSupport {
         if (q == null) {
             return;
         }
-        if (q instanceof SQLSelectQueryBlock) {
-            SQLSelectQueryBlock b = (SQLSelectQueryBlock) q;
-            w.onQueryBlock(b);
-            walkTableSource(b.getFrom(), w);
-            walkExpr(b.getWhere(), w, Walker.ExprContext.WHERE);
-            SQLSelectGroupByClause groupBy = b.getGroupBy();
-            if (groupBy != null) {
-                walkExpr(groupBy.getHaving(), w, Walker.ExprContext.HAVING);
-            }
-        } else if (q instanceof SQLUnionQuery) {
-            SQLUnionQuery u = (SQLUnionQuery) q;
-            walkQueryNode(u.getLeft(), w);
-            walkQueryNode(u.getRight(), w);
-        } else {
+        if (!QUERY_DISPATCH.dispatch(q, w, Walker.ExprContext.OTHER)) {
             // 未识别的查询节点：不下降，计入覆盖审计（G4）
             RuleAuditHook.notifyUnknownNode(q.getClass());
         }
@@ -111,28 +138,19 @@ final class RuleSupport {
             return;
         }
         w.onTableSource(ts);
-        if (ts instanceof SQLJoinTableSource) {
-            SQLJoinTableSource j = (SQLJoinTableSource) ts;
-            walkTableSource(j.getLeft(), w);
-            walkTableSource(j.getRight(), w);
-            walkExpr(j.getCondition(), w, Walker.ExprContext.ON);
-        } else if (ts instanceof SQLSubqueryTableSource) {
-            walkQuery(((SQLSubqueryTableSource) ts).getSelect(), w);
-        } else if (ts instanceof SQLUnionQueryTableSource) {
-            walkQueryNode(((SQLUnionQueryTableSource) ts).getUnion(), w);
-        } else if (isKnownLeafTableSource(ts)) {
-            // 已知叶表源（FROM t / FROM db.t）：onTableSource 已交给规则，无需下钻，不计 unknown（G4）
-        } else {
+        if (!TABLE_SOURCE_DISPATCH.dispatch(ts, w, Walker.ExprContext.OTHER)) {
             // 未识别的表源：不下降，计入覆盖审计（G4）
             RuleAuditHook.notifyUnknownNode(ts.getClass());
         }
     }
 
     /**
-     * 表源路径的已知叶子判定：与 {@link SQLExprTableSource#getTableName()} 的非空域
-     * 精确一致（Druid 1.2.25 仅 SQLIdentifierExpr/SQLPropertyExpr 返回非 null 表名）。
+     * 表源路径的已知叶子判定（谓词条目 guard，C5）：与 {@link SQLExprTableSource#getTableName()}
+     * 的非空域精确一致（Druid 1.2.25 仅 SQLIdentifierExpr/SQLPropertyExpr 返回非 null 表名）。
      * 刻意不放宽到 SQLName：其余实现 getTableName() 返回 null，会复活
      * "骨架认为已知、规则拿不到表名"的口径分裂。复杂 expr 形态（表值函数等）仍计 unknown。
+     * 注：体内 {@code ts instanceof SQLExprTableSource} 与条目 anchor 语义重叠——
+     * 保留为谓词自洽性防御（本方法可独立于注册表复用），非死代码，勿删。
      */
     private static boolean isKnownLeafTableSource(SQLTableSource ts) {
         if (!(ts instanceof SQLExprTableSource)) {
@@ -166,114 +184,150 @@ final class RuleSupport {
         }
     }
 
-    /** 按节点类型下钻（第 1 段）：二元/一元/IN 系；未命中交给子查询承载节点段 */
+    /** expr 统一分发：注册表首中即断；未命中时已知叶子不计，其余容器不下降只计数（G4）。 */
     private static void walkExprChildren(SQLExpr e, Walker w, Walker.ExprContext ctx) {
-        if (e instanceof SQLBinaryOpExpr) {
-            // SQLBinaryOpExprGroup 与 SQLBinaryOpExpr 均直接继承 SQLExprImpl（兄弟节点，分支互斥）；
-            // 顺序不敏感，沿用原实现排列以免语义漂移
-            SQLBinaryOpExpr b = (SQLBinaryOpExpr) e;
-            walkExpr(b.getLeft(), w, ctx);
-            walkExpr(b.getRight(), w, ctx);
-            return;
-        }
-        if (e instanceof SQLBinaryOpExprGroup) {
-            for (SQLExpr item : ((SQLBinaryOpExprGroup) e).getItems()) {
-                walkExpr(item, w, ctx);
-            }
-            return;
-        }
-        if (e instanceof SQLUnaryExpr) {
-            walkExpr(((SQLUnaryExpr) e).getExpr(), w, ctx);
-            return;
-        }
-        if (e instanceof SQLNotExpr) {
-            walkExpr(((SQLNotExpr) e).getExpr(), w, ctx);
-            return;
-        }
-        if (e instanceof SQLInSubQueryExpr) {
-            SQLInSubQueryExpr in = (SQLInSubQueryExpr) e;
-            walkExpr(in.getExpr(), w, ctx);
-            walkQuery(in.getSubQuery(), w);
-            return;
-        }
-        if (e instanceof SQLInListExpr) {
-            SQLInListExpr in = (SQLInListExpr) e;
-            walkExpr(in.getExpr(), w, ctx);
-            for (SQLExpr t : in.getTargetList()) {
-                walkExpr(t, w, ctx);
-            }
-            return;
-        }
-        walkSubQueryBearingExpr(e, w, ctx);
-    }
-
-    /** 按节点类型下钻（第 2 段）：EXISTS/ANY/ALL/SOME/标量子查询/函数调用 */
-    private static void walkSubQueryBearingExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
-        if (e instanceof SQLExistsExpr) {
-            walkQuery(((SQLExistsExpr) e).getSubQuery(), w);
-            return;
-        }
-        if (e instanceof SQLAnyExpr) {
-            walkQuery(((SQLAnyExpr) e).getSubQuery(), w);
-            return;
-        }
-        if (e instanceof SQLAllExpr) {
-            walkQuery(((SQLAllExpr) e).getSubQuery(), w);
-            return;
-        }
-        if (e instanceof SQLSomeExpr) {
-            walkQuery(((SQLSomeExpr) e).getSubQuery(), w);
-            return;
-        }
-        if (e instanceof SQLQueryExpr) {
-            walkQuery(((SQLQueryExpr) e).getSubQuery(), w);
-            return;
-        }
-        if (e instanceof SQLMethodInvokeExpr) {
-            SQLMethodInvokeExpr m = (SQLMethodInvokeExpr) e;
-            walkExpr(m.getOwner(), w, ctx);
-            for (SQLExpr p : m.getArguments()) {
-                walkExpr(p, w, ctx);
-            }
-            return;
-        }
-        walkTailExpr(e, w, ctx);
-    }
-
-    /** 按节点类型下钻（第 3 段）：CASE/BETWEEN/CAST/INTERVAL；其余未知容器节点计入覆盖审计（G4） */
-    private static void walkTailExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
-        if (e instanceof SQLCaseExpr) {
-            SQLCaseExpr c = (SQLCaseExpr) e;
-            walkExpr(c.getValueExpr(), w, ctx);
-            for (SQLCaseExpr.Item item : c.getItems()) {
-                walkExpr(item.getConditionExpr(), w, ctx);
-                walkExpr(item.getValueExpr(), w, ctx);
-            }
-            walkExpr(c.getElseExpr(), w, ctx);
-            return;
-        }
-        if (e instanceof SQLBetweenExpr) {
-            SQLBetweenExpr b = (SQLBetweenExpr) e;
-            walkExpr(b.getTestExpr(), w, ctx);
-            walkExpr(b.getBeginExpr(), w, ctx);
-            walkExpr(b.getEndExpr(), w, ctx);
-            return;
-        }
-        if (e instanceof SQLCastExpr) {
-            walkExpr(((SQLCastExpr) e).getExpr(), w, ctx);
-            return;
-        }
-        if (e instanceof com.alibaba.druid.sql.ast.expr.SQLIntervalExpr) {
-            // INTERVAL 是合法容器（issue #4）：下钻值子表达式，unit 不含可检查结构。
-            // ctx 原样透传——INTERVAL 值是外层谓词的一部分，不改变 WHERE/HAVING/ON 语义。
-            walkExpr(((com.alibaba.druid.sql.ast.expr.SQLIntervalExpr) e).getValue(), w, ctx);
-            return;
-        }
-        if (!isKnownLeaf(e)) {
+        if (!EXPR_DISPATCH.dispatch(e, w, ctx) && !isKnownLeaf(e)) {
             // 未识别的容器节点：不下降（宁可漏判走观测），计入覆盖审计（G4）。
             // 已知叶子（字面量/列引用/占位符等）本就无需下钻，不计。
             RuleAuditHook.notifyUnknownNode(e.getClass());
         }
+    }
+
+    // ==================== 注册条目处置动作（具名 handler，anchor 匹配后安全下 cast） ====================
+
+    private static void handleUpdateStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) {
+        SQLUpdateStatement u = (SQLUpdateStatement) root;
+        walkTableSource(u.getTableSource(), w);
+        walkExpr(u.getWhere(), w, Walker.ExprContext.WHERE);
+    }
+
+    private static void handleDeleteStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) {
+        SQLDeleteStatement d = (SQLDeleteStatement) root;
+        walkTableSource(d.getTableSource(), w);
+        walkExpr(d.getWhere(), w, Walker.ExprContext.WHERE);
+    }
+
+    private static void handleSelectQueryBlock(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) {
+        SQLSelectQueryBlock b = (SQLSelectQueryBlock) q;
+        w.onQueryBlock(b);
+        walkTableSource(b.getFrom(), w);
+        walkExpr(b.getWhere(), w, Walker.ExprContext.WHERE);
+        SQLSelectGroupByClause groupBy = b.getGroupBy();
+        if (groupBy != null) {
+            walkExpr(groupBy.getHaving(), w, Walker.ExprContext.HAVING);
+        }
+    }
+
+    private static void handleUnionQuery(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) {
+        SQLUnionQuery u = (SQLUnionQuery) q;
+        walkQueryNode(u.getLeft(), w);
+        walkQueryNode(u.getRight(), w);
+    }
+
+    private static void handleJoinTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) {
+        SQLJoinTableSource j = (SQLJoinTableSource) ts;
+        walkTableSource(j.getLeft(), w);
+        walkTableSource(j.getRight(), w);
+        walkExpr(j.getCondition(), w, Walker.ExprContext.ON);
+    }
+
+    private static void handleKnownLeafTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) {
+        // 已知叶表源（FROM t / FROM db.t）：onTableSource 已交给规则，无需下钻，不计 unknown（G4）
+    }
+
+    private static void handleBinaryOpExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        SQLBinaryOpExpr b = (SQLBinaryOpExpr) e;
+        walkExpr(b.getLeft(), w, ctx);
+        walkExpr(b.getRight(), w, ctx);
+    }
+
+    private static void handleBinaryOpExprGroup(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        // SQLBinaryOpExprGroup 与 SQLBinaryOpExpr 均直接继承 SQLExprImpl（兄弟节点，分支互斥）；
+        // 注册序沿用原实现排列以免语义漂移
+        for (SQLExpr item : ((SQLBinaryOpExprGroup) e).getItems()) {
+            walkExpr(item, w, ctx);
+        }
+    }
+
+    private static void handleUnaryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkExpr(((SQLUnaryExpr) e).getExpr(), w, ctx);
+    }
+
+    private static void handleNotExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkExpr(((SQLNotExpr) e).getExpr(), w, ctx);
+    }
+
+    private static void handleInSubQueryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        SQLInSubQueryExpr in = (SQLInSubQueryExpr) e;
+        walkExpr(in.getExpr(), w, ctx);
+        walkQuery(in.getSubQuery(), w);
+    }
+
+    private static void handleInListExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        SQLInListExpr in = (SQLInListExpr) e;
+        walkExpr(in.getExpr(), w, ctx);
+        for (SQLExpr t : in.getTargetList()) {
+            walkExpr(t, w, ctx);
+        }
+    }
+
+    private static void handleExistsExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkQuery(((SQLExistsExpr) e).getSubQuery(), w);
+    }
+
+    private static void handleAnyExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkQuery(((SQLAnyExpr) e).getSubQuery(), w);
+    }
+
+    private static void handleAllExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkQuery(((SQLAllExpr) e).getSubQuery(), w);
+    }
+
+    private static void handleSomeExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkQuery(((SQLSomeExpr) e).getSubQuery(), w);
+    }
+
+    private static void handleQueryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        walkQuery(((SQLQueryExpr) e).getSubQuery(), w);
+    }
+
+    private static void handleMethodInvokeExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        SQLMethodInvokeExpr m = (SQLMethodInvokeExpr) e;
+        walkExpr(m.getOwner(), w, ctx);
+        for (SQLExpr p : m.getArguments()) {
+            walkExpr(p, w, ctx);
+        }
+    }
+
+    private static void handleCaseExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        SQLCaseExpr c = (SQLCaseExpr) e;
+        walkExpr(c.getValueExpr(), w, ctx);
+        for (SQLCaseExpr.Item item : c.getItems()) {
+            walkExpr(item.getConditionExpr(), w, ctx);
+            walkExpr(item.getValueExpr(), w, ctx);
+        }
+        walkExpr(c.getElseExpr(), w, ctx);
+    }
+
+    private static void handleBetweenExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        SQLBetweenExpr b = (SQLBetweenExpr) e;
+        walkExpr(b.getTestExpr(), w, ctx);
+        walkExpr(b.getBeginExpr(), w, ctx);
+        walkExpr(b.getEndExpr(), w, ctx);
+    }
+
+    private static void handleIntervalExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+        // INTERVAL 是合法容器（issue #4）：下钻值子表达式，unit 不含可检查结构。
+        // ctx 原样透传——INTERVAL 值是外层谓词的一部分，不改变 WHERE/HAVING/ON 语义。
+        walkExpr(((SQLIntervalExpr) e).getValue(), w, ctx);
+    }
+
+    // ==================== 注册工厂与已知叶子白名单 ====================
+
+    /** 条目工厂：使声明块每个 entry(...) 物理单行（C7），N 由调用处目标类型推断。 */
+    private static <N> DispatchRegistry.Entry<N> entry(Class<? extends N> anchor,
+            java.util.function.Predicate<N> guard, DispatchRegistry.Handler<N> handler) {
+        return new DispatchRegistry.Entry<N>(anchor, guard, handler);
     }
 
     /**
@@ -281,8 +335,12 @@ final class RuleSupport {
      * 一类型一行的 .class 字面量形态是 MetricsDocConsistencyTest 的源文本扫描契约（勿合并行）。
      * 判定谓词为 isInstance 而非精确类匹配：SQLLiteralExpr 是接口，
      * 精确匹配会让其全部实现类（SQLIntegerExpr 等）掉出白名单、unknown 大面积误报。
+     * 注：SQLLiteralExpr 为接口，其实现类（SQLDefaultExpr/SQLBooleanExpr 等）在白名单内
+     * 构成合法的祖先-后代对——白名单内部不做两两无关断言（不变量 b-iii 豁免，接口
+     * isInstance 语义即叶判定机制本身）；条目锚点↔白名单交叉方向由
+     * DispatchRegistryInvariantTest 锁定（b-ii）。包私有供该守卫直读。
      */
-    private static final java.util.List<Class<? extends SQLObject>> KNOWN_LEAF_TYPES =
+    static final java.util.List<Class<? extends SQLObject>> KNOWN_LEAF_TYPES =
             java.util.Collections.unmodifiableList(
                     java.util.Arrays.<Class<? extends SQLObject>>asList(
                             com.alibaba.druid.sql.ast.expr.SQLLiteralExpr.class,

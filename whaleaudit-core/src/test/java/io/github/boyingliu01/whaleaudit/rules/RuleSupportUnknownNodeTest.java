@@ -247,4 +247,127 @@ class RuleSupportUnknownNodeTest {
         assertThat(contexts.get(childIdx)).as("INTERVAL 子表达式应继承 WHERE 上下文")
                 .isEqualTo(RuleSupport.Walker.ExprContext.WHERE);
     }
+
+    // ---------- sprint-20261010-08 / issue #8：注册表扩展演示（AC-2b）+ 方言子类命中（AC-6） ----------
+
+    @Test
+    void registrySinglePointRegistrationDemo() {
+        // AC-2b 扩展性演示（issue #8「单点注册一行」）：
+        //   ① 未注册 → 兜底计 unknown（不下降、只计数）；
+        //   ② 以 DispatchRegistry.of(entry(...)) 单行注册 → 同一节点被正确分类/处置。
+        // 演示节点用 SQLArrayExpr（javap @ 1.2.25：SQLExprImpl 具体子类，不在 16 个
+        // expr 条目锚点内、不在 KNOWN_LEAF_TYPES 白名单内，且与两者无祖先-后代关系）。
+        // 等效性论证（设计 D3.3）：真实 EXPR_DISPATCH 声明块加行的路径由
+        // RuleSupportDispatchStructureTest 的单行对齐断言 + DispatchRegistryInvariantTest
+        // 的反 catch-all/不变量断言机械锁定（扩展 = 声明块加一行 + 如需复杂语义加一个
+        // handleXxx 方法，均在 RuleSupport 单文件内）；本用例实证注册机制运行时正确性，
+        // 二者合成 AC-2(b) 完整闭环。
+        final List<String> reported = new ArrayList<String>();
+        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            @Override
+            public void onUnknownNode(String nodeType) {
+                reported.add(nodeType);
+            }
+        });
+
+        com.alibaba.druid.sql.ast.expr.SQLArrayExpr dummy = new com.alibaba.druid.sql.ast.expr.SQLArrayExpr();
+        // 前提自检（走查 R1-A Major 修复）：演示节点「不在任何注册表锚点/已知叶子白名单内」
+        // 是本用例的前提，绑定 Druid 1.2.25 类层级；显式断言使 Druid 升级改变层级时 fail-loud
+        // 在前提处而非行为断言处暴露（契约演进时按需求 AC-7 注记处理，不得静默换样例）。
+        for (Class<? extends com.alibaba.druid.sql.ast.SQLExpr> anchor : RuleSupport.EXPR_DISPATCH.anchors()) {
+            assertThat(anchor.isInstance(dummy))
+                    .as("演示节点前提：SQLArrayExpr 不得命中任何 expr 注册条目锚点").isFalse();
+        }
+        for (Class<? extends SQLObject> leaf : RuleSupport.KNOWN_LEAF_TYPES) {
+            assertThat(leaf.isInstance(dummy))
+                    .as("演示节点前提：SQLArrayExpr 不得命中已知叶子白名单").isFalse();
+        }
+        RuleSupport.walkExpr(dummy, new RuleSupport.Walker());
+        assertThat(reported).as("未注册节点应走兜底计 unknown").hasSize(1);
+
+        // 单行注册（AC-2b 的「一行」）：锚定类型 + 处置动作
+        final AtomicInteger handled = new AtomicInteger();
+        DispatchRegistry<com.alibaba.druid.sql.ast.SQLExpr> extended = DispatchRegistry.of(
+                new DispatchRegistry.Entry<com.alibaba.druid.sql.ast.SQLExpr>(
+                        com.alibaba.druid.sql.ast.expr.SQLArrayExpr.class, null,
+                        new DispatchRegistry.Handler<com.alibaba.druid.sql.ast.SQLExpr>() {
+                            @Override
+                            public void handle(com.alibaba.druid.sql.ast.SQLExpr node,
+                                               RuleSupport.Walker w, RuleSupport.Walker.ExprContext ctx) {
+                                handled.incrementAndGet();
+                            }
+                        }));
+
+        boolean dispatched = extended.dispatch(dummy, new RuleSupport.Walker(),
+                RuleSupport.Walker.ExprContext.OTHER);
+
+        assertThat(dispatched).as("单行注册后新节点类型应被注册表命中（单点注册实证）").isTrue();
+        assertThat(handled.get()).as("处置动作应被执行（handler 直调）").isEqualTo(1);
+        assertThat(reported).as("直接 dispatch 不走兜底计数（对照①的兜底路径）").hasSize(1);
+    }
+
+    @Test
+    void oracleSelectQueryBlockHitsParentHandlerViaIsInstance() {
+        // AC-6：OracleSelectQueryBlock extends SQLSelectQueryBlock（javap @ 1.2.25 实证）。
+        // oracle 方言解析产出方言查询块，注册表 isInstance 语义必须命中 SQLSelectQueryBlock
+        // 处置（onQueryBlock 触达 + unknown=0），不得因 getClass() 精确匹配掉出分发。
+        final AtomicInteger unknownCount = new AtomicInteger();
+        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            @Override
+            public void onUnknownNode(String nodeType) {
+                unknownCount.incrementAndGet();
+            }
+        });
+
+        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
+                .parseSingleStatement("SELECT * FROM t WHERE x = 1", com.alibaba.druid.DbType.oracle);
+        com.alibaba.druid.sql.ast.statement.SQLSelectQuery query =
+                ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+        // 确认解析产出确为方言子类（前提自检，防 Druid 升级静默改变解析路径）
+        assertThat(query).isInstanceOf(com.alibaba.druid.sql.dialect.oracle.ast.stmt.OracleSelectQueryBlock.class);
+
+        final AtomicInteger queryBlocks = new AtomicInteger();
+        RuleSupport.walkQueryNode(query, new RuleSupport.Walker() {
+            @Override
+            public void onQueryBlock(com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block) {
+                queryBlocks.incrementAndGet();
+            }
+        });
+
+        assertThat(queryBlocks.get()).as("方言查询块应命中 SQLSelectQueryBlock 处置").isEqualTo(1);
+        assertThat(unknownCount.get()).as("方言子类不得计 unknown").isZero();
+    }
+
+    @Test
+    void oracleSelectTableReferenceHitsLeafTableSourcePredicate() {
+        // AC-6：OracleSelectTableReference extends SQLExprTableSource（javap @ 1.2.25 实证）。
+        // FROM t（oracle 解析）产出方言表源，谓词条目（SQLExprTableSource + 标识符谓词）
+        // 必须经 isInstance 命中叶表源处置：onTableSource 触达 + unknown=0。
+        final AtomicInteger unknownCount = new AtomicInteger();
+        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            @Override
+            public void onUnknownNode(String nodeType) {
+                unknownCount.incrementAndGet();
+            }
+        });
+
+        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
+                .parseSingleStatement("SELECT * FROM t WHERE x = 1", com.alibaba.druid.DbType.oracle);
+        com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
+                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
+                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+        assertThat(block.getFrom())
+                .isInstanceOf(com.alibaba.druid.sql.dialect.oracle.ast.stmt.OracleSelectTableReference.class);
+
+        final AtomicInteger tableSources = new AtomicInteger();
+        RuleSupport.walkTableSource(block.getFrom(), new RuleSupport.Walker() {
+            @Override
+            public void onTableSource(com.alibaba.druid.sql.ast.statement.SQLTableSource ts) {
+                tableSources.incrementAndGet();
+            }
+        });
+
+        assertThat(tableSources.get()).as("方言表源应命中叶表源谓词条目处置").isEqualTo(1);
+        assertThat(unknownCount.get()).as("方言叶表源不得计 unknown").isZero();
+    }
 }
