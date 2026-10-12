@@ -203,8 +203,8 @@
   reason: "构造期 fail-fast 校验，属设计意图"
   reviewBy: "2027-10-09"
 
-- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyRealisticScanTest.java"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java"
   rule: "AvoidCatchingThrowable"
-  reason: "扫描 harness 沿用引擎 fail-open 口径：单条规则执行异常只记该条出异常，不中断整表扫描"
+  reason: "扫描 harness 沿用引擎 fail-open 口径：单条规则执行异常只记该条出异常，不中断整表扫描（套件2/3 共用基类）"
   reviewBy: "2027-10-13"
 
