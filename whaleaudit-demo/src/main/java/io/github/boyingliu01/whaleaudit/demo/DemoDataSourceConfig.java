@@ -32,7 +32,9 @@ public class DemoDataSourceConfig {
         // §6 推荐链序：stat,whaleAudit,wall（whaleAudit 在 wall 前，wall 阻断的 SQL 也先被审计观测）
         ds.setFilters(env.getProperty("druid.filters", "stat,whaleAudit,wall"));
 
-        // demo 用 H2 的 MySQL 兼容模式，wall 方言对齐 mysql
+        // 场景 1-5 语料为无引号标准 SQL，wall 方言对齐 mysql 即可；
+        // 场景 6（dialog-survey PG 方言语料）运行期临时切 postgresql 后恢复
+        //（mysql 方言下 "AuditLog" 是字符串字面量，wall 会误判）
         for (Filter f : ds.getProxyFilters()) {
             if (f instanceof WallFilter) {
                 ((WallFilter) f).setDbType(DbType.mysql);

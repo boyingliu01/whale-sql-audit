@@ -15,9 +15,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -383,27 +380,11 @@ public class WhaleAuditDemoHarness {
     }
 
     private void writeExternalConfig(String... lines) throws IOException {
-        Path file = Files.createTempFile("whale-audit-demo-override-", ".properties");
-        StringBuilder sb = new StringBuilder();
-        for (String line : lines) {
-            sb.append(line).append('\n');
-        }
-        Files.write(file, sb.toString().getBytes(StandardCharsets.UTF_8));
-        System.setProperty(io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.SYS_PROP_CONFIG_PATH,
-                file.toAbsolutePath().toString());
+        DemoHarnessSupport.writeConfig(lines);
     }
 
     private void clearExternalConfig() throws IOException {
-        Path file = null;
-        String path = System.getProperty(io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.SYS_PROP_CONFIG_PATH);
-        if (path != null) {
-            file = java.nio.file.Paths.get(path);
-        }
-        System.clearProperty(io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.SYS_PROP_CONFIG_PATH);
-        filter.reload();
-        if (file != null) {
-            Files.deleteIfExists(file);
-        }
+        DemoHarnessSupport.clearConfig(filter);
     }
 
     private static ListAppender<ILoggingEvent> attach(String loggerName) {

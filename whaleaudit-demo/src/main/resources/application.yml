@@ -2,7 +2,12 @@ spring:
   application:
     name: whaleaudit-demo
   datasource:
-    url: jdbc:h2:mem:whaleaudit-demo;MODE=MySQL;DB_CLOSE_DELAY=-1
+    # PostgreSQL 兼容模式：场景6（dialog-survey 端到端）语料为 PG 方言——
+    # 带引号标识符（"AuditLog"）、::date 强转、布尔字面量需要 PG 语义才能真实执行；
+    # DATABASE_TO_LOWER=TRUE 让非引号标识符按 PG 惯例折小写（场景1-5 的 SQL 与
+    # 大小写惯例无关，行为不变）。RETURNING/ON CONFLICT H2 不支持，执行异常按
+    # fail-open 容忍（审计判定发生在执行前，不影响链路判定验证）。
+    url: jdbc:h2:mem:whaleaudit-demo;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
