@@ -12,7 +12,7 @@
 #   - 维护责任：whaleaudit-core 模块 owner；reviewBy 到期前逐条复核（保留者更新 reviewBy，失效者删条目并移除源码标记）
 #   - file 路径为仓库根相对路径、正斜杠分隔（与 git ls-files 输出一致）
 #
-# 上次盘点：2026-10-09（NOPMD x25、@SuppressFBWarnings x12、-@cs x1，共 38 处）
+# 上次盘点：2026-10-13（NOPMD x26、@SuppressFBWarnings x12、-@cs x1，共 39 处）
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
   rule: "DoubleCheckedLocking"
   reason: "current 字段已 volatile，DCL 语义正确（PMD 误报）"
@@ -202,4 +202,9 @@
   rule: "CT_CONSTRUCTOR_THROW"
   reason: "构造期 fail-fast 校验，属设计意图"
   reviewBy: "2027-10-09"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyRealisticScanTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "扫描 harness 沿用引擎 fail-open 口径：单条规则执行异常只记该条出异常，不中断整表扫描"
+  reviewBy: "2027-10-13"
 
