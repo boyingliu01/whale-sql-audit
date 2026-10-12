@@ -1,8 +1,10 @@
 package io.github.boyingliu01.whaleaudit.api;
 
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * 单条规则运行期配置：级别、影子模式、启用开关、表名白名单（逃生门）、类型安全阈值参数。
@@ -42,9 +44,29 @@ public final class RuleConfig {
         this.enabled = enabled;
         this.governance = governance == null ? RuleGovernance.ENFORCED : governance;
         this.tableWhitelist = tableWhitelist == null
-                ? Collections.<String>emptySet() : Collections.unmodifiableSet(tableWhitelist);
+                ? Collections.<String>emptySet() : normalizeWhitelist(tableWhitelist);
         this.params = params == null
                 ? Collections.<String, String>emptyMap() : Collections.unmodifiableMap(params);
+    }
+
+    /**
+     * 白名单条目归一化（单一权威点，所有构造路径一致）：剥引用符（兼容
+     * {@code "AuditLog"} 带引号写法——Prisma 等 ORM 生成的 PG SQL 恒带引号，
+     * 条目与 SQL 提取的表名两侧必须统一归一化，否则逃生门对带引号标识符失效）
+     * 并重建为大小写不敏感序。
+     */
+    private static Set<String> normalizeWhitelist(Set<String> entries) {
+        Set<String> normalized = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        for (String e : entries) {
+            if (e == null) {
+                continue;
+            }
+            String stripped = stripIdentifierQuotes(e.trim());
+            if (!stripped.isEmpty()) {
+                normalized.add(stripped);
+            }
+        }
+        return Collections.unmodifiableSet(normalized);
     }
 
     public String getRuleId() {
@@ -73,14 +95,43 @@ public final class RuleConfig {
         return tableWhitelist;
     }
 
-    /** 表名是否在白名单内（大小写不敏感） */
+    /**
+     * 表名是否在白名单内（大小写不敏感，兼容带引号标识符）。
+     * Prisma 等 ORM 生成的 PostgreSQL SQL 恒带双引号（如 {@code "AuditLog"}），
+     * 匹配前先剥引用符归一化，否则逃生门对带引号标识符失效（dialog-survey 实测发现）。
+     */
     public boolean isTableWhitelisted(String tableName) {
         if (tableName == null || tableWhitelist.isEmpty()) {
             return false;
         }
-        return tableWhitelist.contains(tableName)
-                || tableWhitelist.contains(tableName.toUpperCase())
-                || tableWhitelist.contains(tableName.toLowerCase());
+        String normalized = stripIdentifierQuotes(tableName);
+        return tableWhitelist.contains(normalized)
+                || tableWhitelist.contains(normalized.toUpperCase(Locale.ROOT))
+                || tableWhitelist.contains(normalized.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * 剥离标识符首尾的引用符（ANSI 双引号 / MySQL 反引号），中间部分原样保留
+     * （PG {@code "a""b"} 的转义写法不做展开——白名单匹配归一化够用，不追求完整 unescape）。
+     * 白名单配置条目与 SQL 提取的表名两侧统一走本方法。
+     */
+    public static String stripIdentifierQuotes(String name) {
+        if (name == null) {
+            return null;
+        }
+        int start = 0;
+        int end = name.length();
+        while (start < end && isQuoteChar(name.charAt(start))) {
+            start++;
+        }
+        while (end > start && isQuoteChar(name.charAt(end - 1))) {
+            end--;
+        }
+        return name.substring(start, end);
+    }
+
+    private static boolean isQuoteChar(char c) {
+        return c == '"' || c == '`';
     }
 
     public String getStringParam(String key) {

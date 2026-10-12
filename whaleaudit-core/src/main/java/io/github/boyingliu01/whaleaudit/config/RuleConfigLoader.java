@@ -414,7 +414,7 @@ public final class RuleConfigLoader {
         return mode == GovernanceMode.BASELINE ? RuleGovernance.BASELINE : RuleGovernance.ENFORCED;
     }
 
-    /** 表白名单解析（拆分自 buildRuleConfig）：逗号分隔，去空白项，大小写不敏感 TreeSet */
+    /** 表白名单解析（拆分自 buildRuleConfig）：逗号分隔，去空白项，大小写不敏感 TreeSet；条目引用符剥除由 RuleConfig 构造器统一归一化 */
     private static Set<String> parseTableWhitelist(Map<String, String> m) {
         Set<String> whitelist = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         String wl = m.get(PROP_TABLE_WHITELIST);
