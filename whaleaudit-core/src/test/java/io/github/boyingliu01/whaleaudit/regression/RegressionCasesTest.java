@@ -19,13 +19,13 @@ package io.github.boyingliu01.whaleaudit.regression;
  */
 
 import com.alibaba.druid.DbType;
-import com.alibaba.druid.sql.SQLUtils;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
+import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
@@ -129,7 +129,7 @@ class RegressionCasesTest {
                     () -> {
                         WhaleRule rule = WhaleRules.byId(c.ruleId);
                         assertThat(rule).as("规则未注册: " + c.ruleId).isNotNull();
-                        SQLStatement stmt = SQLUtils.parseSingleStatement(c.sql, c.dbType);
+                        SQLStatement stmt = SqlParser.parseSingleStatement(c.sql, c.dbType);
                         List<Violation> violations = rule.check(stmt, c.dbType, buildRuleConfig(c));
                         if (c.expectViolation) {
                             assertThat(violations)

@@ -40,6 +40,8 @@ public class AuditMetrics implements AuditMetricsMXBean {
     private final AtomicLong shadowCount = new AtomicLong();
     private final AtomicLong blockedCount = new AtomicLong();
     private final AtomicLong parseFailCount = new AtomicLong();
+    /** RETURNING 剥离恢复次数（issue #12：直接解析失败、剥离顶层 RETURNING 后重试成功） */
+    private final AtomicLong parseRecoveredCount = new AtomicLong();
     private final AtomicLong callbackCoverageGapCount = new AtomicLong();
     private final AtomicLong negativeCacheHits = new AtomicLong();
     private final AtomicLong cacheHits = new AtomicLong();
@@ -93,6 +95,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     public void incParseFail() {
         parseFailCount.incrementAndGet();
+    }
+
+    /** RETURNING 剥离恢复计数（issue #12 恢复路径命中，非 fail-open） */
+    public void incParseRecovered() {
+        parseRecoveredCount.incrementAndGet();
     }
 
     /** 回调覆盖审计计数：取不到 SQL 的回调调用（盲区信号） */
@@ -232,10 +239,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
         double rate = total == 0 ? 0.0 : (double) parseFailCount.get() / total;
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
-                            + "parseFail={}({}), negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
+                            + "parseFail={}({}), parseRecovered={}, negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
                             + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
                     dataSourceId, total, violationCounts, shadowCount.get(), blockedCount.get(),
                     parseFailCount.get(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
+                    parseRecoveredCount.get(),
                     negativeCacheHits.get(), cacheHits.get(), cacheMisses.get(), cacheEvictions.get(),
                     callbackCoverageGapCount.get(), internalErrorCount.get(), probeMismatchCount.get(), unknownNodeCounts);
         }
@@ -277,6 +285,12 @@ public class AuditMetrics implements AuditMetricsMXBean {
     @Override
     public long getParseFailCount() {
         return parseFailCount.get();
+    }
+
+    /** RETURNING 剥离恢复次数（issue #12：方言盲区兜底命中，非 fail-open） */
+    @Override
+    public long getParseRecoveredCount() {
+        return parseRecoveredCount.get();
     }
 
     @Override

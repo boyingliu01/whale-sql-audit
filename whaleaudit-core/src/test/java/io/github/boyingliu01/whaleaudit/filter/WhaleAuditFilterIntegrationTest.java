@@ -342,6 +342,49 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
+    // ---------- 场景 7b：RETURNING 剥离恢复（issue #12） ----------
+
+    @Test
+    void returningRecoveryEvaluatesInsteadOfFailingOpen() throws Exception {
+        // PG 方言配置：Druid 1.2.25 不支持 DELETE...RETURNING，直接解析失败
+        Properties overrides = new Properties();
+        overrides.setProperty("whale.audit.dbtype", "postgresql");
+        overrides.setProperty("whale.audit.rule.WH001.level", "error");
+        Harness h = harness("s7b", overrides, "");
+        initTable(h);
+
+        Connection conn = h.ds.getConnection();
+        try (Statement st = conn.createStatement()) {
+            long parseFails = h.metrics.getParseFailCount();
+            long recovered = h.metrics.getParseRecoveredCount();
+
+            // ① 无 WHERE 的 DELETE...RETURNING：修复前 fail-open 放行（WH001 漏报），
+            //    修复后剥顶层 RETURNING 恢复解析 → WH001(error) 真实阻断（93001/WA001）
+            assertThatThrownBy(() -> st.executeUpdate("DELETE FROM t RETURNING id"))
+                    .isInstanceOf(SQLException.class)
+                    .satisfies(e -> {
+                        SQLException se = (SQLException) e;
+                        assertThat(se.getErrorCode()).isEqualTo(93001);
+                        assertThat(se.getSQLState()).isEqualTo("WA001");
+                    });
+            assertThat(h.metrics.getParseRecoveredCount()).isEqualTo(recovered + 1);
+            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails);
+
+            // ② 带 WHERE 的 DELETE...RETURNING（Prisma delete 真实形态）：恢复后 WH001 不判；
+            //    H2 可能不接受该语法而抛错，但绝不可能是审计阻断
+            try {
+                st.executeUpdate("DELETE FROM t WHERE id = 1 RETURNING id");
+            } catch (SQLException e) {
+                assertThat(e.getErrorCode()).isNotEqualTo(93001);
+                assertThat(e.getSQLState()).isNotEqualTo("WA001");
+            }
+            assertThat(h.metrics.getParseRecoveredCount()).isEqualTo(recovered + 2);
+            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails);
+        } finally {
+            conn.close();
+        }
+    }
+
     // ---------- 场景 8：热加载后缓存整体失效、新级别生效 ----------
 
     @Test
