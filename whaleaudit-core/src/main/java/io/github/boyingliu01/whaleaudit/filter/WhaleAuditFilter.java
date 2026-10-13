@@ -7,7 +7,6 @@ import com.alibaba.druid.filter.FilterChain;
 import com.alibaba.druid.proxy.jdbc.ConnectionProxy;
 import com.alibaba.druid.proxy.jdbc.DataSourceProxy;
 import com.alibaba.druid.proxy.jdbc.StatementProxy;
-import com.alibaba.druid.sql.SQLUtils;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.Violation;
@@ -24,6 +23,7 @@ import io.github.boyingliu01.whaleaudit.probe.DbTypeProbe;
 import io.github.boyingliu01.whaleaudit.probe.InternalSqlMarker;
 import io.github.boyingliu01.whaleaudit.rules.RuleAuditHook;
 import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
+import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,7 +53,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * </ul></p>
  *
  * <p><b>评估流程</b>：kill switch → 内部 SQL 标记跳过 → 负缓存（解析失败结论）→
- * 解析（失败走 NegativeCache + parseFailAction 默认 ALLOW + WARN + 指标）→
+ * 解析（失败先走 RETURNING 剥离恢复——issue #12 方言盲区兜底；恢复成功继续正常
+ * 评估并计 parseRecovered 指标。仍失败走 NegativeCache + parseFailAction 默认
+ * ALLOW + WARN + 指标）→
  * 正缓存（键 = dbType|druid 版本|configVersion|参数化指纹；值敏感规则 WH005
  * cacheable=false 绕过缓存每次实判）→ 未命中逐语句过规则 → 处置
  * （warn 日志 / shadow 计数 / error 抛 SQLException(vendorCode=93001,
@@ -87,6 +89,9 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     /** 首连探测防重入：并发建连时仅一个线程真正执行探测 */
     private final AtomicBoolean probeOnce = new AtomicBoolean(false);
+
+    /** RETURNING 剥离恢复 WARN 每实例仅打印一次（issue #12 观测降噪） */
+    private final AtomicBoolean returningRecoveryLogged = new AtomicBoolean(false);
 
     private volatile RuleConfigLoader loader;
     private volatile TemplateCache templateCache;
@@ -579,10 +584,16 @@ public class WhaleAuditFilter extends FilterAdapter {
                 return parseFailResult(ac, sql);
             }
 
-            // ② 解析（多语句返回列表逐条处理）
+            // ② 解析（多语句返回列表逐条处理）。解析失败走 RETURNING 剥离恢复
+            //    （issue #12：Druid 1.2.25 PG 方言不支持 DELETE...RETURNING，
+            //    Prisma/Hibernate delete 全形态；恢复成功继续正常评估，不写负缓存）
             List<SQLStatement> statements;
             try {
-                statements = SQLUtils.parseStatements(sql, ac.getDbType());
+                SqlParser.ParseResult pr = SqlParser.parse(sql, ac.getDbType());
+                statements = pr.getStatements();
+                if (pr.isRecovered()) {
+                    onReturningRecovered(sql, m);
+                }
             } catch (Exception e) {
                 return parseFailureResult(sql, ac, negKey, m, rootMessage(e), true);
             }
@@ -626,7 +637,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /**
-     * 解析失败统一处置：按需写负缓存 + 计数 + 上报 + 配置化处置结果。
+     * 解析失败处置：按需写负缓存 + 计数 + 上报 + 配置化处置结果。
      * 仅解析异常路径写负缓存（putNegativeCache=true）；空语句列表不写。
      */
     private SQLException parseFailureResult(String sql, AuditConfig ac, String negKey, AuditMetrics m,
@@ -639,6 +650,22 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
         reporter.reportParseFailure(sql, reason);
         return parseFailResult(ac, sql);
+    }
+
+    /**
+     * RETURNING 剥离恢复命中（issue #12）：计数 + 每 Filter 实例仅一次 WARN。
+     * 高频 ORM delete 路径按次 WARN 会刷屏，持续性观测由 parseRecovered 指标
+     * （JMX + 5 分钟汇总日志）承担；单次 WARN 保证方言盲区兜底首次可见。
+     */
+    private void onReturningRecovered(String sql, AuditMetrics m) {
+        if (m != null) {
+            m.incParseRecovered();
+        }
+        if (returningRecoveryLogged.compareAndSet(false, true) && LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit 解析恢复：直接解析失败，剥离顶层 RETURNING 后重试成功"
+                    + "（Druid 方言盲区兜底，issue #12；该提示每数据源仅打印一次，"
+                    + "持续计数见 parseRecovered 指标）| sample=\"{}\"", truncate(sql));
+        }
     }
 
     /** 逐语句评估：任一语句返回阻断即短路返回 */

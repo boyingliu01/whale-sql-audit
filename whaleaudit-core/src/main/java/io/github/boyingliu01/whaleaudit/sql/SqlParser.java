@@ -1,0 +1,82 @@
+package io.github.boyingliu01.whaleaudit.sql;
+
+import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.SQLUtils;
+import com.alibaba.druid.sql.ast.SQLStatement;
+
+import java.util.List;
+
+/**
+ * 带方言盲区恢复的 SQL 解析入口（issue #12）。
+ *
+ * <p>直接解析（{@link SQLUtils#parseStatements}）失败时，若语句含<b>顶层</b>
+ * {@code RETURNING} 子句，则剥离后重试一次（见 {@link ReturningStripper}）。
+ * 恢复成功走正常评估流程；恢复不适用或二次失败 → 原样外抛解析异常，
+ * 由调用方按 fail-open 既有链路处置（负缓存 + parseFail 计数 + 上报）。</p>
+ *
+ * <p><b>缓存语义说明</b>：恢复路径的参数化指纹由剥离后的 AST 计算，与不带
+ * RETURNING 的同形态语句共键。当前 WH001–WH008 无一规则检查 RETURNING 列表，
+ * 结论一致，共键无害；若未来新增 RETURNING 相关规则，必须同步修订
+ * {@code SqlFingerprints} 将 RETURNING 纳入指纹。</p>
+ */
+public final class SqlParser {
+
+    private SqlParser() {
+    }
+
+    /** 解析结果：语句列表 + 是否走了 RETURNING 剥离恢复（观测用）。 */
+    public static final class ParseResult {
+        private final List<SQLStatement> statements;
+        private final boolean recovered;
+
+        ParseResult(List<SQLStatement> statements, boolean recovered) {
+            this.statements = statements;
+            this.recovered = recovered;
+        }
+
+        public List<SQLStatement> getStatements() {
+            return statements;
+        }
+
+        /** true = 直接解析失败、剥离顶层 RETURNING 后重试成功 */
+        public boolean isRecovered() {
+            return recovered;
+        }
+    }
+
+    /**
+     * 两段式解析：先直接解析；失败且含顶层 RETURNING 时剥离重试。
+     *
+     * @throws Exception 直接解析异常（恢复不适用或二次失败时外抛的均为首次异常）
+     */
+    public static ParseResult parse(String sql, DbType dbType) throws Exception {
+        try {
+            return new ParseResult(SQLUtils.parseStatements(sql, dbType), false);
+        } catch (Exception original) {
+            String stripped = ReturningStripper.stripTopLevelReturning(sql);
+            if (stripped != null) {
+                try {
+                    return new ParseResult(SQLUtils.parseStatements(stripped, dbType), true);
+                } catch (Exception retryFailure) {
+                    // 剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）
+                    throw original;
+                }
+            }
+            throw original;
+        }
+    }
+
+    /** 多语句解析（恢复语义同 {@link #parse}，丢弃 recovered 标记）。 */
+    public static List<SQLStatement> parseStatements(String sql, DbType dbType) throws Exception {
+        return parse(sql, dbType).getStatements();
+    }
+
+    /** 单语句解析（恢复语义同 {@link #parse}）；语句数不为 1 时抛 IllegalArgumentException。 */
+    public static SQLStatement parseSingleStatement(String sql, DbType dbType) throws Exception {
+        List<SQLStatement> statements = parseStatements(sql, dbType);
+        if (statements.size() != 1) {
+            throw new IllegalArgumentException("expect single statement but got " + statements.size());
+        }
+        return statements.get(0);
+    }
+}

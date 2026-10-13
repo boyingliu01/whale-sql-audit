@@ -17,13 +17,13 @@ package io.github.boyingliu01.whaleaudit.regression;
  */
 
 import com.alibaba.druid.DbType;
-import com.alibaba.druid.sql.SQLUtils;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
+import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -132,7 +132,9 @@ abstract class AbstractDialogSurveyScanTest {
 
     private static SQLStatement parseQuietly(String sql) {
         try {
-            return SQLUtils.parseSingleStatement(sql, DB_TYPE);
+            // 走 SqlParser 两段式恢复（issue #12）：DELETE...RETURNING 剥离后评估，
+            // 与生产 filter 链路同一条解析入口，保证扫描口径 = 运行时口径
+            return SqlParser.parseSingleStatement(sql, DB_TYPE);
         } catch (Exception e) {
             return null;
         }

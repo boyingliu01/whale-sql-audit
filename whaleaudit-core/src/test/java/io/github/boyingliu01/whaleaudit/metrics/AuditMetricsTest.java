@@ -39,6 +39,7 @@ class AuditMetricsTest {
         m.incShadow();
         m.incBlocked();
         m.incParseFail();
+        m.incParseRecovered();
         m.incCallbackCoverageGap();
         m.incNegativeCacheHit();
         m.incCacheHit();
@@ -55,6 +56,7 @@ class AuditMetricsTest {
         assertThat(m.getShadowCount()).isEqualTo(1);
         assertThat(m.getBlockedCount()).isEqualTo(1);
         assertThat(m.getParseFailCount()).isEqualTo(1);
+        assertThat(m.getParseRecoveredCount()).isEqualTo(1);
         assertThat(m.getParseFailRate()).isEqualTo(1.0 / 3.0);
         assertThat(m.getCallbackCoverageGapCount()).isEqualTo(1);
         assertThat(m.getNegativeCacheHits()).isEqualTo(1);

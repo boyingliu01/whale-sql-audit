@@ -22,6 +22,9 @@ public interface AuditMetricsMXBean {
     /** 解析失败次数（含负缓存命中路径） */
     long getParseFailCount();
 
+    /** RETURNING 剥离恢复次数（issue #12：直接解析失败、剥离顶层 RETURNING 后重试成功） */
+    long getParseRecoveredCount();
+
     /** parse-fail 占比 = parseFail / totalEvaluations */
     double getParseFailRate();
 
