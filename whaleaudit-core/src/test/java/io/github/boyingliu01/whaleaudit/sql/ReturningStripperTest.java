@@ -95,6 +95,35 @@ class ReturningStripperTest {
     }
 
     @Test
+    void doesNotStripReturningInsideNestedBlockComment() {
+        // PG 支持嵌套块注释：RETURNING 在嵌套注释内；不计深度会误剥 → WH001 假阳性；修复后返回 null
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = ?")).isNull();
+    }
+
+    @Test
+    void doesNotStripReturningInsideBackslashEscapedString() {
+        // 反斜杠转义：E'a\' RETURNING x' 整段是字符串，RETURNING 在串内 → 不剥
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "UPDATE t SET note = E'a\\' RETURNING x' WHERE id = 1")).isNull();
+    }
+
+    @Test
+    void doesNotStripReturningInsideBacktickIdentifier() {
+        // 反引号标识符内的 RETURNING 字样（MySQL 风格）→ 不剥
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "DELETE FROM t WHERE `returning_col` = 1")).isNull();
+    }
+
+    @Test
+    void stripsReturningPastJdbcDollarParam() {
+        // $1 非 dollar-quote（$ 后接数字），正常步进；其后顶层 RETURNING 仍剥（dialog-survey 常见形态）
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "DELETE FROM t WHERE x = $1 RETURNING id"))
+                .isEqualTo("DELETE FROM t WHERE x = $1");
+    }
+
+    @Test
     void nullAndEmptySafe() {
         assertThat(ReturningStripper.stripTopLevelReturning(null)).isNull();
         assertThat(ReturningStripper.stripTopLevelReturning("")).isNull();

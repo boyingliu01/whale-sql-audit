@@ -385,6 +385,37 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
+    // ---------- 场景 7c：嵌套块注释不误剥（issue #12 加固） ----------
+
+    @Test
+    void nestedBlockCommentReturningNotStripped() throws Exception {
+        Properties overrides = new Properties();
+        overrides.setProperty("whale.audit.dbtype", "postgresql");
+        overrides.setProperty("whale.audit.rule.WH001.level", "error");
+        Harness h = harness("s7c", overrides, "");
+        initTable(h);
+
+        Connection conn = h.ds.getConnection();
+        try (Statement st = conn.createStatement()) {
+            long parseFails = h.metrics.getParseFailCount();
+            long recovered = h.metrics.getParseRecoveredCount();
+
+            // 嵌套块注释内含 RETURNING、主语句带 WHERE：修复前误剥成无 WHERE → WH001 假阳性阻断；
+            // 修复后嵌套注释深度正确，RETURNING 留在注释内，按带 WHERE 评估 → 不阻断
+            try {
+                st.executeUpdate("DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = 1");
+            } catch (SQLException e) {
+                assertThat(e.getErrorCode()).isNotEqualTo(93001);
+                assertThat(e.getSQLState()).isNotEqualTo("WA001");
+            }
+            // 未进入恢复（无顶层 RETURNING 可剥）→ parseRecovered 不增；Druid PG 不识 RETURNING → parseFail 增
+            assertThat(h.metrics.getParseRecoveredCount()).isEqualTo(recovered);
+            assertThat(h.metrics.getParseFailCount()).isGreaterThan(parseFails);
+        } finally {
+            conn.close();
+        }
+    }
+
     // ---------- 场景 8：热加载后缓存整体失效、新级别生效 ----------
 
     @Test

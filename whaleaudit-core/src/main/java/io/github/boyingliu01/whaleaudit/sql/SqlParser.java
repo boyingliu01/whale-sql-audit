@@ -47,19 +47,27 @@ public final class SqlParser {
     /**
      * 两段式解析：先直接解析；失败且含顶层 RETURNING 时剥离重试。
      *
+     * <p><b>方言限定</b>：恢复路径仅在 {@link DbType#postgresql} 下启用。该盲区是
+     * Druid 1.2.25 PG 方言的 {@code DELETE ... RETURNING} 解析缺陷特有；其他方言的
+     * 解析失败成因不同，盲目剥离 RETURNING 会把串内/转义引号中的 RETURNING 字样误当
+     * 关键字（如 MySQL {@code 'a\' RETURNING x'}），造成 WH001 假阳性拦截。限定 PG
+     * 后该整类误判被排除，非 PG 方言的解析失败直接走 fail-open 原链路。</p>
+     *
      * @throws Exception 直接解析异常（恢复不适用或二次失败时外抛的均为首次异常）
      */
     public static ParseResult parse(String sql, DbType dbType) throws Exception {
         try {
             return new ParseResult(SQLUtils.parseStatements(sql, dbType), false);
         } catch (Exception original) {
-            String stripped = ReturningStripper.stripTopLevelReturning(sql);
-            if (stripped != null) {
-                try {
-                    return new ParseResult(SQLUtils.parseStatements(stripped, dbType), true);
-                } catch (Exception retryFailure) {
-                    // 剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）
-                    throw original;
+            if (dbType == DbType.postgresql) {
+                String stripped = ReturningStripper.stripTopLevelReturning(sql);
+                if (stripped != null) {
+                    try {
+                        return new ParseResult(SQLUtils.parseStatements(stripped, dbType), true);
+                    } catch (Exception retryFailure) {
+                        // 剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）
+                        throw original;
+                    }
                 }
             }
             throw original;

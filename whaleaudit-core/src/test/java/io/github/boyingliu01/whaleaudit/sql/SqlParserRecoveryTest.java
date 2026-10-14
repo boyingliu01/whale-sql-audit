@@ -75,6 +75,15 @@ class SqlParserRecoveryTest {
                 .isInstanceOf(Exception.class);
     }
 
+    /** 恢复路径仅 PG 启用：非 PG 方言的解析失败不进入 RETURNING 剥离，避免 MySQL 反斜杠串误剥假阳性 */
+    @Test
+    void recoveryOnlyForPostgresql() {
+        // MySQL 不支持 RETURNING：直接解析失败；非 PG 不进入恢复路径 → 原样外抛（不恢复）
+        assertThatThrownBy(() -> SqlParser.parse(
+                "DELETE FROM t WHERE id = 1 RETURNING id", DbType.mysql))
+                .isInstanceOf(Exception.class);
+    }
+
     /** parseSingleStatement：多语句仍抛 IllegalArgumentException */
     @Test
     void parseSingleStatementRejectsMulti() {
