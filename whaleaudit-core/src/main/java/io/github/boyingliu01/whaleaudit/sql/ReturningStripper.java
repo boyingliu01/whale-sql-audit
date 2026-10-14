@@ -107,28 +107,48 @@ public final class ReturningStripper {
         return i;
     }
 
-    /** 块注释（slash-star 起、star-slash 止）：跳过闭合符；未闭合则跳到末尾（由 Druid 解析器裁决）。 */
+    /**
+     * 块注释（slash-star 起、star-slash 止）：PG 支持<b>嵌套</b>块注释，按深度计数，
+     * 仅在深度归零时结束。未闭合则跳到末尾（由 Druid 解析器裁决）。
+     * 不计嵌套深度会导致 {@code DELETE ... /* /* *​/ RETURNING x *​/ WHERE id=1}
+     * 在首个 {@code *​/} 提前结束、误剥 RETURNING、对实际带 WHERE 的语句产生假阳性。
+     */
     private static int skipBlockComment(String sql, int start) {
         int i = start + 2;
         final int n = sql.length();
+        int depth = 1;
         while (i < n) {
-            if (sql.charAt(i) == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
-                return i + 2;
+            if (sql.charAt(i) == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                depth++;
+                i += 2;
+            } else if (sql.charAt(i) == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
+                depth--;
+                i += 2;
+                if (depth == 0) {
+                    return i;
+                }
+            } else {
+                i++;
             }
-            i++;
         }
         return n;
     }
 
     /**
-     * 引号段：单引号字符串（{@code ''} 转义）、双引号标识符（{@code ""} 转义）、
-     * 反引号标识符（MySQL，无转义）。未闭合跳到末尾。
+     * 引号段：单引号字符串（{@code ''} 双写转义）、双引号标识符（{@code ""} 双写转义）、
+     * 反引号标识符（MySQL，双写转义）。同时处理<b>反斜杠转义</b>（{@code \'} / {@code \"})
+     * ——覆盖 PG {@code E'...'} 字符串与通用转义写法，避免转义引号被误判为字符串结束、
+     * 进而把串内的 RETURNING 字样误当关键字剥离（假阳性）。未闭合跳到末尾。
      */
     private static int skipQuoted(String sql, int start, char quote) {
         int i = start + 1;
         final int n = sql.length();
         while (i < n) {
             char c = sql.charAt(i);
+            if (c == '\\') {
+                i += 2; // 反斜杠转义：跳过被转义的字符（不自作字符串结束）
+                continue;
+            }
             if (c == quote) {
                 if (i + 1 < n && sql.charAt(i + 1) == quote) {
                     i += 2; // 转义的双写引号

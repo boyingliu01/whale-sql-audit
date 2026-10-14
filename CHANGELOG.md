@@ -5,6 +5,23 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.3.3.0] - 2026-10-14
+
+### Fixed
+- **WH001 表名白名单引号归一化**：Druid PostgreSQL 方言从 `FROM "Table"` 提取的表名带双引号，此前 `isTableWhitelisted` 不剥引号导致白名单逃生门对所有 ORM 生成的带引号标识符失效（漏报）。修复收敛到 `RuleConfig` 构造器单点归一化（`stripIdentifierQuotes` 剥 `"`/反引号 + `Locale.ROOT` 大小写归一），`RuleConfigLoader` 还原为 trim-only
+- **DELETE...RETURNING 解析盲区（issue #12）**：Druid 1.2.25 PG 方言不支持 `DELETE ... RETURNING`（INSERT/UPDATE RETURNING 正常），Prisma/Hibernate 的 delete 全形态因此解析失败、走 fail-open 漏报。改为两段式解析——直接解析失败时剥顶层 `RETURNING` 重试一次，恢复成功走正常评估路径；新增 `sql/ReturningStripper`（括号深度/引号/行块注释/PG dollar-quote 感知，多语句与子查询/字符串内 RETURNING 保守不命中）+ `sql/SqlParser`（带 `recovered` 标记，filter 与三个回归驱动共用同一入口）；`AuditMetrics` 新增 `parseRecovered` 指标；无 WHERE 的 PG `DELETE...RETURNING` 现被 WH001 以 93001/WA001 真实阻断
+
+### Added
+- **dialog-survey 端到端验证体系（MVP 验证收口）**：以用户自有 dialog-survey（TS/Prisma/PostgreSQL）动态验证规则引擎
+  - 引擎级·构造 套件1（35 例规则覆盖）+ 套件2（25 例真实语料误报扫描，25/25 全 MATCH 零误报）
+  - 引擎级·真实 套件3（136 条运行时收割 SQL，issue #12 修复后 136/136 零盲区零误报）
+  - 链路级·构造 场景6（dialog-survey e2e 双 JDBC 路径 + 指标差量法 + 三附加断言）
+  - 新增 `DialogSurveyCasesTest` / `DialogSurveyRealisticScanTest` / `DialogSurveyRuntimeScanTest` / `AbstractDialogSurveyScanTest` 基类 + demo `DialogSurveyE2EHarness` / `DemoHarnessSupport`
+- 新增 `ReturningStripperTest` / `SqlParserRecoveryTest` / 集成场景 7b（PG DELETE 无 WHERE 被 WH001 阻断的端到端验证）
+
+### Changed
+- 验证结论：dialog-survey 136 条运行时 SQL 经 WH001–WH008 全部零命中（无 `SELECT *`、全 `$n` 参数化、分页全参数化、`LIKE/ILIKE` 真实零条），本身无需修改；执行计划级"低效"分析留待 issue #11
+
 ## [0.3.2.0] - 2026-10-10
 
 ### Refactor
