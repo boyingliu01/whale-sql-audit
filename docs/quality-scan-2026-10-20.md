@@ -328,3 +328,33 @@ parity 基线零 DIFF 即为佐证。
 `clearListener()` 保留但注释明确标注仅供测试隔离与 JVM 级重置，生产路径应走 unregister。
 
 回归：`RuleAuditHookTest` 12 例（覆盖、误清、替换语义、fail-open、默认槽位共存）。
+### 阶段 C 进展：B-01 构建卫生（已完成）+ CI 实际状态（重要发现）
+
+**B-01 已解决**：
+- CI 从 `mvn -B -ntp verify` 改为 `mvn -B -ntp clean verify` —— 增量构建会残留旧 class，
+  掩盖编译错误；`clean` 是这类场景的标准做法。
+- 本地 `target/surefire-reports` 里的 26 个旧命名空间报告（0.3.0 迁移前的老包名）经
+  一次 `mvn clean verify` 后已清零，实测现在 0 个。
+- 新增 `.gitignore` 条目 `.wc-java-lint/`：wc-java-lint 生成的 spotbugs aux classpath
+  含本机绝对路径（`D:\projects\...`、`C:\Users\think\.m2\...`），不可移植，本就不该入库。
+
+> ⚠️ **必须记录的发现：本仓 GitHub Actions 当前一次都没真正跑起来过。**
+>
+> `gh run list` 显示最近 5 次 CI 全部 `failure`，但耗时都只有 3–5 秒，远不足以跑一次
+> Maven 构建。查 `gh run view` 得到原因：
+>
+> ```
+> The job was not started because recent account payments have failed or
+> your spending limit needs to be increased.
+> ```
+>
+> 即 **GitHub Actions 因账号账单/额度问题未启动 job**，与代码无关。这意味着：
+> 1. 此前所有"CI 绿"的表述在本仓**无法成立**，本报告不宣称 CI 通过；
+> 2. 唯一真实执行过的门禁是**本地** `mvn clean verify`（549 core + 9 demo 实测全绿）
+>    与本地 xp-gate 钩子；
+> 3. 修好账单后需要重跑一次以确认 workflow 本身无误（YAML 已用解析器校验通过）。
+>
+> **遗留风险**：CI 路径不跑 wc-java-lint（它依赖内网 Gitea 分发的二进制与捆绑工具，
+> 不适合放进 GitHub Actions）。因此静态门禁目前**只有本地钩子这一道**，而本地钩子本轮
+> 已暴露 3 个缺陷（见已提 issue #545/#546）。这是结构性风险，不是本次能消除的，
+> 已如实记录而非掩盖。

@@ -16,3 +16,6 @@ repository/
 
 # sprint-flow 历史档案仅本地保留（内部过程文档，不入库）
 .sprint-history/
+
+# wc-java-lint 生成的本地 aux classpath（含本机绝对路径，不可移植，不入库）
+.wc-java-lint/
