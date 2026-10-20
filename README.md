@@ -240,7 +240,7 @@ parity 基线更新动线：判定变化经评审确认后，本地执行
 ## 7. 测试与构建
 
 ```bash
-# core 全量测试（521 例，含治理 + 回归用例集）
+# core 全量测试（532 例，含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
 # demo 测试（Spring Boot 上下文装配 + 6 场景断言重放）
@@ -263,7 +263,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5 # 单场景
 
 退出码语义：`0`=全部断言通过；非 `0`=失败（拼错场景名会明确报错并列出合法值，**不会**静默跳过全部场景）。
 
-当前 core 覆盖率基线（mvn verify 产出）：**行 86.3%、分支 74.7%、指令 88.0%**。
+当前 core 覆盖率基线（mvn verify 产出）：**行 86.3%、分支 75.0%、指令 88.1%**。
 
 ### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
 
