@@ -326,8 +326,8 @@ class ExemptionReviewTest {
     private static void requireWorkTreeConsistentWithIndex(Path repoRoot) throws Exception {
         String out = git(repoRoot, "-c", "core.quotepath=off", "status", "--porcelain", "--", "*.java");
         List<String> dirty = new ArrayList<>();
-        for (String line : out.split("\n")) {
-            line = line.replace("\r", "");
+        for (String raw : out.split("\n")) {
+            String line = raw.replace("\r", "");
             if (line.isEmpty() || line.length() < 4) {
                 continue;
             }
@@ -345,8 +345,8 @@ class ExemptionReviewTest {
     private static List<String> trackedJavaFiles(Path repoRoot) throws Exception {
         String out = git(repoRoot, "-c", "core.quotepath=off", "ls-files", "--", "*.java");
         List<String> files = new ArrayList<>();
-        for (String line : out.split("\n")) {
-            line = line.replace("\r", "").trim();
+        for (String raw : out.split("\n")) {
+            String line = raw.replace("\r", "").trim();
             if (line.endsWith(".java")) {
                 files.add(line);
             }
