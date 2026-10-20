@@ -297,3 +297,19 @@ xp-gate `adapters/java.sh` 的解析器缺陷：零违规时 JSON 的 `summary` 
 零命中是**正确行为**，把它们改判会引入误报。已补 6 条 ok 用例钉住该行为，防止后续被误"修复"。
 
 E-05 真实缺陷只有 `ON true` 一项，修复为：恒真布尔字面量不算连接条件（`isTrivialCondition`）。
+### 阶段 B 追加：WH001 Walker 契约扩展（已完成，替换此前的"已知限制"）
+
+前面「阶段 B 的未纳入项」表格里列的第一条"数据修改型 CTE 的 WH001"已在本轮解决：
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| `WITH x AS (DELETE FROM t) SELECT ...` 的 WH001 | ❌ 完全漏判（语句根是 SELECT，WH001 靠 `root instanceof` 自判，看不到 DML 体） | ✅ 正确报 WH001 |
+
+**做法**：`RuleSupport.Walker` 新增 `onDmlStatement` 回调（默认 no-op），由骨架在分发到
+UPDATE/DELETE 时统一触发；WH001 从"靠 root 类型判断自己该不该干活"改为由该回调驱动。
+
+**为什么这比"特判 GETRETURNINGSTATEMENT"更好**：它不只修了数据修改型 CTE 这一个形态，
+而是堵住了"任何 DML 嵌在其他语句里"的**整类**问题。且默认 no-op 保证既有规则零影响——
+parity 基线零 DIFF 即为佐证。
+
+至此 WH001 成为第 7 条走 Walker 的规则，规则实现口径统一。

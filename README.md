@@ -109,18 +109,23 @@ try {
 | 语法 | 状态 | 观测信号 |
 |---|---|---|
 | `WITH ... AS (...)` 公共表表达式（CTE，查询型） | ✅ **已检查**（0.3.4 修复：`RuleSupport.walkWithSubQuery`） | — |
-| `WITH ... AS (DELETE/UPDATE ...)` 数据修改型 CTE（PG） | ⚠️ 下钻已接入，但 WH001 是语句根型规则拿不到 → **仍不检查** | 无 |
+| `WITH ... AS (DELETE/UPDATE ...)` 数据修改型 CTE（PG） | ✅ **已检查**（0.3.4 修复：Walker 新增 `onDmlStatement` 回调） | — |
 | `RETURNING *`（PG）的 UPDATE / INSERT 投影 | ✅ **已检查**（0.3.4 修复：WH002 直接读 DML 的 returning 列表） | — |
 | `RETURNING *`（PG）的 **DELETE** 投影 | ❌ 仍不检查（Druid `PGDeleteStatement` 无结构化访问器） | 无 |
-| `MERGE INTO ... USING ...` | ❌ 不检查 | ✅ 有 `SQLMergeStatement` 计入 `UnknownNodeCounts` |
+| `MERGE INTO ... USING ...` | ❌ 不检查（**有意的显式非覆盖**，理由见下） | ✅ 有 `SQLMergeStatement` 计入 `UnknownNodeCounts` |
 | 表值函数 / `VALUES` 表源 / `LATERAL` 子查询 | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
 
 0.3.4 之前的 CTE 是**静默跳过**（`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不报 WH002，
 日志上也无信号）；现已能正确判定且方言无关（PG/MySQL/Oracle/SQLServer 一致），
 回归见 `CteTraversalTest` / `ReturningStarTest` / `DeepPaginationLiteralFormsTest`。
 
-**剩余缺口（声明已知，不宣称覆盖）**：数据修改型 CTE 的 WH001、DELETE 的 `RETURNING *`、
-MERGE、表值函数/LATERAL。**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
+**为什么 MERGE 不检查**（非遗漏，是决策）：MERGE 的更新范围由 `ON` 连接条件界定，
+语义上**不存在 WHERE 子句**。把 `WHEN MATCHED THEN UPDATE SET a = s.a` 喂给
+"无 WHERE 全表操作"的 WH001 会命中标准合法写法，造成系统性误报。
+且它已有 `UnknownNodeCounts` 信号，覆盖审计可见，不属静默跳过。
+
+**剩余缺口（声明已知，不宣称覆盖）**：DELETE 的 `RETURNING *`、MERGE（有意）、
+表值函数/LATERAL。**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
 ### 阶段 0 拦截面核验 Checklist
 
@@ -240,7 +245,7 @@ parity 基线更新动线：判定变化经评审确认后，本地执行
 ## 7. 测试与构建
 
 ```bash
-# core 全量测试（532 例，含治理 + 回归用例集）
+# core 全量测试（535 例，含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
 # demo 测试（Spring Boot 上下文装配 + 6 场景断言重放）
@@ -263,7 +268,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5 # 单场景
 
 退出码语义：`0`=全部断言通过；非 `0`=失败（拼错场景名会明确报错并列出合法值，**不会**静默跳过全部场景）。
 
-当前 core 覆盖率基线（mvn verify 产出）：**行 86.3%、分支 75.0%、指令 88.1%**。
+当前 core 覆盖率基线（mvn verify 产出）：**行 86.4%、分支 74.9%、指令 88.1%**。
 
 ### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
 

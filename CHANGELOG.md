@@ -21,6 +21,12 @@ All notable changes to whaleAudit will be documented in this file.
 - **WH005 深分页漏判 cast 包裹的 OFFSET（P1）**：`RuleSupport.literalValue` 只认裸
   `SQLIntegerExpr`，`OFFSET 20000::bigint`（`PGTypeCastExpr`）/ `CAST(20000 AS BIGINT)` 取不到值
   而静默放过。现剥掉 cast 包裹（含多重 cast）后再取字面量。回归：`DeepPaginationLiteralFormsTest`（8 例）
+- **WH001 看不到嵌在其他语句内的 DML（P1）**：WH001 原在 `check()` 里用 `root instanceof`
+  自行判定，只有语句根本身是 UPDATE/DELETE 时才工作。PG 数据修改型 CTE
+  （`WITH x AS (DELETE FROM t) SELECT ...`）的语句根是 SELECT，DML 体挂在
+  `Entry.getReturningStatement()` 上，因此完全漏判。这代表"任何 DML 嵌在别的语句里"的整类形态。
+  修复：`RuleSupport.Walker` 新增 `onDmlStatement` 回调（默认 no-op，既有规则零影响），
+  由骨架在分发到 DML 时统一触发，WH001 改由该回调驱动。回归：`CteTraversalTest` 新增 1 例
 - **WH003 把 `ON true` 当作有效连接条件（P2）**：`JOIN LATERAL (...) s ON true` 是 PG 最常见的
   LATERAL 写法（子查询已在 WHERE 引用外层列，ON 仅占位），Druid 将其解析为非 null condition，
   原实现据此按"有显式 ON"豁免。但 `ON true` 在优化器视角与无连接条件等价，会退化成笛卡尔积，
@@ -32,17 +38,17 @@ All notable changes to whaleAudit will be documented in this file.
   新增 `DemoScenarioArgsTest`（7 例）锁定该行为
 
 ### Known limitations
-- 数据修改型 CTE（`WITH x AS (DELETE ...)`）的 WH001 仍不判定：下钻已接入，但 WH001 是**语句根型**
-  规则（`check()` 内 `root instanceof` 自行判定，不消费 Walker 回调），该类 CTE 的语句根是 SELECT。
-  修复需让 DML 型节点回传给规则（架构改动），另行评估
 - PG `DELETE ... RETURNING *` 仍不判定：`PGDeleteStatement` 无 `getReturning()` 结构化访问器
   （RETURNING 仅保留在 `toString()` 中），拿不到列表即跳过，不臆造违规
-- `MERGE`、表值函数 / `VALUES` / `LATERAL` 表源仍不检查（MERGE 与表值函数类有 `UnknownNodeCounts` 信号）
+- `MERGE` 仍不检查，这是**有意的显式非覆盖**而非遗漏：MERGE 的更新范围由 `ON` 连接条件界定，
+  语义上不存在 WHERE 子句；把 `WHEN MATCHED THEN UPDATE SET a = s.a` 喂给"无 WHERE 全表操作"
+  的 WH001 会命中标准合法写法造成系统性误报。它已有 `UnknownNodeCounts` 信号，覆盖审计可见
+- 表值函数 / `VALUES` / `LATERAL` 表源仍不下降（计入 `UnknownNodeCounts` 信号）
 
 ### Changed
 - 文档与代码对齐（2026-10-20 全量质量扫描发现，详见 `docs/quality-scan-2026-10-20.md`）：
   使用手册版本头 0.3.1.0→0.3.3.0、jar 坐标与路径 0.3.0→0.3.3；README/CONTRIBUTING/demo pom 的
-  测试计数 340/404→core 532、场景数 5→6、覆盖率基线更新为实测值（行 86.3%/分支 75.0%/指令 88.1%）
+  测试计数 340/404→core 535、场景数 5→6、覆盖率基线更新为实测值（行 86.4%/分支 74.9%/指令 88.1%）
 - README「语法覆盖边界」重写为修复后的现状表，并显式列出剩余缺口
 - README 与使用手册补充 **commons-lang3 运行时依赖说明**（Druid 1.2.25 `Pair` optional 缺陷导致的有据偏离，
   依赖收敛时不可剔除）

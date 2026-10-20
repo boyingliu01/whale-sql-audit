@@ -43,37 +43,59 @@ public class Whale001NoWhereUpdateDelete implements WhaleRule {
 
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
-        if (!(root instanceof SQLUpdateStatement) && !(root instanceof SQLDeleteStatement)) {
-            return Collections.emptyList();
-        }
+        final List<Violation> violations = new ArrayList<Violation>();
+        RuleSupport.walkStatement(root, new RuleSupport.Walker() {
+            @Override
+            void onDmlStatement(SQLStatement dml) {
+                Violation v = judge(dml, dbType, cfg);
+                if (v != null) {
+                    violations.add(v);
+                }
+            }
+        });
+        return violations;
+    }
+
+    /**
+     * 判定单条 UPDATE/DELETE 是否缺 WHERE；合规或被白名单豁免时返回 null。
+     *
+     * <p>由 Walker 的 {@code onDmlStatement} 回调驱动，而不是在 {@code check()} 里对 root
+     * 做 {@code instanceof}。这样 PG 数据修改型 CTE
+     * （{@code WITH x AS (DELETE FROM t) SELECT ...}）里的 DML 也能被判定——
+     * 该形态的语句根是 SELECT，DML 体挂在 {@code Entry.getReturningStatement()} 上，
+     * 靠 root 判断永远看不到（见 {@code RuleSupport.walkWithSubQuery}）。</p>
+     */
+    private static Violation judge(SQLStatement dml, DbType dbType, RuleConfig cfg) {
         SQLTableSource target;
         String action;
-        if (root instanceof SQLUpdateStatement) {
-            target = ((SQLUpdateStatement) root).getTableSource();
+        if (dml instanceof SQLUpdateStatement) {
+            target = ((SQLUpdateStatement) dml).getTableSource();
             action = "UPDATE";
-        } else {
-            target = ((SQLDeleteStatement) root).getTableSource();
+        } else if (dml instanceof SQLDeleteStatement) {
+            target = ((SQLDeleteStatement) dml).getTableSource();
             action = "DELETE";
+        } else {
+            return null;
         }
         List<String> tables = new ArrayList<String>();
         RuleSupport.collectTableNames(target, tables);
         for (String t : tables) {
             if (cfg.isTableWhitelisted(t)) {
-                return Collections.emptyList();
+                return null;
             }
         }
-        if (root instanceof SQLUpdateStatement && ((SQLUpdateStatement) root).getWhere() != null) {
-            return Collections.emptyList();
+        if (dml instanceof SQLUpdateStatement && ((SQLUpdateStatement) dml).getWhere() != null) {
+            return null;
         }
-        if (root instanceof SQLDeleteStatement && ((SQLDeleteStatement) root).getWhere() != null) {
-            return Collections.emptyList();
+        if (dml instanceof SQLDeleteStatement && ((SQLDeleteStatement) dml).getWhere() != null) {
+            return null;
         }
-        return Collections.singletonList(Violation.builder()
+        return Violation.builder()
                 .ruleId(ID)
                 .level(cfg.getLevel())
                 .dbType(dbType)
                 .tables(tables)
                 .violationDesc(action + " 语句缺少 WHERE 条件，涉及表: " + tables)
-                .build());
+                .build();
     }
 }

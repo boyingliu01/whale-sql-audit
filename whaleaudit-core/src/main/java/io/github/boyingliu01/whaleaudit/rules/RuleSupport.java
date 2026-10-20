@@ -234,12 +234,14 @@ final class RuleSupport {
 
     private static void handleUpdateStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) {
         SQLUpdateStatement u = (SQLUpdateStatement) root;
+        w.onDmlStatement(root);
         walkTableSource(u.getTableSource(), w);
         walkExpr(u.getWhere(), w, Walker.ExprContext.WHERE);
     }
 
     private static void handleDeleteStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) {
         SQLDeleteStatement d = (SQLDeleteStatement) root;
+        w.onDmlStatement(root);
         walkTableSource(d.getTableSource(), w);
         walkExpr(d.getWhere(), w, Walker.ExprContext.WHERE);
     }
@@ -492,6 +494,25 @@ final class RuleSupport {
         }
 
         void onExpr(SQLExpr e) {
+            // no-op：默认空实现，规则按需覆写
+        }
+
+        /**
+         * 遍历到一条 DML 语句（UPDATE/DELETE）时回调。
+         *
+         * <p><b>为什么需要</b>：此前 Walker 只暴露 queryBlock / tableSource / expr 三类回调，
+         * DML 语句根本身没有出口，WH001（"无 WHERE 的 UPDATE/DELETE"）只能在自己的
+         * {@code check()} 里用 {@code root instanceof} 自行判定——这带来两个盲区：
+         * <ol>
+         *   <li>PG 数据修改型 CTE（{@code WITH x AS (DELETE FROM t) SELECT ...}）的语句根是
+         *       SELECT，其 DML 体在 {@code Entry.getReturningStatement()} 上，
+         *       {@code check()} 收到的 root 永远不是 DELETE/UPDATE，WH001 看不到它；</li>
+         *   <li>任何将来出现的"DML 嵌在别的语句里"的形态都会重犯同样的错。</li>
+         * </ol>
+         * 由骨架在分发到 DML 时统一回调，规则不再需要靠 root 类型判断自己"该不该干活"，
+         * 与 WH002/WH003 等已经走 Walker 的规则口径一致。</p>
+         */
+        void onDmlStatement(SQLStatement dml) {
             // no-op：默认空实现，规则按需覆写
         }
 
