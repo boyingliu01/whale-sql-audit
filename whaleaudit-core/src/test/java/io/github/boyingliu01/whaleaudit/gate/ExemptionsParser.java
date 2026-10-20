@@ -55,54 +55,22 @@ final class ExemptionsParser {
      */
     static List<Exemption> parseString(String text) {
         List<Exemption> result = new ArrayList<>();
-        if (text.startsWith("\uFEFF")) {
-            text = text.substring(1);
-        }
-        String[] lines = text.split("\n", -1);
-        // 去掉最后一个空元素（trailing newline 的产物），避免被误判为未闭合条目
-        if (lines.length > 0 && lines[lines.length - 1].isEmpty()) {
-            String[] trimmed = new String[lines.length - 1];
-            System.arraycopy(lines, 0, trimmed, 0, trimmed.length);
-            lines = trimmed;
-        }
+        String[] lines = splitLines(text);
 
         String[] current = new String[KEYS.length];
         int stage = 0; // 0 = 期待条目起始；1..3 = 期待 KEYS[stage] 行
 
         for (int i = 0; i < lines.length; i++) {
             int lineNo = i + 1;
-            String line = lines[i];
-            if (line.endsWith("\r")) {
-                line = line.substring(0, line.length() - 1);
-            }
-            if (line.indexOf('\t') >= 0) {
-                throw fail(lineNo, "tab 字符是非法缩进/分隔（规范禁用 tab）");
-            }
-            String firstNonSpace = line.replaceFirst("^[ ]*", "");
-            if (firstNonSpace.isEmpty() || firstNonSpace.charAt(0) == '#') {
+            String line = normalizeLine(lines[i], lineNo);
+            if (isBlankOrComment(line)) {
                 continue; // 空行 / 整行注释，任何位置均允许
             }
             if (stage == 0) {
-                Matcher m = ENTRY_START.matcher(line);
-                if (!m.matches()) {
-                    throw fail(lineNo, "期待条目起始行 \"- file: \\\"...\\\"\"，实际结构不符合 schema");
-                }
-                current[0] = quoted(m.group(1), lineNo, "file");
+                current[0] = parseEntryStart(line, lineNo);
                 stage = 1;
             } else {
-                Matcher m = CONTINUATION.matcher(line);
-                if (!m.matches()) {
-                    throw fail(lineNo, "期待键行 " + KEYS[stage] + "（两个空格缩进，双引号标量）");
-                }
-                if (!isKnownKey(m.group(1))) {
-                    throw fail(lineNo, "schema 外的未知键 \"" + m.group(1)
-                            + "\"（schema 仅含 file/rule/reason/reviewBy）");
-                }
-                if (!KEYS[stage].equals(m.group(1))) {
-                    throw fail(lineNo, "条目键顺序错乱：此处应为 \"" + KEYS[stage] + "\"，却是 \""
-                            + m.group(1) + "\"");
-                }
-                current[stage] = quoted(m.group(2), lineNo, m.group(1));
+                current[stage] = parseContinuation(line, lineNo, stage);
                 stage++;
                 if (stage == KEYS.length) {
                     validate(current, lineNo);
@@ -119,35 +87,108 @@ final class ExemptionsParser {
         return result;
     }
 
+    /** 去 BOM、按行拆分、并去掉 trailing newline 产生的空尾元素 */
+    private static String[] splitLines(String text) {
+        String body = text;
+        if (body.startsWith("\uFEFF")) {
+            body = body.substring(1);
+        }
+        String[] lines = body.split("\n", -1);
+        if (lines.length > 0 && lines[lines.length - 1].isEmpty()) {
+            String[] trimmed = new String[lines.length - 1];
+            System.arraycopy(lines, 0, trimmed, 0, trimmed.length);
+            return trimmed;
+        }
+        return lines;
+    }
+
+    /** 去掉行尾 \\r 并校验禁用的 tab；返回后续处理可用的行文本 */
+    private static String normalizeLine(String raw, int lineNo) {
+        String line = raw;
+        if (line.endsWith("\r")) {
+            line = line.substring(0, line.length() - 1);
+        }
+        if (line.indexOf('\t') >= 0) {
+            throw fail(lineNo, "tab 字符是非法缩进/分隔（规范禁用 tab）");
+        }
+        return line;
+    }
+
+    /** 空行或整行注释（首个非空格字符为 '#'） */
+    private static boolean isBlankOrComment(String line) {
+        String firstNonSpace = line.replaceFirst("^[ ]*", "");
+        return firstNonSpace.isEmpty() || firstNonSpace.charAt(0) == '#';
+    }
+
+    /** 解析条目起始行，返回 file 值 */
+    private static String parseEntryStart(String line, int lineNo) {
+        Matcher m = ENTRY_START.matcher(line);
+        if (!m.matches()) {
+            throw fail(lineNo, "期待条目起始行 \"- file: \\\"...\\\"\"，实际结构不符合 schema");
+        }
+        return quoted(m.group(1), lineNo, "file");
+    }
+
+    /** 解析第 {@code stage} 个键行，返回其值 */
+    private static String parseContinuation(String line, int lineNo, int stage) {
+        Matcher m = CONTINUATION.matcher(line);
+        if (!m.matches()) {
+            throw fail(lineNo, "期待键行 " + KEYS[stage] + "（两个空格缩进，双引号标量）");
+        }
+        if (!isKnownKey(m.group(1))) {
+            throw fail(lineNo, "schema 外的未知键 \"" + m.group(1)
+                    + "\"（schema 仅含 file/rule/reason/reviewBy）");
+        }
+        if (!KEYS[stage].equals(m.group(1))) {
+            throw fail(lineNo, "条目键顺序错乱：此处应为 \"" + KEYS[stage] + "\"，却是 \""
+                    + m.group(1) + "\"");
+        }
+        return quoted(m.group(2), lineNo, m.group(1));
+    }
+
+
     /** 解析 "value" 引号标量：仅 \" 与 \\ 转义；闭合引号后不容许任何尾随内容。 */
     private static String quoted(String rest, int lineNo, String key) {
         if (rest.isEmpty() || rest.charAt(0) != '"') {
             throw fail(lineNo, "键 \"" + key + "\" 的值必须是双引号标量");
         }
         StringBuilder sb = new StringBuilder(rest.length());
-        for (int i = 1; i < rest.length(); i++) {
+        int i = 1;
+        while (i < rest.length()) {
             char c = rest.charAt(i);
             if (c == '\\') {
-                if (i + 1 >= rest.length()) {
-                    throw fail(lineNo, "悬空转义符 \\（转义必须出现在闭合引号前）");
-                }
-                char e = rest.charAt(i + 1);
-                if (e == '"' || e == '\\') {
-                    sb.append(e);
-                    i++;
-                } else {
-                    throw fail(lineNo, "不支持的转义 \\" + e + "（仅支持 \\\" 与 \\\\）");
-                }
-            } else if (c == '"') {
+                // 转义序列一次消费两个字符，交由 appendEscape 处理并返回新游标
+                i = appendEscape(rest, i, sb, lineNo);
+                continue;
+            }
+            if (c == '"') {
                 if (i != rest.length() - 1) {
                     throw fail(lineNo, "闭合引号后存在尾随内容（行内注释非法，仅支持整行 # 注释）");
                 }
                 return sb.toString();
-            } else {
-                sb.append(c);
             }
+            sb.append(c);
+            i++;
         }
         throw fail(lineNo, "键 \"" + key + "\" 的双引号标量未闭合");
+    }
+
+    /**
+     * 处理一个转义序列，把解码后的字符追加到 {@code sb}，返回下一个待读位置。
+     *
+     * <p>抽出来是为了让 {@link #quoted} 的主循环只关心"普通字符 / 引号 / 转义"三分支，
+     * 转义的校验细节不外溢。调用方保证 {@code rest.charAt(backslash) == '\\'}。</p>
+     */
+    private static int appendEscape(String rest, int backslash, StringBuilder sb, int lineNo) {
+        if (backslash + 1 >= rest.length()) {
+            throw fail(lineNo, "悬空转义符 \\（转义必须出现在闭合引号前）");
+        }
+        char e = rest.charAt(backslash + 1);
+        if (e == '"' || e == '\\') {
+            sb.append(e);
+            return backslash + 2;
+        }
+        throw fail(lineNo, "不支持的转义 \\" + e + "（仅支持 \\\" 与 \\\\）");
     }
 
     private static boolean isKnownKey(String key) {
