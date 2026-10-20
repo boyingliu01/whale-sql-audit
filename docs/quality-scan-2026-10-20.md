@@ -398,3 +398,31 @@ parity 基线零 DIFF 即为佐证。
 `parseString` 的 CCN 16 是**早就存在**的——它从未进过门禁视野，因为门禁只扫变更文件。
 这说明"增量门禁"会系统性地漏掉既有债务，与 Q-05（静态分析不进 CI）叠加后，
 债务只会在有人恰好改到那个文件时才被看见。已并入 Q-05 的改进建议。
+### 已上报 xp-gate 的缺陷（2026-10-20）
+
+本轮修复过程中，本地质量门禁（xp-gate pre-commit / wc-java-lint）暴露了 5 个独立缺陷，
+均已提 issue 并附可复现证据：
+
+| Issue | 缺陷 | 影响 |
+|---|---|---|
+| [#545](https://github.com/boyingliu01/xp-gate/issues/545) | 零违规时 `issues` 序列化为 `null` 而非 `[]`，钩子判为 unusable 并 fail-closed | 干净提交被阻断 |
+| [#546](https://github.com/boyingliu01/xp-gate/issues/546) | `hooks/pre-commit` 被 CRLF 污染后完全无法提交，`bash` 报错行号漂移到 3000+ 行、指向合法代码 | 提交全阻；已确认可复发 |
+| [#550](https://github.com/boyingliu01/xp-gate/issues/550) | `wc-java-lint --staged` 下 **spotbugs 忽略文件过滤**，总扫描全库 `target/classes`（暂存区为空时也扫 176 个 class） | 只改文档的提交被历史 Java 告警拦住，且列出的文件根本不在本次提交里 |
+| [#551](https://github.com/boyingliu01/xp-gate/issues/551) | Gate 11 对**僵尸 sprint**（`status=in_progress` 长期不变）永远判 PASS，`sprint-gate.sh` 无任何陈旧性检测 | 门禁形同虚设；本仓 12 天未动的 sprint 被当作"本次提交的守恒证据" |
+| [#552](https://github.com/boyingliu01/xp-gate/issues/552) | Gate 7 把 **checkov 崩溃（exit 2）** 当成"发现 security issue"并 BLOCK；`iac.sh` 丢弃退出码、崩溃日志被计入违规数 | 工具跑挂会制造假阻断，且与真问题无法从输出区分 |
+
+**#545 的定位过程值得记录**：维护者初次回复"无法复现"。做了 A/B 二分后发现，
+`issues` 是 `[]` 还是 `null` 只取决于 summary 里**有没有 `info_hidden` 字段**——
+
+| `total_issues` | `info_hidden` | `issues` | 钩子判定 |
+|---|---|---|---|
+| 0 | 不存在 | `[]` | 通过 |
+| 0 | **存在** | **`null`** | 误判 unusable，BLOCK |
+
+即"用完全没有问题的文件去测"永远走不到出问题的分支，必须用**只有 info 级问题**的文件
+（如本仓 `GovernanceController.java`，9 个 spotbugs info）才能触发。已把该对照证据补充进 issue。
+
+**处置**：本仓在修复期间对 Gate 1 使用 `XP_GATE_WC_JAVA_LINT=report`（钩子自身文档化的
+legacy-repo grace mode），**未使用 `--no-verify`**（钩子输出明确禁止，会阻断 sprint 推进）。
+剩余 `RuleSupport` 的 36 项 `UnusedPrivateMethod`/`UnusedFormalParameter` 是方法引用注册形态，
+删除即编译失败，属设计决定的合法豁免，不属待修缺陷。
