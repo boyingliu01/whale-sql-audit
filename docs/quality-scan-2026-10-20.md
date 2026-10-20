@@ -358,3 +358,23 @@ parity 基线零 DIFF 即为佐证。
 > 不适合放进 GitHub Actions）。因此静态门禁目前**只有本地钩子这一道**，而本地钩子本轮
 > 已暴露 3 个缺陷（见已提 issue #545/#546）。这是结构性风险，不是本次能消除的，
 > 已如实记录而非掩盖。
+### 阶段 C 进展：R-04 filter 生命周期与 fail-open 测试（已完成）
+
+**为什么值得补**：fail-open（初始化失败后业务 SQL 照常执行）是 whaleAudit 写进设计文档
+的**最核心安全承诺**——审计组件绝不能因为自身配置错误打断业务。此前这条承诺
+**没有任何针对性测试**，只有集成测试顺带覆盖了正常路径。
+
+新增两个测试类：
+
+| 测试类 | 例数 | 覆盖点 |
+|---|---|---|
+| `WhaleAuditFilterLifecycleTest` | 5 | 未 init 即 destroy 不抛异常；destroy 幂等（重复调用安全）；未初始化时 `getMetrics`/`getGovernanceController` 返回 null；`init(null)` 不抛异常；destroy 后不留 metrics/治理状态 |
+| `WhaleAuditFailOpenIntegrationTest` | 3 | 真实 Druid + H2：① 非法规则级别导致 init 失败 → 建表/插入/查询/无 WHERE UPDATE **全部正常执行**；② 配置文件路径不存在 → SQL 正常执行；③ 正常配置下连接池可干净关闭、`isClosed()` 为真 |
+
+第 ① 例是真正有意义的那一半：它验证的是"配置写错时业务不受影响"，而不只是
+"init 没抛异常"。测试里特意用了正常配置下会被 WH001(error) 阻断的
+`UPDATE fo SET name = 'b'`（无 WHERE），确认 fail-open 后它确实放行。
+
+覆盖率影响：行 86.4% → **87.7%**，分支 74.9% → **76.1%**，指令 88.1% → **88.9%**。
+（提升主要来自 `WhaleAuditFilter.init` 的 catch 分支与 `destroy`/`rollbackInitFailure`
+的回收路径被真正执行到。）
