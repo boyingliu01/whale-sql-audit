@@ -257,7 +257,9 @@ public class DialogSurveyE2EHarness {
             throw new AssertionError("场景6：语料 SQL 被审计阻断（预期 warn 口径放行）: " + sql, e);
         }
         tolerated++;
-        LOG.debug("[demo] 场景6 容忍非审计执行异常（H2 PG 能力边界/wall 方言限制）: {}", e.getMessage());
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("[demo] 场景6 容忍非审计执行异常（H2 PG 能力边界/wall 方言限制）: {}", e.getMessage());
+        }
     }
 
     private static int countPlaceholders(String sql) {
