@@ -88,4 +88,56 @@ class Whale003MissingJoinConditionTest extends RuleTestSupport {
         assertThat(check(rule, "SELECT * FROM emp e JOIN dept d ON e.dept_id = d.id(+) WHERE e.sal > 100",
                 DbType.oracle, warnCfg("WH003"))).isEmpty();
     }
+
+    // ---------- ON true 恒真条件（2026-10-20 全量扫描 E-05 复核）----------
+
+    /**
+     * PG 最常见的 LATERAL 写法：{@code ON true} 占位。
+     *
+     * <p>修复前 Druid 把 {@code ON true} 解析成非 null condition，被"有显式 ON"豁免掉；
+     * 但从优化器视角 {@code ON true} 与没有连接条件等价，会退化成笛卡尔积——
+     * 正是 WH003 要抓的形态。</p>
+     */
+    @Test
+    void postgresJoinLateralWithOnTrueIsViolation() {
+        assertThat(check(rule,
+                "SELECT * FROM a JOIN LATERAL (SELECT * FROM b WHERE b.x = a.x) s ON true",
+                DbType.postgresql, warnCfg("WH003"))).hasSize(1);
+    }
+
+    @Test
+    void joinWithOnTrueIsViolation() {
+        assertThat(check(rule, "SELECT * FROM a JOIN b ON true", DbType.postgresql, warnCfg("WH003")))
+                .hasSize(1);
+    }
+
+    /** 遇到真正的连接条件时不该误伤 */
+    @Test
+    void postgresJoinLateralWithRealConditionIsOk() {
+        assertThat(check(rule,
+                "SELECT * FROM a JOIN LATERAL (SELECT * FROM b) s ON (b.x = a.x)",
+                DbType.postgresql, warnCfg("WH003"))).isEmpty();
+    }
+
+    // ---------- 方言 join 豁免口径（扫描报告 E-05 复核结论：本就应豁免）----------
+
+    /** MySQL STRAIGHT_JOIN 是显式声明的连接顺序提示，设计 §4 明确豁免 */
+    @Test
+    void mysqlStraightJoinIsExempt() {
+        assertThat(check(rule, "SELECT * FROM a STRAIGHT_JOIN b", DbType.mysql, warnCfg("WH003")))
+                .as("STRAIGHT_JOIN 属设计文档豁免口径").isEmpty();
+    }
+
+    /** SQLServer CROSS APPLY 无 ON 概念，与 CROSS JOIN 同属豁免 */
+    @Test
+    void sqlserverCrossApplyIsExempt() {
+        assertThat(check(rule, "SELECT * FROM a CROSS APPLY (SELECT * FROM b) s",
+                DbType.sqlserver, warnCfg("WH003"))).isEmpty();
+    }
+
+    @Test
+    void sqlserverOuterApplyIsExempt() {
+        assertThat(check(rule, "SELECT * FROM a OUTER APPLY f(a.id) AS s",
+                DbType.sqlserver, warnCfg("WH003"))).isEmpty();
+    }
 }

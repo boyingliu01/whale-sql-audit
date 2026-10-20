@@ -21,6 +21,10 @@ All notable changes to whaleAudit will be documented in this file.
 - **WH005 深分页漏判 cast 包裹的 OFFSET（P1）**：`RuleSupport.literalValue` 只认裸
   `SQLIntegerExpr`，`OFFSET 20000::bigint`（`PGTypeCastExpr`）/ `CAST(20000 AS BIGINT)` 取不到值
   而静默放过。现剥掉 cast 包裹（含多重 cast）后再取字面量。回归：`DeepPaginationLiteralFormsTest`（8 例）
+- **WH003 把 `ON true` 当作有效连接条件（P2）**：`JOIN LATERAL (...) s ON true` 是 PG 最常见的
+  LATERAL 写法（子查询已在 WHERE 引用外层列，ON 仅占位），Druid 将其解析为非 null condition，
+  原实现据此按"有显式 ON"豁免。但 `ON true` 在优化器视角与无连接条件等价，会退化成笛卡尔积，
+  正是 WH003 要抓的形态。现把恒真布尔字面量视为缺 ON。回归：`Whale003MissingJoinConditionTest` 新增 6 例
 - **demo 未知场景参数静默通过（假绿）**：`java -jar whaleaudit-demo.jar scenario99` 此前不报错、不跑任何场景，
   却打印「全部场景断言通过」并以退出码 0 结束（`shouldRun()` 对未知场景名直接返回 false，且无参数校验）。
   现增加 `WhaleAuditDemoHarness.KNOWN_SCENARIOS` 白名单校验，非法参数打印合法值后以非 0 退出码终止
@@ -38,7 +42,7 @@ All notable changes to whaleAudit will be documented in this file.
 ### Changed
 - 文档与代码对齐（2026-10-20 全量质量扫描发现，详见 `docs/quality-scan-2026-10-20.md`）：
   使用手册版本头 0.3.1.0→0.3.3.0、jar 坐标与路径 0.3.0→0.3.3；README/CONTRIBUTING/demo pom 的
-  测试计数 340/404→core 521、场景数 5→6、覆盖率基线更新为实测值（行 86.3%/分支 74.7%/指令 88.0%）
+  测试计数 340/404→core 532、场景数 5→6、覆盖率基线更新为实测值（行 86.3%/分支 75.0%/指令 88.1%）
 - README「语法覆盖边界」重写为修复后的现状表，并显式列出剩余缺口
 - README 与使用手册补充 **commons-lang3 运行时依赖说明**（Druid 1.2.25 `Pair` optional 缺陷导致的有据偏离，
   依赖收敛时不可剔除）

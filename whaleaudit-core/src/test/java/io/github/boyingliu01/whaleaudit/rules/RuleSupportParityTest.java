@@ -46,6 +46,21 @@ package io.github.boyingliu01.whaleaudit.rules;
  *     进键仅因对新语料建图，不构成误报。
  *   结论：全部为合理新捕获，无一误伤，故重生成基线。—— 已评审
  *
+ * HISTORY（0.3.4 E-05 WH003 方言 join 复核，2026-10-20）：
+ *   语料新增 6 条（wh001-008-cases.properties 的 WH003.* 段），diff 全为
+ *   MISSING baseline key，零 STALE、零 DIFF。逐条评审结论：
+ *   - WH003.lateral / WH003.ontrue（2 条）：`JOIN LATERAL ... ON true` 与 `JOIN b ON true`。
+ *     修复前 Druid 把 `ON true` 解析为非 null condition，被"有显式 ON"分支豁免 → 零命中。
+ *     语义上 `ON true` 与无连接条件等价（优化器会退化成笛卡尔积），正是 WH003 要抓的
+ *     形态。修复后正确上报 WH003，属合理新捕获。
+ *   - WH003.lateral.ok1 / straight / crossapply / outerapply（4 条 ok 用例）：
+ *     实测零 WH003 命中（仅 WH002 的裸 * 命中，与本规则无关）。
+ *     **复核更正**：扫描报告 E-05 把 STRAIGHT_JOIN / CROSS APPLY / OUTER APPLY 的
+ *     "零命中"判为漏判，这是误读——三者本就属设计 §4 的豁免口径
+ *     （STRAIGHT_JOIN 是显式连接顺序提示，APPLY 无 ON 概念）。此处保留 ok 用例钉住
+ *     正确行为，防止后续被误"修复"成误报。
+ *   即：E-05 三项方言 join 中只有 `ON true` 是真缺陷，其余为报告误判。—— 已评审
+ *
  * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
  * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════

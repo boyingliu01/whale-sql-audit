@@ -284,3 +284,16 @@ xp-gate `adapters/java.sh` 的解析器缺陷：零违规时 JSON 的 `summary` 
 （`by_tool`/`by_severity`/`by_tool_severity`），使全局 `{` 计数为 5 而 `"file"` 计数为 0，
 `obj_count == file_count` 校验失败 → 把"零违规"判成"工具不可信"。
 已提 issue：xp-gate#545（含复现与三个修复方案）。
+### 阶段 B 追加：E-05 复核结论（更正原报告误判）
+
+| 形态 | 原报告判定 | 复核实测结论 |
+|---|---|---|
+| MySQL `STRAIGHT_JOIN` | ❌ 判为漏判 | **不是缺陷**。设计 §4 明确将其列入 WH003 豁免口径（显式声明连接顺序）。AST 为 `SQLJoinTableSource(joinType=STRAIGHT_JOIN)`，规则正常遍历并正确豁免 |
+| SQLServer `CROSS APPLY` | ❌ 判为漏判 | **不是缺陷**。APPLY 没有 ON 概念，与 `CROSS JOIN` 同属豁免。`isExempt` 已覆盖 `CROSS_APPLY` |
+| SQLServer `OUTER APPLY` | ❌ 判为漏判 | **不是缺陷**。同上，`OUTER_APPLY` 已被覆盖 |
+| PG `JOIN LATERAL (...) ON true` | ❌ 判为漏判 | ✅ **确实是缺陷，已修复**。Druid 把 `ON true` 解析成非 null condition，被"有显式 ON"分支豁免；但 `ON true` 在优化器视角与无连接条件等价（退化成笛卡尔积），正是 WH003 的检出目标 |
+
+**更正原因**：原报告仅依据"零命中"推断漏判，未核对 WH003 的豁免口径。`STRAIGHT_JOIN`/`APPLY`
+零命中是**正确行为**，把它们改判会引入误报。已补 6 条 ok 用例钉住该行为，防止后续被误"修复"。
+
+E-05 真实缺陷只有 `ON true` 一项，修复为：恒真布尔字面量不算连接条件（`isTrivialCondition`）。

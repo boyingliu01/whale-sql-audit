@@ -1,8 +1,10 @@
 package io.github.boyingliu01.whaleaudit.rules;
 
 import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.ast.SQLExpr;
 import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
+import com.alibaba.druid.sql.ast.expr.SQLBooleanExpr;
 import com.alibaba.druid.sql.ast.statement.SQLJoinTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
 import com.alibaba.druid.sql.ast.statement.SQLTableSource;
@@ -84,7 +86,26 @@ public class Whale003MissingJoinCondition implements WhaleRule {
         if (!join.getUsing().isEmpty()) {
             return true;
         }
-        // 带显式 ON 条件
-        return join.getCondition() != null;
+        // 带显式 ON 条件；但恒真条件不算连接条件（见 isTrivialCondition）
+        return join.getCondition() != null && !isTrivialCondition(join.getCondition());
+    }
+
+    /**
+     * 判断 ON 条件是恒真常量。
+     *
+     * <p><b>为什么需要</b>：PG 的 {@code JOIN LATERAL (...) s ON true} 是最常见的
+     * LATERAL 写法（LATERAL 子查询自身已在 WHERE 里引用外层列，ON 只需占位）。
+     * 但 Druid 把 {@code ON true} 解析成一个非 null 的 condition，原实现据此判为
+     * "有显式 ON"而豁免。从优化器视角看 {@code ON true} 与没有连接条件等价：
+     * 它退化成笛卡尔积，正是 WH003 要抓的形态。故恒真条件应视为缺 ON。</p>
+     *
+     * <p>只处理明确的布尔字面量（true/1=1 这类不在此列——{@code 1=1} 是表达式树，
+     * 保守起见不猜）。</p>
+     */
+    private static boolean isTrivialCondition(SQLExpr condition) {
+        if (condition instanceof SQLBooleanExpr) {
+            return Boolean.TRUE.equals(((SQLBooleanExpr) condition).getValue());
+        }
+        return false;
     }
 }
