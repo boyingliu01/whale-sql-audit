@@ -1,0 +1,23 @@
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+ :: Spring Boot ::               (v2.7.18)
+
+2026-10-20 13:59:06.000  INFO 30208 --- [           main] i.g.b.w.demo.WhaleAuditDemoApplication   : Starting WhaleAuditDemoApplication using Java 21.0.11 on 伯英的X1C with PID 30208 (D:\projects\SQL质量治理\whaleaudit-demo\target\whaleaudit-demo-0.3.3.jar started by boyingliu01 in D:\projects\SQL质量治理)
+2026-10-20 13:59:06.004  INFO 30208 --- [           main] i.g.b.w.demo.WhaleAuditDemoApplication   : No active profile set, falling back to 1 default profile: "default"
+2026-10-20 13:59:07.455  INFO 30208 --- [           main] i.g.b.w.config.RuleConfigLoader          : whaleAudit whale.audit.shadow 未显式配置，出厂默认 shadow=true（保守）
+2026-10-20 13:59:07.471  INFO 30208 --- [           main] i.g.b.w.filter.WhaleAuditFilter          : whaleAudit JMX 注册成功: whale.audit:type=Metrics,ds="demo"
+2026-10-20 13:59:07.474  INFO 30208 --- [           main] i.g.b.w.filter.WhaleAuditFilter          : whaleAudit 治理 JMX 注册成功: whale.audit:type=Governance,ds="demo"
+2026-10-20 13:59:07.484  INFO 30208 --- [           main] i.g.b.w.filter.WhaleAuditFilter          : whaleAudit filter 初始化完成: AuditConfig{enabled=true, shadow=true, env=DEV, dbType=mysql, cacheMaxEntries=10000, negativeCacheMaxEntries=1000, negativeCacheTtlSeconds=300, parseFailAction=ALLOW, summaryLogEnabled=true, governanceMode=OFF, configVersion=1}
+2026-10-20 13:59:07.612  INFO 30208 --- [           main] com.alibaba.druid.pool.DruidDataSource   : {dataSource-1} inited
+2026-10-20 13:59:07.937  INFO 30208 --- [           main] i.g.b.w.demo.WhaleAuditDemoApplication   : Started WhaleAuditDemoApplication in 2.93 seconds (JVM running for 3.949)
+2026-10-20 13:59:07.949  INFO 30208 --- [           main] i.g.b.w.d.WhaleAuditDemoHarnessRunner    : [demo] 开始重放场景: [scenario99]
+2026-10-20 13:59:13.305 ERROR 30208 --- [reate-164332069] i.g.b.w.filter.WhaleAuditFilter          : whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="PostgreSQL 8.2.23 server protocol using H2 2.2.224 (2023-09-17)", 探测方式=VERSION_QUERY, 解析方言与真实库可能不符（仅告警，不影响启动/连接）
+2026-10-20 13:59:13.840  INFO 30208 --- [           main] i.g.b.w.d.WhaleAuditDemoHarnessRunner    : [demo] 全部场景断言通过
+2026-10-20 13:59:13.877  INFO 30208 --- [ionShutdownHook] com.alibaba.druid.pool.DruidDataSource   : {dataSource-1} closing ...
+2026-10-20 13:59:13.901  INFO 30208 --- [ionShutdownHook] i.g.b.w.filter.WhaleAuditFilter          : whaleAudit filter 已销毁
+2026-10-20 13:59:13.938  INFO 30208 --- [ionShutdownHook] com.alibaba.druid.pool.DruidDataSource   : {dataSource-1} closed

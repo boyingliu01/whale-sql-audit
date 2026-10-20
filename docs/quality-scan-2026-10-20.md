@@ -1,0 +1,215 @@
+# whaleAudit 全量质量扫描报告
+
+> 扫描日期：2026-10-20（Asia/Shanghai）
+> 扫描对象：`main` 分支 HEAD = `f6521f7`（v0.3.3.0），工作树干净
+> 扫描方式：全量构建 + 静态分析 + 逐文件代码审计 + 运行时实验验证
+> 结论摘要：**工程质量基线扎实（478 例全绿、12 项门禁 PASS、覆盖率 86.2%），但存在 1 类 P0 级规则漏判盲区、1 处演示可信度缺陷、以及大量文档与工程状态不一致的收尾欠账。**
+
+---
+
+## 0. 扫描方法与证据基线
+
+| 维度 | 手段 | 结果 |
+|---|---|---|
+| 构建 | `mvn -B -ntp verify` | ✅ BUILD SUCCESS，1:31 |
+| 测试 | surefire | ✅ core **478** 例 / demo **2** 例，0 失败 0 错误 0 跳过 |
+| 覆盖率 | jacoco 0.8.12 | 行 **86.2%** / 分支 **74.5%** / 指令 **88.4%** |
+| 静态分析 | `wc-java-lint check`（checkstyle + PMD + SpotBugs + Simian + lizard，**含 SpotBugs aux classpath**）| ⚠️ **131 项**（error 64 / warning 67） |
+| 代码审计 | 逐文件通读 core 全部 40 个类 + demo 7 个类 | 见 §3 |
+| 运行时实验 | demo jar 实跑 + jshell/java 实验程序喂 AST 引擎 | 见 §4 |
+| 工程状态 | git 分支/远端/tag/sprint-state/memory 日志 | 见 §5 |
+
+> 静态分析对照：仓库内 `lint-full.json`（2026-10-08）记录 `total_issues: 0`，但那一次 SpotBugs **aux classpath 缺失**（`notices` 里明确写了 102 个缺失类），SpotBugs 实际处于**空转状态**。本次补齐 aux classpath 后复跑，才拿到真实结果。**"0 问题"这个历史结论不成立**（详见 Q-04）。
+
+---
+
+## 1. 总体评价
+
+**这个项目的工程纪律在水准之上**：三层配置覆盖 + G1 fail-closed + 失败即放行的安全网、parity 快照门禁、豁免清单双向校验、文档同源守卫、注册表式 AST 遍历——这些设计明显经过反复打磨，不是一次性堆出来的。478 个测试覆盖了绝大多数分支，CHANGELOG 的每条声明都能在代码里找到对应实现。
+
+**但它有三类性质完全不同的欠账**，需要分开处理：
+
+1. **一处真实的规则漏判盲区（P0）**：`WITH` 子句（CTE）和 `MERGE` 语句整体不进规则遍历，而且**连 unknownNodes 观测信号都没有**。这意味着一个写了 `WITH x AS (SELECT * FROM t) SELECT id FROM x` 的 SQL 会被完全静默放过——日志上看起来"已检查"，实际上规则从未执行。这与已经修掉的 issue #12 属于同一性质（漏报比误报危险），但面积更大。
+2. **一处演示可信度缺陷（P1）**：demo 命令行传错场景名时，**不报错、不跑任何场景、仍打印"全部场景断言通过"、退出码 0**。这是参赛演示材料的直接风险点。
+3. **一大片收尾欠账（P2/P3）**：文档版本号与测试计数全部过期（手册还停在 0.3.1.0、jar 名还写 0.3.0）、main 与参赛镜像 rdc 分叉、4 份参赛材料只存在于 rdc、`v0.3.2.0` tag 缺失、issue #11 立了项没动。这些不影响组件跑，但直接影响参赛材料与开源交付的完整度。
+
+**给决策者的一句话**：组件本体可以放心用（shadow 模式下零风险），但**PR 里那句"覆盖 Java+Druid 程序侧 SQL"需要补一句 CTE/MERGE 不在覆盖范围内**，否则是过度承诺；参赛材料必须在提交前补齐并修正。
+
+---
+
+## 2. 确认的剩余任务清单
+
+严重度：**P0** 阻断级（会造成错误结论/事故）· **P1** 高 · **P2** 中 · **P3** 低/改进
+
+### 2.1 P0 — 必须修
+
+| ID | 问题 | 证据 | 建议动作 |
+|---|---|---|---|
+| **E-01** | **CTE（`WITH` 子句）整体不被规则遍历，且无 unknownNodes 信号**。`WITH x AS (SELECT * FROM t) SELECT id FROM x` → 零命中；对照组 `SELECT id FROM (SELECT * FROM t) x` 正确命中 WH002。PG/MySQL/Oracle/SQLServer 四方言一致复现；嵌套 CTE、CTE 内 OR 条件同样漏判；`UNKNOWN=0`（无任何观测信号） | `.scan/scratch-engine/out3.txt` S1 全部用例 | 在 `RuleSupport` 增加 CTE 下钻（`SQLWithSubqueryClause` 的 entries → 递归 `walkQuery`），并补回归语料 |
+| **E-02** | **`MERGE` 语句不被遍历**。`MERGE INTO u USING (SELECT * FROM t) s ...` → 零命中。与 E-01 不同，MERGE 至少有信号：`UNKNOWN={SQLMergeStatement:6}` | `out3.txt` S3 | 二选一：①把 MERGE 纳入遍历（源表 + 条件）；②在 README 覆盖矩阵里显式声明不覆盖，并依赖 unknownNodes 观测 |
+| **T-01** | **demo 无效场景参数静默通过**。`java -jar whaleaudit-demo-0.3.3.jar scenario99` → 实际退出码 **0**，日志打印 `[demo] 全部场景断言通过`，但**一个场景都没跑**（`shouldRun()` 直接返回 false，无校验） | 实测日志 `.scan/scratch-lead/demo-scenario99.log`；代码 `WhaleAuditDemoHarnessRunner.java:34`、`WhaleAuditDemoHarness.java:99` | 启动时校验 `args` 是否为已知场景名白名单，非法则打印用法并 `System.exit(2)`。**参赛现场演示前必须修** |
+
+### 2.2 P1 — 高优
+
+| ID | 问题 | 证据 | 建议动作 |
+|---|---|---|---|
+| **E-03** | **`RETURNING *` 不被 WH002 识别**（PG）。`UPDATE u SET a=1 WHERE id=2 RETURNING *` / `INSERT ... RETURNING *` → 零命中，`UNKNOWN=0`。**这正是 issue #12 修复引入的次生缺口**：`ReturningStripper` 会把 `RETURNING` 子句剥掉再解析，规则因此永远看不到 SELECT 列表 | `out3.txt` S5；`sql/ReturningStripper.java` | 短期：在 stripper 命中时对 `RETURNING *` 单独发 WH002（或计入 unknown）；长期：`SqlParser` 保留 RETURNING 列表供规则读取 |
+| **E-04** | **深分页 WH005 漏判多个等价形态**：`OFFSET 20000::bigint`（PG cast）零命中；而 `OFFSET (20000)` 能命中。Oracle ROWNUM 双层包装 `rn > 20000 AND rn <= 20010` 只命中 WH002 不命中 WH005 | `out2.txt` R2-F | WH005 的 offset 取值应做「剥括号 + 剥 cast + 剥一元运算」归一化再取字面量 |
+| **E-05** | **WH003 JOIN 缺 ON 漏判方言形态**：MySQL `STRAIGHT_JOIN`、PG `JOIN LATERAL (...) ON true`、SQLServer `CROSS APPLY` 均零命中（而 Oracle `JOIN b` 能命中） | `out2.txt` R2-H | 方言 join 子类补注册条目或显式声明不覆盖 |
+| **P-01** | **`RuleAuditHook` 是全局静态单例 listener**。多数据源场景下**后 init 的 Filter 覆盖先 init 的**，前者的 unknownNodes 计数永久丢失；且任一 Filter `destroy()` 会 `clearListener()`，**把仍在运行的其他 Filter 的观测一并清零**。代码 javadoc 把"计数器丢失"写成"可接受"，但"destroy 掉别人"这一条没提 | `rules/RuleAuditHook.java:15,20,24`；`WhaleAuditFilter.java:130,246` | 改为 keyed listener（按 dataSourceId 注册/注销），或直接由 filter 持有 listener 不经静态单例 |
+| **D-01** | **使用手册整份停在 0.3.1.0**：头部 `版本：0.3.1.0 · 更新日期：2026-10-10`（实际 0.3.3.0 / 2026-10-14）；§2.2/2.3/2.4 的 jar 路径 `whaleaudit-core/0.3.0/`、依赖坐标 `<version>0.3.0</version>`、jar 名 `whaleaudit-demo-0.3.0.jar` **全部过期两个版本**。接入方照抄会拿到不存在的坐标 | `docs/whaleaudit-使用手册.md` L3/L44/L46/L54/L65/L66 | 版本号统一为 0.3.3（或改为占位符 `${version}` 避免再次腐化） |
+| **D-02** | **测试计数全部过期**：README 写 "core 全量测试（340 例）"，CONTRIBUTING 写 "404+"，实际 **478** | README L222；CONTRIBUTING L23 | 统一更新，并考虑改成由构建产出、不写死 |
+| **D-03** | **场景数全部过期**：README/手册/`whaleaudit-demo/pom.xml` description 均写 "5 场景"，实际 **6 场景**（scenario6 = dialog-survey 端到端） | README L31/L87/L225/L236；手册 L63；demo pom description | 统一为 6 场景 |
+| **D-04** | **覆盖率基线过期**：README 写 "行 83.6%、分支 73.5%、指令 84.8%"，实测 **86.2% / 74.5% / 88.4%** | README L243 | 更新，或改为指向 CI 产物不写死 |
+| **D-05** | **README 依赖坐标过期**：`<version>0.3.1</version>`（实际 0.3.3） | README L24 | 更新 |
+| **S-01** | **main 与参赛镜像 `rdc/main` 已分叉**（main 领先 5，rdc 领先 3）。rdc 独有：`docs/参赛/README.md`、`作品陈述.md`、`演示指引.md`、`视频简介脚本.md` 四份**参赛必交材料**，以及 CHANGELOG/CONTRIBUTING 的手册小修 | `git rev-list --left-right --count main...rdc/main` → `5  3` | 把这 4 份材料 + 文档小修**拣选回 main**（**不要整分支合并**，见 S-02） |
+| **S-02** | **`contest-materials`/`rdc` 分支存在代码倒退**：`whaleaudit-demo/pom.xml` 的 parent 版本是 **0.3.2**（main 是 0.3.3），CHANGELOG 缺 0.3.3.0 小节。**若整分支 merge 回 main 会回退版本号** | `git diff main rdc/main -- whaleaudit-demo/pom.xml` | 只 cherry-pick 文档四份 + 文档小修提交，绝不整分支合并 |
+
+### 2.3 P2 — 中优
+
+| ID | 问题 | 证据 | 建议动作 |
+|---|---|---|---|
+| **S-03** | **`v0.3.2.0` tag 缺失**，但 CHANGELOG 有 0.3.2.0 小节且提交 `b7ebd24`/`c391d7c` 已合入 main | `git tag --list "v0.3.2*"` → 空 | 补打 tag 指向 0.3.2.0 对应提交（release 工作流会强校验 tag ↔ VERSION，需确认当时 VERSION 值），或在该 CHANGELOG 小节注明"未单独发版" |
+| **S-04** | **rdc 推送凭证缺失**（2026-10-14 记录：`Authentication failed`，`git credential fill` 空返回——是凭证没存，不是过期） | `.workbuddy/memory/2026-10-14.md` L9 | 配好 gitea 凭证后 `git push rdc main` + `git push rdc --tags` |
+| **S-05** | **issue #11（执行计划 EXPLAIN 深度分析）立项未动**。动机在 memory 里写得很清楚：AST 抓不到"Prisma 不带 select 拉全字段 ≡ SELECT *""多表全字段 JOIN 代价""鉴权每次拉含 keyHash 敏感字段"三类真实问题 | `.workbuddy/memory/2026-10-13.md` L20；`2026-10-12.md` L43 | 决策：纳入 v0.4 路线图，或明确降级为"不做"并关闭 issue |
+| **Q-01** | **静态分析存在 131 项真实结果**，且未纳入 CI：checkstyle 63（57 项 `InnerTypeLastCheck` 内部类未置末尾、3 项 `ModifiedControlVariable`、2 项 `RegexpSingleline`、1 项 `UnusedImports`）、PMD 49（23 项 `UnusedPrivateMethod`、13 项 `UnusedFormalParameter`、5 项 `LooseCoupling`、2 项 `PreserveStackTrace` 等）、lizard 5（圈复杂度超阈，含 `ReturningStripper` 主扫描方法）、SpotBugs 14 | `.scan/scratch-lead/lint/lint-full.json` | **先分类再动手**（详见 Q-02/Q-03/Q-03b）：真可清 ≈9 项；须登记豁免 ≈44 项（注册表方法引用 + 有意设计）；须结合架构判读的 `InnerTypeLastCheck` 57 项单独评估 |
+| **Q-02** | **`PreserveStackTrace` 2 项**：`sql/SqlParser.java:69` 与测试类 `gate/ExemptionsParser.java:169`。**经复核两者均为有意设计**——`SqlParser` 那句 `throw original` 上方有注释说明"剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）"，首因更有诊断价值 | PMD 结果 + 源码复核 | **登记豁免**（写入 `exemptions.yaml` 并注明理由），不需要改代码 |
+| **Q-03** | **`ReturningStripper` 圈复杂度超阈**（lizard 5 项之一，主扫描方法 35 行起） | lizard | 该方法是安全关键路径（守卫多语句/注释/引号），拆分会增加回归风险——**建议保留并登记豁免**，而非硬拆 |
+| **Q-03b** | **23 项 `UnusedPrivateMethod` + 13 项 `UnusedFormalParameter` 集中在 `RuleSupport`，是规则只读故障，不是死代码**：`handleXxx` 方法只通过方法引用 `RuleSupport::handleXxx` 传给 `DispatchRegistry` 的 `Handler`，`ctx` 形参在多数 handler 中未使用（由 `Walker.ExprContext` 承载） | `rules/RuleSupport.java` L155/198/204/…/328 | **不要按 PMD 建议删除**——删了直接编译失败。应在 `exemptions.yaml` 登记 `RuleSupport` 类级豁免，并说明「方法引用调用形态 + 注册表统一签名」。这条同时说明：**盲扫 PMD 结论会误导，静态告警必须结合架构理解判读** |
+| **Q-04** | **`lint-full.json` 的"0 问题"结论是假象**：SpotBugs aux classpath 缺失（102 个类缺失）导致依赖类相关缺陷全部漏报，但 summary 仍报 0 | 仓库内 `lint-full.json` notices | 删除或重生成该文件；在 CONTRIBUTING 写明 `wc-java-lint aux-classpath` 是跑 SpotBugs 的前置步骤 |
+| **Q-05** | **静态分析不在 CI 中**。`pom.xml` 只有 jacoco，无 PMD/Checkstyle/SpotBugs 插件；CI 只跑 `mvn verify`。历史的"227 项静态检查发现清零"是靠本地 xp-gate 工具链完成的，**开源/参赛环境下无人复现** | `pom.xml` L112-165；`.github/workflows/ci.yml` | 若要对外承诺质量，把 `wc-java-lint check` 或原生插件接入 CI；否则在 README 说明质量门禁工具链不在仓库内 |
+| **G-01** | **`governance.mode=off` 时运行期 override 会无限累积且无法清除**：`effectiveGovernance()` 在 off 模式下不被调用，但 `setRuleGovernance()` 仍写 `overrides`；`auto` 能删，但运维通常不知道 | `governance/GovernanceController.java:119-128, 242-263` | off 模式下拒绝写入 override（或写入时 WARN 提示"当前被 off 屏蔽"） |
+| **G-02** | **JMX 名称冲突时静默降级为"无治理"**：两个数据源用同一 `dataSourceId` 时，第二个的 Governance MBean 注册失败 → **该数据源永远无法通过 JMX 做治理操作**，只有 WARN 一行 | `GovernanceController.java:288-292` | 文档补一句"多数据源必须配不同 dataSourceId"；或在名称冲突时自动加后缀 |
+| **B-01** | **构建卫生：`target/` 残留 2026-10-08 旧命名空间（0.3.0 迁移前的老包名，形如 `com.<两字母>.whaleaudit.*`）的 26 个 surefire 报告**。增量构建不清 target 时，任何基于 surefire-reports 目录的统计都会混入旧类 | 实测：`whaleaudit-core/target/surefire-reports/` 内 26 个旧命名空间文件 | CI 用 `mvn clean verify`；本地脚本统计前先 clean |
+| **C-01** | **README 声称"运行时仅依赖 Druid + SLF4J"，实际显式依赖 commons-lang3**（为绕开 Druid 的 optional 依赖缺陷）。pom 里有详细注释说明，但 README 没提 | README L31/L58；`pom.xml` dependencyManagement 注释；`whaleaudit-core/pom.xml` | README 补一句有据偏离说明，避免接入方做依赖收敛时踩坑 |
+
+### 2.4 P3 — 低优 / 改进
+
+| ID | 问题 | 建议动作 |
+|---|---|---|
+| **S-06** | `.sprint-state/sprint-state.json` 显示 sprint-20261010-19 是 phase 6 CLOSE **completed**，但 `status` 仍是 `"in_progress"`，`isolation.branch` 是 `"unknown"` | 归档到 `.sprint-history/` 或修正 status |
+| **S-07** | 工作区遗留物：`.delphi-diff-bb98e6e.patch`（145 KB，2026-10-08 的历史 diff）、`.worktrees/sprint/`、`.quality-history.jsonl`、`.code-walkthrough-result.json`（走查证据已过期 6 天） | 清理或确认保留理由；`.code-walkthrough-result.json` 过期不影响构建（gitignore 内） |
+| **R-01** | **`RETURNING` 未进 `SqlFingerprints`**：MEMORY.md 已记录"现共键无害的前提是无规则看 RETURNING"。E-03 的修复会打破这个前提 | 修 E-03 时**必须同步**把 RETURNING 纳入指纹（MEMORY.md L24 已预警） |
+| **R-02** | 回归语料**零 CTE / 零 MERGE 覆盖** | 修 E-01/E-02 时补正反例语料 |
+| **R-03** | **CI 只跑 JDK 21**，无 8/11/17 运行时验证。缓解事实：`maven.compiler.release=8` 由编译器强制阻止使用 Java 8 之后的 API，所以"高版本 API 混入"风险较低；风险主要是**运行时行为差异** | 若在意，加 JDK 8 + JDK 17 矩阵；否则在 README 说明验证口径 |
+| **R-04** | `WhaleAuditFilter` 行覆盖 68.1% / 分支 54.1%（121 行未覆盖），是覆盖最薄的类 | 优先补 `destroy()` / `rollbackInitFailure()` / 批量回调等生命周期与 fail-open 分支 |
+| **D-06** | 手册 §2.1 说依赖 "SLF4J 1.7.x"，实际 `1.7.36`（表述正确但可精确） | 精确到 1.7.36 |
+| **D-07** | README 说"demo 5 场景断言失败 → 退出码非 0"。**该机制本身成立**（CommandLineRunner 抛 AssertionError → Spring Boot 启动失败 → 非 0），但需注意：Spring Boot 在 runner 抛异常时会先**完成上下文启动**再退出，实测约 +10s | 可接受；若演示对时限敏感，可说明 |
+
+---
+
+## 3. 分维度结论
+
+### 3.1 核心引擎（rules / sql / fingerprint / cache）
+
+**做得好的地方**：注册表式分发（`DispatchRegistry`）替代 instanceof 长链，新增节点类型只需一行 `entry(...)`，还有三重结构守卫锁住；已知叶子白名单与文档双向锁定；`unknownNodes` 作为"宁可漏判走观测"的兜底信号——这个设计取向是对的。
+
+**核心问题**：**兜底信号的覆盖面不完整**。设计意图是"未识别的容器不下降、只计数"，让漏判至少可观测。但实测发现两类例外：
+
+- **CTE（E-01）**：`WITH` 子句挂在语句根的 `withSubQuery` 字段上，而 `STATEMENT_DISPATCH` 的 SELECT/INSERT 条目只走 `getSelect()`/`getQuery()`，**根本没有触达 with 子句**——所以既不判定、也不计数、不报 unknown。这是"静默漏判"最危险的一档：**看起来全都检查了**。
+- **MERGE（E-02）**：有 `SQLMergeStatement` 的 unknown 计数（说明兜底生效了），但 6 次计数说明它在反复出现，属于高频语法。
+
+其余规则级漏判（E-03/E-04/E-05）都是"特定方言形态未覆盖"，性质比 CTE 轻，但同样没有信号。
+
+**指纹与缓存**：`SqlFingerprints` 参数化把字面量替换为 `?`，缓存键 = `dbType|druid版本|configVersion|参数化指纹`。WH005 因值敏感标记 `cacheable=false` 每次实判——处理正确。**但 R-01 的预警必须当真**：一旦有规则要看 RETURNING 列表，指纹就必须同步。
+
+### 3.2 安全边界（G1 fail-closed / fail-open）
+
+**结论：G1 语义成立，未发现可绕过路径。** 逐条核对：
+
+- `AuditConfig.isBlockingEffective()` = `!shadow && env != PROD` → **prod 恒 false**，双保险；
+- `RuleConfigLoader.resolveShadow()`：env=prod 且显式 `shadow=false` → **抛异常拒绝启动**（fail-fast）；prod 且未显式配 → 强制 true；
+- 规则级 shadow 在 prod 强制 true（`resolveRuleShadow`），降级时 WARN；
+- `parseFailAction=BLOCK` 在 prod 降级为只观测（`parseFailResult` 里 `isBlockingEffective()` 守卫）；
+- 治理封顶只做 `ERROR→WARN`，永不提级，与 G1 正交。
+
+**fail-open 安全网**：`audit()` 最外层 `catch (Throwable)` + 每规则独立 `checkRuleSafely` + `RuleAuditHook` 内部吞异常 + 调度任务 try-catch，层级完整，未发现漏网的异常出口。`init()` 失败时 `rollbackInitFailure()` 逆序回收调度器/JMX/listener 并置 `loader=null`（后续回调直接放行），这个收尾做得比多数生产组件都干净。
+
+**一个值得记录的边界**：`init()` 里配置非法会走 fail-open（全部放行）而不是拒绝启动。这与「非法值 fail-fast 拒绝启动」的文档表述**在 init 路径上不一致**——但考虑到"审计组件不能拖垮业务启动"的设计取向，这是**有意的权衡**，建议在 README 里明说，而不是留给人猜。
+
+### 3.3 并发与生命周期
+
+- 配置读取走 `volatile current` + DCL，整体替换不可变对象，**无半置状态窗口**；
+- `reload()` 是 `synchronized`，与 30s 定时任务串行；
+- 指标全 `AtomicLong`/`ConcurrentHashMap`；
+- 调度器是 daemon 单线程，`destroy()` 里 `shutdownNow()`。
+
+**唯一的结构性问题就是 P-01 的静态 listener**——它把"每个 Filter 实例自治"的清晰边界打破了一处。
+
+### 3.4 demo 模块
+
+6 个场景断言齐全，覆盖 warn 字段 / error 阻断 / 解析失败放行 / 外部配置覆盖 / 治理四步 / dialog-survey 端到端；实跑全部 PASS。**T-01（无效参数静默通过）是唯一硬缺陷**，但它恰好打在演示最痛的部位。
+
+另外记录一条实测观察：传 `scenario99` 时日志里出现了 `dbType 探测不匹配: 配置 dbType=mysql, 实际产品="PostgreSQL 8.2.23 server protocol using H2 ..."` —— 这是 demo 的 `H2 MODE=PostgreSQL` 在应答版本查询，属**已知的环境性现象**，不是缺陷，但演示时若投屏，这行 ERROR 容易被误读，建议在演示指引里加一句说明。
+
+### 3.5 文档与工程状态
+
+文档的**结构**很好（README 有覆盖矩阵、安全边界、配置参考、上线三阶段；手册自包含）；问题全在**时效性**：版本号、测试数、场景数、覆盖率、依赖坐标五处过期，集中在"发版时忘记回头改"这一类。这类问题有个共同解法——**去掉写死的数字，改成指向 CI 产物或占位符**，比每次手动更新可靠。
+
+工程状态上，`main` 是干净可发布的，但**参赛材料链条是断的**：材料在 rdc 上、main 上没有、而 rdc 分支又带着代码倒退（S-02），谁想"顺手合并一下"就会踩雷。
+
+---
+
+## 4. 实测证据索引
+
+| 证据 | 位置 |
+|---|---|
+| 全量构建日志（含 478 例明细） | `.scan/verify-full.log` |
+| 引擎 AST 实验结果 A（规则形态覆盖） | `.scan/scratch-engine/out2.txt` |
+| 引擎 AST 实验结果 B（CTE/MERGE/方言） | `.scan/scratch-engine/out3.txt` |
+| 静态分析原始结果（131 项） | `.scan/scratch-lead/lint/lint-full.json` |
+| demo `scenario99` 静默通过（关键证据） | `.scan/scratch-lead/demo-scenario99.log` |
+| demo `scenario5` 单场景重放正常 | `.scan/scratch-lead/demo-scenario5.log` |
+| demo 全场景实跑 | `.scan/scratch-demo/run-all.log` |
+
+> 注：`.scan/` 为本次扫描的临时证据目录，未入库。需要长期留存的证据建议挑选后移入 `docs/`。
+
+---
+
+## 5. 下一步工作计划
+
+### 阶段 A：止血与可信度（建议 1-2 天，参赛前必须完成）
+
+**目标：把"会被评审一眼看穿"的问题清零。**
+
+1. **T-01** demo 场景参数白名单校验 + 非法参数退出码 2（约 20 行改动 + 1 个测试）
+2. **D-01~D-05** 文档全面对齐 0.3.3：手动版本号、测试数 478、场景数 6、覆盖率实测值、依赖坐标。**顺手把写死的版本号改成占位符**，根治腐化
+3. **S-01/S-02** 从 rdc 精确拣选 4 份参赛材料 + 文档小修回 main（**禁止整分支合并**）
+4. 提交 → 双推 → 复验 CI
+
+> 阶段 A 完成标志：`git log main` 含参赛材料、文档无过期数字、`demo scenario99` 退出码非 0。
+
+### 阶段 B：引擎盲区收口（建议 3-5 天，下一版本 0.3.4）
+
+**目标：把"静默漏判"变成"要么查得出、要么看得见"。**
+
+1. **E-01 CTE 下钻**（P0）：`RuleSupport` 增加 with 子句遍历，覆盖 SELECT/INSERT/UPDATE/DELETE 四种带 CTE 的形态；补 4 方言正反例语料
+2. **E-03 `RETURNING *`**（P1）：**同时完成 R-01 的指纹同步**——两件事必须一次提交，分开做会引入缓存键碰撞
+3. **E-04/E-05** 方言形态：WH005 offset 归一化（剥括号/cast/一元）、WH003 方言 join 补注册
+4. **E-02 MERGE**：先决策（纳入遍历 vs 显式声明不覆盖），再动手
+5. 每个修复都走 parity 基线评审流程（`RuleSupportParityTest` 的 digest 变化必须显式确认）
+
+> 阶段 B 完成标志：CTE/MERGE 的回归语料全部通过；`unknownNodes` 对未覆盖语法有非零信号；CHANGELOG 有 0.3.4.0 小节。
+
+### 阶段 C：工程质量收尾（可与 B 并行）
+
+1. **Q-01/Q-02/Q-03b/Q-04** 静态分析：先清**真正可清的**机械问题（`UnusedImportsCheck` 1 项、`LooseCoupling` 5 项、`ModifiedControlVariable` 3 项确认后处理）；**`UnusedPrivateMethod`/`UnusedFormalParameter` 共 36 项是注册表方法引用形态，必须登记豁免而非删除**；`PreserveStackTrace` 2 项复核后豁免；删除误导性的 `lint-full.json`
+2. **Q-05** 决策：静态分析是否进 CI；若进，加 `wc-java-lint` 或原生插件 job
+3. **P-01** `RuleAuditHook` 改 keyed listener（多数据源正确性）
+4. **G-01/G-02** off 模式拒绝写入 override；JMX 冲突时文档明示
+5. **B-01** CI 改 `mvn clean verify`
+6. **R-04** 补 `WhaleAuditFilter` 生命周期与 fail-open 分支测试
+
+### 阶段 D：产品深度（需产品决策）
+
+- **S-05 issue #11**（EXPLAIN 执行计划分析）：这是从"形态检查"迈向"性能诊断"的实质性功能，投入不小。建议**单独评估排期**，不要塞进 0.3.4。若短期不做，正式关闭 issue 并在 README 的 Roadmap 里说明。
+
+---
+
+## 6. 建议的优先级决策
+
+如果时间只够做一件事：**做阶段 A**。参赛材料是硬门槛，文档过期是可被一眼看穿的事实性错误。
+
+如果时间够做两件：加 **E-01（CTE）**。这是目前唯一"会让使用者基于错误结论做决策"的技术缺陷——审计日志显示检查过了，实际没检查，比明确不支持更危险。
+
+其余按 A → B → C → D 顺序推进即可。

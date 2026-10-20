@@ -21,14 +21,15 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.3.1</version>
+  <version>0.3.3</version>
 </dependency>
 ```
 
 Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变，无需改动。
 <!-- legacy-refs:end -->
 
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时仅依赖 Druid 1.2.25 + SLF4J）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，5 场景可重放 harness，CI 可跑）。
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，CI 可跑）。
+  - commons-lang3 说明：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
 
 ## 1. Quick Start
@@ -84,7 +85,7 @@ try {
 }
 ```
 
-完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 5 场景 harness）。
+完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 6 场景 harness）。
 
 ## 2. 覆盖范围矩阵（G2 措辞修正）
 
@@ -100,6 +101,21 @@ try {
 | 库内对象（存储过程/触发器/函数内部 SQL） | ❌ | 不在本通道；走线下审查补偿控制 |
 
 > 补偿控制说明：上述 ❌ 项以**线下审查**作为库级旁路补偿控制，whaleAudit 不宣称覆盖。
+
+### 2.1 语法覆盖边界（重要，2026-10-20 全量扫描实测）
+
+规则的遍历骨架只对**它认识的容器节点**下钻。以下语法目前**不被规则检查**，接入前须知：
+
+| 语法 | 状态 | 观测信号 |
+|---|---|---|
+| `WITH ... AS (...)` 公共表表达式（CTE） | ❌ **不检查**，且**无 unknownNodes 信号**（静默跳过） | 无 |
+| `MERGE INTO ... USING ...` | ❌ 不检查 | ✅ 有 `SQLMergeStatement` 计入 `UnknownNodeCounts` |
+| `RETURNING *`（PG）的 select 列表部分 | ❌ WH002 不检查（`ReturningStripper` 会剥掉 RETURNING 再解析） | 无（但 `ParseRecoveredCount` 会增长） |
+| 表值函数 / `VALUES` 表源 / `LATERAL` 子查询 | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
+
+其中 **CTE 的静默跳过风险最高**：`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不会报 WH002，
+且日志上看不出任何异常。已知跟踪项，修复计划见 `docs/quality-scan-2026-10-20.md`。
+**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
 ### 阶段 0 拦截面核验 Checklist
 
@@ -219,10 +235,10 @@ parity 基线更新动线：判定变化经评审确认后，本地执行
 ## 7. 测试与构建
 
 ```bash
-# core 全量测试（340 例，含治理 + 回归用例集）
+# core 全量测试（478 例，含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
-# demo 测试（Spring Boot 上下文装配 + 5 场景断言重放）
+# demo 测试（Spring Boot 上下文装配 + 6 场景断言重放）
 mvn -pl whaleaudit-demo test
 
 # 全模块安装
@@ -233,14 +249,16 @@ mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
 
-demo 可独立运行（5 场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端）：
+demo 可独立运行（6 场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.1.jar          # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.1.jar scenario5 # 单场景重放（治理 rollout）
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar           # 全部 6 场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5 # 单场景重放（治理 rollout）
 ```
 
-当前 core 覆盖率基线（mvn verify 产出）：**行 83.6%、分支 73.5%、指令 84.8%**。
+退出码语义：`0`=全部断言通过；非 `0`=失败（拼错场景名会明确报错并列出合法值，**不会**静默跳过全部场景）。
+
+当前 core 覆盖率基线（mvn verify 产出）：**行 86.2%、分支 74.5%、指令 88.0%**。
 
 ### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
 

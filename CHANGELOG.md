@@ -5,6 +5,24 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [Unreleased]
+
+### Fixed
+- **demo 未知场景参数静默通过（假绿）**：`java -jar whaleaudit-demo.jar scenario99` 此前不报错、不跑任何场景，
+  却打印「全部场景断言通过」并以退出码 0 结束（`shouldRun()` 对未知场景名直接返回 false，且无参数校验）。
+  现增加 `WhaleAuditDemoHarness.KNOWN_SCENARIOS` 白名单校验，非法参数打印合法值后以非 0 退出码终止
+  （消息带 `[用法错误]` 前缀，便于与断言失败区分）。退出码语义：`0`=全部通过，非 0=失败。
+  新增 `DemoScenarioArgsTest`（7 例）锁定该行为
+
+### Changed
+- 文档与代码对齐（2026-10-20 全量质量扫描发现，详见 `docs/quality-scan-2026-10-20.md`）：
+  使用手册版本头 0.3.1.0→0.3.3.0、jar 坐标与路径 0.3.0→0.3.3；README/CONTRIBUTING/demo pom 的
+  测试计数 340/404→core 478、场景数 5→6、覆盖率基线更新为实测值（行 86.2%/分支 74.5%/指令 88.0%）
+- README 与使用手册补充 **commons-lang3 运行时依赖说明**（Druid 1.2.25 `Pair` optional 缺陷导致的有据偏离，
+  依赖收敛时不可剔除）
+- **README 新增「语法覆盖边界」小节**：显式声明 CTE、MERGE、`RETURNING *`、表值函数/LATERAL 当前不被规则检查
+  （其中 CTE 无 unknownNodes 信号，属静默跳过），并提示"零告警 ≠ 完全合规"
+
 ## [0.3.3.0] - 2026-10-14
 
 ### Fixed
