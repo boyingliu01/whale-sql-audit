@@ -313,3 +313,18 @@ UPDATE/DELETE 时统一触发；WH001 从"靠 root 类型判断自己该不该�
 parity 基线零 DIFF 即为佐证。
 
 至此 WH001 成为第 7 条走 Walker 的规则，规则实现口径统一。
+### 阶段 C 进展：P-01 多数据源 listener 隔离（已完成）
+
+| 缺陷 | 后果 | 修复 |
+|---|---|---|
+| `RuleAuditHook` 用单个 volatile listener 引用 | ① 第二个数据源的 filter 注册时**覆盖**第一个，第一个数据源的 `UnknownNodeCounts` 全部丢失；② 任一 filter 销毁时无条件 `clearListener()`，让**其他仍存活的数据源**一起失去计数 | 改为 `ConcurrentHashMap` keyed 注册表；每个 filter 实例持有独立 key，`unregister(key)` 只摘自己那条 |
+
+**为什么重要**：这两个缺陷都只在"一个应用配多个连接池"时暴露，而覆盖审计（G4）恰恰是
+判断"规则到底检查了多少"的依据——它静默失真等于治理有效性无从验证。原实现的类注释
+自己写着"多数据源场景后者覆盖前者（计数器丢失可接受，观测口径）"，本次判定为**不可接受**。
+
+**API 兼容**：保留无 key 的 `setListener(Listener)` 重载（标 deprecated，走默认槽位），
+单数据源调用方行为不变；新增 `setListener(Object, Listener)` / `unregister(Object)`。
+`clearListener()` 保留但注释明确标注仅供测试隔离与 JVM 级重置，生产路径应走 unregister。
+
+回归：`RuleAuditHookTest` 12 例（覆盖、误清、替换语义、fail-open、默认槽位共存）。

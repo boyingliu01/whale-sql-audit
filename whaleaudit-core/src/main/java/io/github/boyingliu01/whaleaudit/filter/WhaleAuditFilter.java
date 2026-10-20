@@ -97,6 +97,14 @@ public class WhaleAuditFilter extends FilterAdapter {
     private volatile TemplateCache templateCache;
     private volatile NegativeCache negativeCache;
     private volatile AuditMetrics metrics;
+    /**
+     * 本实例在 {@link RuleAuditHook} 中的注册 key（P-01）。
+     *
+     * <p>每个 filter 实例持有一个独立 key，使多数据源场景下各自的
+     * {@code UnknownNodeCounts} 互不覆盖；destroy 时只摘除自己那条，
+     * 不会误伤其他仍存活的数据源。</p>
+     */
+    private volatile Object auditHookKey;
     private volatile ViolationReporter reporter;
     /** 分阶段治理控制器（REQ-G3~G7）；init 创建注册、destroy 注销 */
     private volatile GovernanceController governanceController;
@@ -126,8 +134,10 @@ public class WhaleAuditFilter extends FilterAdapter {
             registerJmx(dsId);
 
             // G4 未知节点计数：listener 由 filter 层注入 rules 层（rules 零依赖不破坏）
+            // P-01：按本实例的 key 注册，多数据源互不覆盖；destroy 时只摘自己那条
             final AuditMetrics m = this.metrics;
-            RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            this.auditHookKey = new Object();
+            RuleAuditHook.setListener(this.auditHookKey, new RuleAuditHook.Listener() {
                 @Override
                 public void onUnknownNode(String nodeType) {
                     m.onUnknownNode(nodeType);
@@ -221,9 +231,24 @@ public class WhaleAuditFilter extends FilterAdapter {
             m0.unregister();
         }
         this.metrics = null;
-        RuleAuditHook.clearListener();
+        releaseAuditHook();
         // 初始化失败 → 全量 fail-open：所有回调直接放行
         this.loader = null;
+    }
+
+    /**
+     * 摘除本实例在 {@link RuleAuditHook} 中注册的 listener（P-01）。
+     *
+     * <p>只摘自己那条：早期实现调 {@code clearListener()} 会清空全局注册表，
+     * 多数据源下一个 filter 销毁就让其他存活数据源全部失去 {@code UnknownNodeCounts}。
+     * key 置空保证幂等（init 失败 / destroy 重复调用都安全）。</p>
+     */
+    private void releaseAuditHook() {
+        Object key = this.auditHookKey;
+        if (key != null) {
+            RuleAuditHook.unregister(key);
+            this.auditHookKey = null;
+        }
     }
 
     @Override
@@ -243,7 +268,7 @@ public class WhaleAuditFilter extends FilterAdapter {
             m.unregister();
         }
         this.metrics = null;
-        RuleAuditHook.clearListener();
+        releaseAuditHook();
         LOG.info("whaleAudit filter 已销毁");
     }
 
