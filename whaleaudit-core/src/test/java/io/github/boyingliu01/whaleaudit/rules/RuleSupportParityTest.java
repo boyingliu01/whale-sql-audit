@@ -28,6 +28,24 @@ package io.github.boyingliu01.whaleaudit.rules;
  *   - 本发布 INTERVAL 语料（ISSUE_CORPUS 7 条）零新增命中（值子表达式全为字面量，
  *     不触发 WH001~WH008 判定路径），基线即改动前行为，无需更新。—— 已评审
  *
+ * HISTORY（0.3.4 阶段 B 遍历骨架修复，2026-10-20）：
+ *   语料新增 16 条 CTE / RETURNING * / OFFSET-cast 用例（wh001-008-cases.properties
+ *   的 *cte* / *ret* / *cast* 段），diff 全部为 MISSING baseline key，**零 STALE、零 DIFF**，
+ *   即：既有语料的判定一律未变，只有新增语料带来新键。逐条评审结论：
+ *   - WH002.cte1~cte6（6 条）：CTE 体内裸 SELECT *。修复前 walkQuery 只走
+ *     select.getQuery()，WITH 挂在 getWithSubQuery() 上从未被访问——属 P0 静默漏判，
+ *     此前"零告警"。修复后四方言一致地上报，属合理新捕获。
+ *   - WH008.cte1（1 条）：CTE 体内 OR 条件，同理原为漏判。
+ *   - WH002.cteok1 / WH008.cteok1 等 ok 用例：无命中，进键但 digest 为空，符合预期。
+ *   - WH002.ret1/ret2（2 条）：UPDATE/INSERT 的 RETURNING *。投影在 DML 语句根上，
+ *     不产生 SQLSelectQueryBlock，onQueryBlock 回调看不到；实测 Druid 可正常解析
+ *     （recovered=false 且 getReturning() 返回 [*]），可检即应检。
+ *   - WH005.cast1/cast2（2 条）：literalValue 原先只认裸 SQLIntegerExpr，
+ *     PGTypeCastExpr / SQLCastExpr 包裹的 OFFSET 取不到值而静默放过，语义上完全等价。
+ *   - "UPDATE u SET a = 1 WHERE id = 2" 等 4 条 ok 用例：实测零违规（已用探针逐个核对），
+ *     进键仅因对新语料建图，不构成误报。
+ *   结论：全部为合理新捕获，无一误伤，故重生成基线。—— 已评审
+ *
  * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
  * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════

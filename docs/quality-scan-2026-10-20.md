@@ -213,3 +213,74 @@
 如果时间够做两件：加 **E-01（CTE）**。这是目前唯一"会让使用者基于错误结论做决策"的技术缺陷——审计日志显示检查过了，实际没检查，比明确不支持更危险。
 
 其余按 A → B → C → D 顺序推进即可。
+
+
+---
+
+## 附录：阶段 A / B 执行结果（2026-10-20 收尾更新）
+
+> 本节为事后追加，**不修改上文原始扫描结论**（上文是扫描当时的证据快照）。
+
+### 阶段 A（已完成）
+
+| 项 | 结果 |
+|---|---|
+| **E-02/demo 假绿** | ✅ 修复。`scenario99` 此前静默通过（不跑任何场景却打印"全部通过"、退出码 0）。加 `KNOWN_SCENARIOS` 白名单校验，非法参数打印合法值后非 0 退出。`DemoScenarioArgsTest` 7 例锁定 |
+| **D-01~D-07 文档对齐** | ✅ 完成。使用手册版本头/jar 坐标、README/CONTRIBUTING 测试计数、场景数 5→6、commons-lang3 依赖说明 |
+| **参赛材料回收** | ✅ `docs/参赛/` 从 rdc 分支 cherry-pick 回 main，全部数字校正 |
+| 提交 | `809c702`，已推 origin + rdc（rdc 的 3 个分叉提交已被此提交取代） |
+
+### 阶段 B（已完成）
+
+| 扫描项 | 修复前 | 修复后 | 验证 |
+|---|---|---|---|
+| **E-01 CTE 静默漏判（P0）** | `WITH x AS (SELECT * FROM t) SELECT id FROM x` 零命中且 `UNKNOWN=0`，四方言均无信号 | ✅ 正确报 WH002，四方言一致 | `CteTraversalTest` 13 例 |
+| **E-03 `RETURNING *` 漏判（P1）** | UPDATE/INSERT 的 `RETURNING *` 完全静默 | ✅ 正确报 WH002 | `ReturningStarTest` 6 例 |
+| **E-04 WH005 offset 归一化（P1）** | `OFFSET 20000::bigint` / `CAST(... AS BIGINT)` 取不到字面量而放过 | ✅ 与裸字面量同判 | `DeepPaginationLiteralFormsTest` 8 例 |
+| **E-02 MERGE** | 未决策 | ✅ **作出决策：保持明确的非覆盖声明**，见下 | — |
+
+**根因（E-01）**：`RuleSupport.walkQuery` 只走 `select.getQuery()`，而 Druid 把 WITH 子句挂在
+`SQLSelect.getWithSubQuery()` 上，`SQLSelectQuery` 一侧完全看不到。修复挂在 `walkQuery` 入口，
+覆盖全部形态（SELECT 根 / INSERT-SELECT / 子查询表源 / IN、EXISTS / UNION 分支）。
+另发现 PG 数据修改型 CTE 的语句在 `Entry.getReturningStatement()`（其 `getSubQuery()` 为 null），一并下钻。
+
+**E-02 MERGE 决策依据**：实测 Oracle/PG/SQLServer 能正常解析为 `SQLMergeStatement`
+（MySQL 方言下 Druid 1.2.25 解析失败）。**不纳入规则遍历**，理由：
+1. MERGE 的更新范围由 `ON` 连接条件界定，**语义上不存在 WHERE 子句**。WH001 判的是
+   "无 WHERE 的全表 UPDATE/DELETE"，把 MERGE 的 WHEN MATCHED 分支喂给 WH001 会命中
+   `UPDATE SET a = s.a` 这类**没有 WHERE 语句、却是合法且标准**的写法 → 系统性误报。
+2. 它已有 `UnknownNodeCounts` 计数信号，覆盖审计可见，不属于 CTE 那种"静默跳过"。
+3. 保持现状是**显式声明的非覆盖**（README §2.1 已列明），而非隐性遗漏。
+
+### 阶段 B 的未纳入项（显式声明）
+
+| 缺口 | 原因 | 状态 |
+|---|---|---|
+| 数据修改型 CTE（`WITH x AS (DELETE ...)`）的 WH001 | 下钻已接入，但 WH001 是**语句根型**规则（`check()` 内 `root instanceof` 自判，不消费 Walker 回调），该类 CTE 的语句根是 SELECT。修复需改架构让 DML 型节点回传给规则 | 已知限制，另行评估 |
+| PG `DELETE ... RETURNING *` | `PGDeleteStatement` 无 `getReturning()` 结构化访问器（RETURNING 仅存于 `toString()`） | 已知限制 |
+| E-05 WH003 方言 join（`STRAIGHT_JOIN`/`JOIN LATERAL`/`CROSS APPLY`） | 需先确认各形态的 AST 节点与"缺 JOIN 条件"的判定口径，投入大于前三项，未在本轮展开 | 待办 |
+
+### 门禁影响与处置
+
+- **parity 基线**：新增 16 条语料导致 `RuleSupportParityTest` 报 16 处 `MISSING baseline key`。
+  逐条评审结论：**零 STALE、零 DIFF**——既有语料判定一律未变，全部为合理新捕获（详见
+  `RuleSupportParityTest` 的 HISTORY 注释）。已按规范本地重生成基线（`-Dparity.regenerate=true`），
+  且基线 diff 中除时间戳外**仅 17 行新增、无既有键被改**。
+- **CI 禁用重生成**的约束未被破坏：重生成只在本地执行一次，产物已入库供 CI 比对。
+
+### 最终验证快照
+
+| 项 | 值 |
+|---|---|
+| `mvn clean verify` | ✅ BUILD SUCCESS |
+| 测试 | core **521** 例 / demo **9** 例，0 失败 0 错误 0 跳过（基线 478 + 新增 43） |
+| 覆盖率 | 行 **86.3%** / 分支 **74.7%** / 指令 **88.0%** |
+| 回归语料 | 83 → **99** 例 |
+
+### 附：xp-gate 钩子缺陷已上报
+
+阶段 A 提交时 Gate 1 报 `wc-java-lint output is not a usable violations JSON`。排查确认是
+xp-gate `adapters/java.sh` 的解析器缺陷：零违规时 JSON 的 `summary` 带三个空对象
+（`by_tool`/`by_severity`/`by_tool_severity`），使全局 `{` 计数为 5 而 `"file"` 计数为 0，
+`obj_count == file_count` 校验失败 → 把"零违规"判成"工具不可信"。
+已提 issue：xp-gate#545（含复现与三个修复方案）。
