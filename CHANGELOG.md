@@ -36,6 +36,11 @@ All notable changes to whaleAudit will be documented in this file.
   现增加 `WhaleAuditDemoHarness.KNOWN_SCENARIOS` 白名单校验，非法参数打印合法值后以非 0 退出码终止
   （消息带 `[用法错误]` 前缀，便于与断言失败区分）。退出码语义：`0`=全部通过，非 0=失败。
   新增 `DemoScenarioArgsTest`（7 例）锁定该行为
+- **R-04 补充 filter 生命周期与 fail-open 测试**：fail-open（初始化失败后业务 SQL 照常执行）
+  是 whaleAudit 最核心的安全承诺，此前没有任何针对性测试。现新增
+  `WhaleAuditFilterLifecycleTest`（5 例：未 init 即 destroy、destroy 幂等、未初始化 getter 返回 null 等）
+  与 `WhaleAuditFailOpenIntegrationTest`（3 例：非法配置 / 配置文件缺失两种场景下
+  H2 连接池仍能建表、插入、查询、无 WHERE UPDATE；正常配置下连接池可干净关闭）
 
 ### Known limitations
 - PG `DELETE ... RETURNING *` 仍不判定：`PGDeleteStatement` 无 `getReturning()` 结构化访问器
@@ -48,7 +53,7 @@ All notable changes to whaleAudit will be documented in this file.
 ### Changed
 - 文档与代码对齐（2026-10-20 全量质量扫描发现，详见 `docs/quality-scan-2026-10-20.md`）：
   使用手册版本头 0.3.1.0→0.3.3.0、jar 坐标与路径 0.3.0→0.3.3；README/CONTRIBUTING/demo pom 的
-  测试计数 340/404→core 535、场景数 5→6、覆盖率基线更新为实测值（行 86.4%/分支 74.9%/指令 88.1%）
+  测试计数 340/404→core 557、场景数 5→6、覆盖率基线更新为实测值（行 87.7%/分支 76.1%/指令 88.9%）
 - README「语法覆盖边界」重写为修复后的现状表，并显式列出剩余缺口
 - README 与使用手册补充 **commons-lang3 运行时依赖说明**（Druid 1.2.25 `Pair` optional 缺陷导致的有据偏离，
   依赖收敛时不可剔除）
