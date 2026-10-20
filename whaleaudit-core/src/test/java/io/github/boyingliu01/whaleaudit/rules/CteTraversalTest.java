@@ -63,22 +63,26 @@ class CteTraversalTest extends RuleTestSupport {
     /**
      * CTE 体内的无 WHERE 删除（PG {@code WITH ... DELETE} 数据修改 CTE）。
      *
-     * <p><b>已知限制</b>：Druid 把这类 CTE 体放在
-     * {@code Entry.getReturningStatement()}（不是 {@code getSubQuery()}），
-     * {@code walkWithSubQuery} 已正确下钻该分支；但 WH001 是<b>语句根型规则</b>
-     * （{@code check()} 里用 {@code root instanceof SQLDeleteStatement} 自行判定，
-     * 不消费 Walker 回调），而数据修改 CTE 的语句根是 SELECT，故 WH001 仍然看不到它。
-     * 修复需要让 DML 型节点回传给规则（架构改动），不在本次范围内。</p>
-     *
-     * <p>本测试锁定当前真实行为（不报），避免被误认为已修复；限制已写入
-     * README「语法覆盖边界」。移除 @Disabled 式的假绿——这里显式断言"不报"。</p>
+     * <p>这类 CTE 的语句在 {@code Entry.getReturningStatement()}（不是 {@code getSubQuery()}），
+     * {@code walkWithSubQuery} 已下钻该分支。修复前 WH001 靠 {@code root instanceof} 自行判定，
+     * 而此处语句根是 SELECT，故看不到它；改为由 Walker 的 {@code onDmlStatement} 回调驱动后，
+     * WH001 能正确判定 CTE 体内的 DML。</p>
      */
     @Test
-    void dataModifyingCteDeleteIsNotCheckedByRootScopedWh001() {
+    void noWhereDeleteInsideDataModifyingCteIsViolation() {
         List<Violation> vs = check(wh001,
                 "WITH x AS (DELETE FROM t) SELECT id FROM u",
                 DbType.postgresql, warnCfg("WH001"));
-        assertThat(vs).as("已知限制：语句根型 WH001 看不到数据修改型 CTE").isEmpty();
+        assertThat(vs).hasSize(1);
+        assertThat(vs.get(0).getRuleId()).isEqualTo("WH001");
+    }
+
+    /** CTE 体内的 DELETE 带 WHERE 时不该误报 */
+    @Test
+    void deleteWithWhereInsideDataModifyingCteIsClean() {
+        assertThat(check(wh001,
+                "WITH x AS (DELETE FROM t WHERE id = 1) SELECT id FROM u",
+                DbType.postgresql, warnCfg("WH001"))).isEmpty();
     }
 
     @Test

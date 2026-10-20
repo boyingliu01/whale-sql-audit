@@ -61,6 +61,19 @@ package io.github.boyingliu01.whaleaudit.rules;
  *     正确行为，防止后续被误"修复"成误报。
  *   即：E-05 三项方言 join 中只有 `ON true` 是真缺陷，其余为报告误判。—— 已评审
  *
+ * HISTORY（0.3.4 Walker 契约扩展 onDmlStatement，2026-10-20）：
+ *   语料新增 2 条（WH001.dmcte1 / dmcteok1），diff 全为 MISSING baseline key，
+ *   零 STALE、零 DIFF —— 既有语料判定一律未变。评审结论：
+ *   - WH001.dmcte1：`WITH x AS (DELETE FROM t) SELECT id FROM u`。
+ *     修复前 WH001 靠 root instanceof 自判，该语句根是 SELECT（DML 体在
+ *     Entry.getReturningStatement() 上），WH001 完全看不到 → 零命中。
+ *     这既是 CTE 下钻遗留的最后一环，也代表"任何 DML 嵌在其他语句里"的整类形态。
+ *     改为 Walker.onDmlStatement 回调驱动后正确上报 WH001，属合理新捕获。
+ *   - WH001.dmcteok1：`WITH x AS (DELETE FROM t WHERE id = 1)` —— 带 WHERE 不该报，
+ *     实测零命中，符合预期。
+ *   注：本改动是 Walker 契约的扩展（新增 no-op 默认回调），对所有规则的既有行为
+ *   中性——parity 零 DIFF 即为佐证。—— 已评审
+ *
  * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
  * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════
