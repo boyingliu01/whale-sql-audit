@@ -120,25 +120,47 @@ class RuleSupportDispatchStructureTest {
         StringBuilder out = new StringBuilder(raw.length());
         int i = 0;
         while (i < raw.length()) {
-            if (i + 1 < raw.length() && raw.charAt(i) == '/' && raw.charAt(i + 1) == '/') {
-                while (i < raw.length() && raw.charAt(i) != '\n') {
-                    i++;
-                }
-            } else if (i + 1 < raw.length() && raw.charAt(i) == '/' && raw.charAt(i + 1) == '*') {
-                i += 2;
-                while (i + 1 < raw.length() && !(raw.charAt(i) == '*' && raw.charAt(i + 1) == '/')) {
-                    if (raw.charAt(i) == '\n') {
-                        out.append('\n');
-                    }
-                    i++;
-                }
-                i += 2;
+            if (isLineCommentStart(raw, i)) {
+                i = skipLineComment(raw, i);
+            } else if (isBlockCommentStart(raw, i)) {
+                i = appendBlockCommentNewlines(raw, i, out);
             } else {
                 out.append(raw.charAt(i));
                 i++;
             }
         }
         return out.toString();
+    }
+
+    /** 该位置是否为 {@code //} 行注释起点 */
+    private static boolean isLineCommentStart(String raw, int i) {
+        return i + 1 < raw.length() && raw.charAt(i) == '/' && raw.charAt(i + 1) == '/';
+    }
+
+    /** 该位置是否为 {@code /*} 块注释起点 */
+    private static boolean isBlockCommentStart(String raw, int i) {
+        return i + 1 < raw.length() && raw.charAt(i) == '/' && raw.charAt(i + 1) == '*';
+    }
+
+    /** 跳过一个行注释，返回其后第一个字符下标（换行符由主循环原样输出） */
+    private static int skipLineComment(String raw, int start) {
+        int i = start;
+        while (i < raw.length() && raw.charAt(i) != '\n') {
+            i++;
+        }
+        return i;
+    }
+
+    /** 跳过一个块注释，仅把其中的换行符补进输出以保持行结构，返回注释结束后的下标 */
+    private static int appendBlockCommentNewlines(String raw, int start, StringBuilder out) {
+        int i = start + 2;
+        while (i + 1 < raw.length() && !(raw.charAt(i) == '*' && raw.charAt(i + 1) == '/')) {
+            if (raw.charAt(i) == '\n') {
+                out.append('\n');
+            }
+            i++;
+        }
+        return i + 2;
     }
 
     /** 从锚点声明行起做括号配平提取声明块，返回块内各物理行（不含声明首行）。 */
@@ -181,41 +203,59 @@ class RuleSupportDispatchStructureTest {
     private static String extractMethodBody(String src, String methodName) {
         int sig = src.indexOf(methodName + "(");
         while (sig >= 0) {
-            int depth = 0;
-            int i = sig + methodName.length();
-            for (; i < src.length(); i++) {
-                char c = src.charAt(i);
-                if (c == '(') {
-                    depth++;
-                } else if (c == ')') {
-                    depth--;
-                    if (depth == 0) {
-                        break;
-                    }
-                }
-            }
-            if (i < src.length()) {
-                int j = i + 1;
-                while (j < src.length() && Character.isWhitespace(src.charAt(j))) {
-                    j++;
-                }
-                if (j < src.length() && src.charAt(j) == '{') {
-                    int braceDepth = 0;
-                    for (int k = j; k < src.length(); k++) {
-                        char c = src.charAt(k);
-                        if (c == '{') {
-                            braceDepth++;
-                        } else if (c == '}') {
-                            braceDepth--;
-                            if (braceDepth == 0) {
-                                return src.substring(j, k + 1);
-                            }
-                        }
-                    }
-                    return null;
+            int afterParams = skipBalancedParens(src, sig + methodName.length());
+            if (afterParams >= 0) {
+                int braceStart = skipWhitespace(src, afterParams + 1);
+                if (braceStart < src.length() && src.charAt(braceStart) == '{') {
+                    return extractBalancedBraceBlock(src, braceStart);
                 }
             }
             sig = src.indexOf(methodName + "(", sig + 1);
+        }
+        return null;
+    }
+
+    /**
+     * 从 {@code start}（指向首个 '('）起做圆括号配平，返回闭合 ')' 的下标；未闭合返回 -1。
+     */
+    private static int skipBalancedParens(String src, int start) {
+        int depth = 0;
+        for (int i = start; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** 跳过空白，返回首个非空白字符下标（越界时返回 src.length()） */
+    private static int skipWhitespace(String src, int start) {
+        int j = start;
+        while (j < src.length() && Character.isWhitespace(src.charAt(j))) {
+            j++;
+        }
+        return j;
+    }
+
+    /** 从 {@code open}（指向 '{'）起做大括号配平，返回含首尾花括号的整块文本；未闭合返回 null。 */
+    private static String extractBalancedBraceBlock(String src, int open) {
+        int braceDepth = 0;
+        for (int k = open; k < src.length(); k++) {
+            char c = src.charAt(k);
+            if (c == '{') {
+                braceDepth++;
+            } else if (c == '}') {
+                braceDepth--;
+                if (braceDepth == 0) {
+                    return src.substring(open, k + 1);
+                }
+            }
         }
         return null;
     }

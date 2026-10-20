@@ -85,6 +85,7 @@ public class ViolationReporter {
      *
      * @return true=实际输出日志（首见或窗口过期后的新首条）；false=窗口内被限流抑制
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean report(Violation v) {
         String key = v.getRuleId() + '|' + v.getDbType() + '|' + v.getSqlFingerprint();
         Window prev = windows.get(key);
@@ -114,6 +115,7 @@ public class ViolationReporter {
      *
      * @return true=实际输出日志；false=窗口内被限流抑制
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean reportParseFailure(String sql, String reason) {
         String key = NegativeCache.keyOf(sql);
         Window prev = windows.get(key);

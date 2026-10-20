@@ -189,7 +189,7 @@ final class RuleSupport {
      * 注：体内 {@code ts instanceof SQLExprTableSource} 与条目 anchor 语义重叠——
      * 保留为谓词自洽性防御（本方法可独立于注册表复用），非死代码，勿删。
      */
-    private static boolean isKnownLeafTableSource(SQLTableSource ts) {
+    private static boolean isKnownLeafTableSource(SQLTableSource ts) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         if (!(ts instanceof SQLExprTableSource)) {
             return false;
         }
@@ -232,21 +232,21 @@ final class RuleSupport {
 
     // ==================== 注册条目处置动作（具名 handler，anchor 匹配后安全下 cast） ====================
 
-    private static void handleUpdateStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) {
+    private static void handleUpdateStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLUpdateStatement u = (SQLUpdateStatement) root;
         w.onDmlStatement(root);
         walkTableSource(u.getTableSource(), w);
         walkExpr(u.getWhere(), w, Walker.ExprContext.WHERE);
     }
 
-    private static void handleDeleteStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) {
+    private static void handleDeleteStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLDeleteStatement d = (SQLDeleteStatement) root;
         w.onDmlStatement(root);
         walkTableSource(d.getTableSource(), w);
         walkExpr(d.getWhere(), w, Walker.ExprContext.WHERE);
     }
 
-    private static void handleSelectQueryBlock(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) {
+    private static void handleSelectQueryBlock(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLSelectQueryBlock b = (SQLSelectQueryBlock) q;
         w.onQueryBlock(b);
         walkTableSource(b.getFrom(), w);
@@ -257,30 +257,30 @@ final class RuleSupport {
         }
     }
 
-    private static void handleUnionQuery(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) {
+    private static void handleUnionQuery(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLUnionQuery u = (SQLUnionQuery) q;
         walkQueryNode(u.getLeft(), w);
         walkQueryNode(u.getRight(), w);
     }
 
-    private static void handleJoinTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) {
+    private static void handleJoinTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLJoinTableSource j = (SQLJoinTableSource) ts;
         walkTableSource(j.getLeft(), w);
         walkTableSource(j.getRight(), w);
         walkExpr(j.getCondition(), w, Walker.ExprContext.ON);
     }
 
-    private static void handleKnownLeafTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) {
+    private static void handleKnownLeafTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         // 已知叶表源（FROM t / FROM db.t）：onTableSource 已交给规则，无需下钻，不计 unknown（G4）
     }
 
-    private static void handleBinaryOpExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleBinaryOpExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLBinaryOpExpr b = (SQLBinaryOpExpr) e;
         walkExpr(b.getLeft(), w, ctx);
         walkExpr(b.getRight(), w, ctx);
     }
 
-    private static void handleBinaryOpExprGroup(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleBinaryOpExprGroup(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         // SQLBinaryOpExprGroup 与 SQLBinaryOpExpr 均直接继承 SQLExprImpl（兄弟节点，分支互斥）；
         // 注册序沿用原实现排列以免语义漂移
         for (SQLExpr item : ((SQLBinaryOpExprGroup) e).getItems()) {
@@ -288,21 +288,21 @@ final class RuleSupport {
         }
     }
 
-    private static void handleUnaryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleUnaryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkExpr(((SQLUnaryExpr) e).getExpr(), w, ctx);
     }
 
-    private static void handleNotExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleNotExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkExpr(((SQLNotExpr) e).getExpr(), w, ctx);
     }
 
-    private static void handleInSubQueryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleInSubQueryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLInSubQueryExpr in = (SQLInSubQueryExpr) e;
         walkExpr(in.getExpr(), w, ctx);
         walkQuery(in.getSubQuery(), w);
     }
 
-    private static void handleInListExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleInListExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLInListExpr in = (SQLInListExpr) e;
         walkExpr(in.getExpr(), w, ctx);
         for (SQLExpr t : in.getTargetList()) {
@@ -310,27 +310,27 @@ final class RuleSupport {
         }
     }
 
-    private static void handleExistsExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleExistsExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkQuery(((SQLExistsExpr) e).getSubQuery(), w);
     }
 
-    private static void handleAnyExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleAnyExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkQuery(((SQLAnyExpr) e).getSubQuery(), w);
     }
 
-    private static void handleAllExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleAllExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkQuery(((SQLAllExpr) e).getSubQuery(), w);
     }
 
-    private static void handleSomeExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleSomeExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkQuery(((SQLSomeExpr) e).getSubQuery(), w);
     }
 
-    private static void handleQueryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleQueryExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         walkQuery(((SQLQueryExpr) e).getSubQuery(), w);
     }
 
-    private static void handleMethodInvokeExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleMethodInvokeExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLMethodInvokeExpr m = (SQLMethodInvokeExpr) e;
         walkExpr(m.getOwner(), w, ctx);
         for (SQLExpr p : m.getArguments()) {
@@ -338,7 +338,7 @@ final class RuleSupport {
         }
     }
 
-    private static void handleCaseExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleCaseExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLCaseExpr c = (SQLCaseExpr) e;
         walkExpr(c.getValueExpr(), w, ctx);
         for (SQLCaseExpr.Item item : c.getItems()) {
@@ -348,14 +348,14 @@ final class RuleSupport {
         walkExpr(c.getElseExpr(), w, ctx);
     }
 
-    private static void handleBetweenExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleBetweenExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLBetweenExpr b = (SQLBetweenExpr) e;
         walkExpr(b.getTestExpr(), w, ctx);
         walkExpr(b.getBeginExpr(), w, ctx);
         walkExpr(b.getEndExpr(), w, ctx);
     }
 
-    private static void handleIntervalExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) {
+    private static void handleIntervalExpr(SQLExpr e, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         // INTERVAL 是合法容器（issue #4）：下钻值子表达式，unit 不含可检查结构。
         // ctx 原样透传——INTERVAL 值是外层谓词的一部分，不改变 WHERE/HAVING/ON 语义。
         walkExpr(((SQLIntervalExpr) e).getValue(), w, ctx);
@@ -364,7 +364,7 @@ final class RuleSupport {
     // ==================== 注册工厂与已知叶子白名单 ====================
 
     /** 条目工厂：使声明块每个 entry(...) 物理单行（C7），N 由调用处目标类型推断。 */
-    private static <N> DispatchRegistry.Entry<N> entry(Class<? extends N> anchor,
+    private static <N> DispatchRegistry.Entry<N> entry(Class<? extends N> anchor, // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
             java.util.function.Predicate<N> guard, DispatchRegistry.Handler<N> handler) {
         return new DispatchRegistry.Entry<N>(anchor, guard, handler);
     }

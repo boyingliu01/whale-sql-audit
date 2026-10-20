@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * C1 集成测试：DruidDataSource + H2(mysql 模式) 真实 filter 链。
@@ -555,6 +556,7 @@ class WhaleAuditFilterIntegrationTest {
     // ---------- 场景 9：8 线程混合查询 p99 延迟基准（记录口径） ----------
 
     @Test
+    @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void p99LatencyBaselineWithEightThreads() throws Exception {
         Harness h = harness("s9", null, "");
         initTable(h);

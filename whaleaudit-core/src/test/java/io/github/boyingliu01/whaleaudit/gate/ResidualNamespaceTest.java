@@ -54,15 +54,6 @@ class ResidualNamespaceTest {
             "(?i)\\.(png|jpe?g|gif|ico|jar|class|zip|gz|tar|pdf|woff2?|ttf|eot)$");
 
     /** 带原始行号的行（哨兵剥离后仍可准确定位）。 */
-    private static final class SrcLine {
-        final int no;
-        final String text;
-
-        SrcLine(int no, String text) {
-            this.no = no;
-            this.text = text;
-        }
-    }
 
     /** 从测试工作目录向上定位同时含两模块子目录的仓库根；找不到即失败（fail-closed）。 */
     private static Path repoRoot() throws IOException {
@@ -146,15 +137,7 @@ class ResidualNamespaceTest {
             String line = all.get(i);
             boolean hasStart = line.contains(SENTINEL_START);
             boolean hasEnd = line.contains(SENTINEL_END);
-            if (hasStart && hasEnd) {
-                fail("malformed sentinels (start and end on one line): " + f);
-            }
-            if (hasStart && inWhitelist) {
-                fail("nested sentinel start while already inside whitelist: " + f);
-            }
-            if (hasEnd && !inWhitelist) {
-                fail("sentinel end without start: " + f);
-            }
+            validateSentinels(f, hasStart, hasEnd, inWhitelist);
             if (hasStart) {
                 inWhitelist = true;
                 continue;
@@ -171,6 +154,19 @@ class ResidualNamespaceTest {
             fail("unclosed sentinel start at EOF: " + f);
         }
         return result;
+    }
+
+    /** 哨兵形态校验：同行首尾、嵌套起、孤立止三种畸形均直接失败。 */
+    private static void validateSentinels(Path f, boolean hasStart, boolean hasEnd, boolean inWhitelist) {
+        if (hasStart && hasEnd) {
+            fail("malformed sentinels (start and end on one line): " + f);
+        }
+        if (hasStart && inWhitelist) {
+            fail("nested sentinel start while already inside whitelist: " + f);
+        }
+        if (hasEnd && !inWhitelist) {
+            fail("sentinel end without start: " + f);
+        }
     }
 
     @Test
@@ -220,5 +216,17 @@ class ResidualNamespaceTest {
         assertTrue(offenders.isEmpty(),
                 () -> "malformed new-coordinate literals found (" + offenders.size() + "):\n"
                         + String.join("\n", offenders));
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private static final class SrcLine {
+        final int no;
+        final String text;
+
+        SrcLine(int no, String text) {
+            this.no = no;
+            this.text = text;
+        }
     }
 }

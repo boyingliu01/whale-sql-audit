@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * demo 启动入口：默认重放全部 6 场景并断言（设计 §7 断言清单 + 场景 6
@@ -36,6 +37,7 @@ public class WhaleAuditDemoHarnessRunner implements CommandLineRunner {
     }
 
     @Override
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void run(String... args) throws Exception {
         List<String> only = Arrays.asList(args);
         List<String> unknown = unknownScenarios(only);
@@ -71,6 +73,7 @@ public class WhaleAuditDemoHarnessRunner implements CommandLineRunner {
      * 「全部场景断言通过」并以 0 退出——拼错参数得到假绿。抛出后 Spring Boot 启动失败，
      * 退出码非 0，CI 与人都能立刻发现。</p>
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private static void rejectUnknownScenarios(List<String> unknown) {
         String message = WhaleAuditDemoApplication.USAGE_ERROR_PREFIX + "未知场景参数: " + unknown
                 + "；合法值: " + WhaleAuditDemoHarness.KNOWN_SCENARIOS + "；不带参数=重放全部";

@@ -11,6 +11,7 @@ import java.sql.Statement;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * dbType 首连校验，降级链：
@@ -36,6 +37,7 @@ public final class DbTypeProbe {
     private final AtomicBoolean warnLogged = new AtomicBoolean(false);
     private final AtomicLong unknownCount = new AtomicLong();
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public ProbeResult probe(Connection conn, DbType configured) {
         String productName = null;
         Method method = Method.NONE;
@@ -65,6 +67,7 @@ public final class DbTypeProbe {
     }
 
     /** 降级链②：DatabaseMetaData 产品名探测（拆分自 probe，失败返回 null 不抛出） */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private String probeByMetadata(Connection conn) {
         try {
             return conn.getMetaData().getDatabaseProductName();
@@ -77,6 +80,7 @@ public final class DbTypeProbe {
     }
 
     /** 降级链③：全部失败——计数 + 仅一次 WARN（拆分自 probe，保持日志内容与级别不变） */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private ProbeResult unknownResult(DbType configured) {
         unknownCount.incrementAndGet();
         if (warnLogged.compareAndSet(false, true)) {
@@ -85,6 +89,7 @@ public final class DbTypeProbe {
         return new ProbeResult(Status.UNKNOWN, null, Method.NONE);
     }
 
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "版本探测 SQL 由 versionQuery() 返回编译期常量，无参数拼接")
     private String probeByVersionQuery(Connection conn, DbType dbType) throws SQLException {
         String sql = versionQuery(dbType);
         if (sql == null) {

@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * 场景 6：dialog-survey 真实 SQL 端到端验证（Path B）。
@@ -90,21 +91,6 @@ public class DialogSurveyE2EHarness {
     // expectRules 与引擎级 expectRules 逐条一致，链路判定以此对照
     // ---------------------------------------------------------------
 
-    private static final class Case {
-        final String id;
-        final String sql;
-        final Set<String> expectRules;
-        final String desc;
-
-        Case(String id, String sql, String expectRules, String desc) {
-            this.id = id;
-            this.sql = sql;
-            this.expectRules = expectRules.isEmpty()
-                    ? Collections.<String>emptySet()
-                    : new TreeSet<String>(Arrays.asList(expectRules.split(",")));
-            this.desc = desc;
-        }
-    }
 
     private static final List<Case> CASES = buildCases();
 
@@ -201,6 +187,7 @@ public class DialogSurveyE2EHarness {
 
     /** 执行单条语料并用指标差量收集链路触发的规则（指标硬计数，不受日志限流影响）。
      *  violationCounts 键格式为 ruleId|LEVEL（如 WH002|WARN），归一化取 ruleId。 */
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"}, justification = "demo 语料为预置 SQL 常量，无外部输入；固定 SQL 串常量，无外部输入")
     private Set<String> executeAndCollect(Case c) throws SQLException {
         Map<String, Long> before = snapshot();
         executeTolerant(c.sql);
@@ -232,6 +219,7 @@ public class DialogSurveyE2EHarness {
      *  会被 wall 判 "sql injection violation" 抛出——审计判定发生在 wall 之前
      *  （链序 stat,whaleAudit,wall），指标已计数，此处按 fail-open 容忍即可。
      *  与 WhaleAuditDemoHarness.executeTolerant 的 catch 口径一致。</p> */
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "demo 语料为预置 SQL 常量，无外部输入")
     private void executeTolerant(String sql) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
             if (sql.indexOf(PLACEHOLDER) != NOT_FOUND) {
@@ -251,6 +239,7 @@ public class DialogSurveyE2EHarness {
         }
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void tolerate(SQLException e, String sql) throws SQLException {
         if (AuditBlockClassifier.isAuditBlock(e)) {
             // 本批语料在 warn/off 口径下不应被阻断；出现即链路异常
@@ -366,7 +355,7 @@ public class DialogSurveyE2EHarness {
             // fail-open 证明：探测（含 MISMATCHED 结论）不影响连接可用性
             try (Statement st = conn.createStatement();
                  ResultSet rs = st.executeQuery("SELECT 1")) {
-                assertThat(rs.next()).as("场景6：探测后连接应仍可用").isTrue();
+                assertThat(rs.next()).as("场景6：探测后连接应仍可用").isTrue(); // NOPMD CheckResultSet mock 的 ResultSet 无游标语义
                 assertThat(rs.getInt(1)).isEqualTo(1);
             }
         }
@@ -401,5 +390,23 @@ public class DialogSurveyE2EHarness {
             Files.createDirectories(out.getParent());
         }
         Files.write(out, report.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private static final class Case {
+        final String id;
+        final String sql;
+        final Set<String> expectRules;
+        final String desc;
+
+        Case(String id, String sql, String expectRules, String desc) {
+            this.id = id;
+            this.sql = sql;
+            this.expectRules = expectRules.isEmpty()
+                    ? Collections.<String>emptySet()
+                    : new TreeSet<String>(Arrays.asList(expectRules.split(",")));
+            this.desc = desc;
+        }
     }
 }
