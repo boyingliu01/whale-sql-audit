@@ -14,6 +14,7 @@ import com.alibaba.druid.sql.ast.expr.SQLExistsExpr;
 import com.alibaba.druid.sql.ast.expr.SQLInListExpr;
 import com.alibaba.druid.sql.ast.expr.SQLInSubQueryExpr;
 import com.alibaba.druid.sql.ast.expr.SQLIntervalExpr;
+import com.alibaba.druid.sql.ast.expr.SQLIntegerExpr;
 import com.alibaba.druid.sql.ast.expr.SQLMethodInvokeExpr;
 import com.alibaba.druid.sql.ast.expr.SQLNotExpr;
 import com.alibaba.druid.sql.ast.expr.SQLQueryExpr;
@@ -33,6 +34,8 @@ import com.alibaba.druid.sql.ast.statement.SQLTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQuery;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQueryTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
+import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
+import com.alibaba.druid.sql.dialect.postgresql.ast.expr.PGTypeCastExpr;
 
 import java.util.List;
 
@@ -110,6 +113,9 @@ final class RuleSupport {
      * 目标表与 WHERE。SELECT 列表表达式不进入 onExpr（WH002 自行扫描 select items）。
      */
     static void walkStatement(SQLStatement root, Walker w) {
+        if (root == null) {
+            return;
+        }
         if (!STATEMENT_DISPATCH.dispatch(root, w, Walker.ExprContext.OTHER)) {
             // 未识别的语句根（DDL/方言语句等）：规则不下钻，计入覆盖审计（G4）
             RuleAuditHook.notifyUnknownNode(root.getClass());
@@ -120,7 +126,38 @@ final class RuleSupport {
         if (select == null) {
             return;
         }
+        walkWithSubQuery(select, w);
         walkQueryNode(select.getQuery(), w);
+    }
+
+    /**
+     * 下钻 CTE（{@code WITH ... AS (...)}）的每个子查询定义。
+     *
+     * <p><b>为什么必须在这里下钻</b>：Druid 把 WITH 子句挂在 {@link SQLSelect#getWithSubQuery()}
+     * 上，而 {@code SQLSelectQuery} 一侧完全看不到它。遍历骨架原先只走 {@code select.getQuery()}，
+     * 于是 {@code WITH x AS (SELECT * FROM t) SELECT id FROM x} 里的 CTE 体既不被规则判定、
+     * 也不产生 unknownNodes 计数——属于"静默漏判"（规则以为检查过了，实际从未执行）。
+     * 挂在 {@code walkQuery} 入口可以覆盖全部形态：SELECT 根、INSERT-SELECT 的查询体、
+     * 子查询表源、IN/EXISTS 子查询、UNION 分支等，因为所有 SELECT 都经由这里进入。</p>
+     *
+     * <p><b>两种 CTE 条目</b>（实测 Druid 1.2.25）：</p>
+     * <ul>
+     *   <li>查询型 {@code WITH x AS (SELECT ...)} → {@link SQLWithSubqueryClause.Entry#getSubQuery()}
+     *       非 null，递归 {@link #walkQuery}；嵌套 WITH 由递归自然处理。</li>
+     *   <li>数据修改型（PG）{@code WITH x AS (DELETE ...)} → {@code getSubQuery()} 为 <b>null</b>，
+     *       语句在 {@link SQLWithSubqueryClause.Entry#getReturningStatement()} 上。必须单独走
+     *       {@link #walkStatement}，否则 {@code WITH x AS (DELETE FROM t)} 的 WH001 仍然漏判。</li>
+     * </ul>
+     */
+    private static void walkWithSubQuery(SQLSelect select, Walker w) {
+        SQLWithSubqueryClause with = select.getWithSubQuery();
+        if (with == null) {
+            return;
+        }
+        for (SQLWithSubqueryClause.Entry entry : with.getEntries()) {
+            walkQuery(entry.getSubQuery(), w);
+            walkStatement(entry.getReturningStatement(), w);
+        }
     }
 
     static void walkQueryNode(SQLSelectQuery q, Walker w) {
@@ -340,7 +377,7 @@ final class RuleSupport {
      * isInstance 语义即叶判定机制本身）；条目锚点↔白名单交叉方向由
      * DispatchRegistryInvariantTest 锁定（b-ii）。包私有供该守卫直读。
      */
-    static final java.util.List<Class<? extends SQLObject>> KNOWN_LEAF_TYPES =
+    static final List<Class<? extends SQLObject>> KNOWN_LEAF_TYPES =
             java.util.Collections.unmodifiableList(
                     java.util.Arrays.<Class<? extends SQLObject>>asList(
                             com.alibaba.druid.sql.ast.expr.SQLLiteralExpr.class,
@@ -395,12 +432,45 @@ final class RuleSupport {
         }
     }
 
-    /** SQLLimit 是否为字面量整数 */
+    /**
+     * 取表达式的字面量整数值；非字面量返回 null。
+     *
+     * <p>只认裸 {@code SQLIntegerExpr} 会漏掉等价形态，实测漏判案例：
+     * {@code LIMIT 10 OFFSET 20000::bigint}（PG cast，AST 是 {@code PGTypeCastExpr}
+     * 包着整数）取不到值 → WH005 静默放过。此处剥掉 cast 包裹后再取整数。</p>
+     *
+     * <p>实测括号形态（{@code OFFSET (20000)}）Druid 已自行规整为裸 {@code SQLIntegerExpr}，
+     * 无需额外处理。</p>
+     */
     static Long literalValue(SQLExpr e) {
-        if (e instanceof com.alibaba.druid.sql.ast.expr.SQLIntegerExpr) {
-            return ((com.alibaba.druid.sql.ast.expr.SQLIntegerExpr) e).getNumber().longValue();
+        SQLExpr inner = unwrapLiteral(e);
+        if (inner instanceof SQLIntegerExpr) {
+            return ((SQLIntegerExpr) inner).getNumber().longValue();
         }
         return null;
+    }
+
+    /**
+     * 剥掉类型转换包裹，返回最内层表达式。
+     *
+     * <p>覆盖两种 cast 节点：标准 {@link SQLCastExpr}（{@code CAST(x AS t)}）与
+     * PG 方言 {@code PGTypeCastExpr}（{@code x::t}）。循环而非递归：{@code x::bigint::int8}
+     * 这类多重 cast 一层层剥，深度由 SQL 长度自然有界。</p>
+     */
+    private static SQLExpr unwrapLiteral(SQLExpr e) {
+        SQLExpr cur = e;
+        while (true) {
+            if (cur instanceof SQLCastExpr) {
+                cur = ((SQLCastExpr) cur).getExpr();
+            } else if (cur instanceof PGTypeCastExpr) {
+                cur = ((PGTypeCastExpr) cur).getExpr();
+            } else {
+                return cur;
+            }
+            if (cur == null) {
+                return null;
+            }
+        }
     }
 
     /** 遍历回调：默认全部空实现，规则按需覆写 */

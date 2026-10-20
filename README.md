@@ -102,20 +102,25 @@ try {
 
 > 补偿控制说明：上述 ❌ 项以**线下审查**作为库级旁路补偿控制，whaleAudit 不宣称覆盖。
 
-### 2.1 语法覆盖边界（重要，2026-10-20 全量扫描实测）
+### 2.1 语法覆盖边界（2026-10-20 全量扫描 + 0.3.4 修复后的现状）
 
-规则的遍历骨架只对**它认识的容器节点**下钻。以下语法目前**不被规则检查**，接入前须知：
+规则的遍历骨架只对**它认识的容器节点**下钻。当前状态：
 
 | 语法 | 状态 | 观测信号 |
 |---|---|---|
-| `WITH ... AS (...)` 公共表表达式（CTE） | ❌ **不检查**，且**无 unknownNodes 信号**（静默跳过） | 无 |
+| `WITH ... AS (...)` 公共表表达式（CTE，查询型） | ✅ **已检查**（0.3.4 修复：`RuleSupport.walkWithSubQuery`） | — |
+| `WITH ... AS (DELETE/UPDATE ...)` 数据修改型 CTE（PG） | ⚠️ 下钻已接入，但 WH001 是语句根型规则拿不到 → **仍不检查** | 无 |
+| `RETURNING *`（PG）的 UPDATE / INSERT 投影 | ✅ **已检查**（0.3.4 修复：WH002 直接读 DML 的 returning 列表） | — |
+| `RETURNING *`（PG）的 **DELETE** 投影 | ❌ 仍不检查（Druid `PGDeleteStatement` 无结构化访问器） | 无 |
 | `MERGE INTO ... USING ...` | ❌ 不检查 | ✅ 有 `SQLMergeStatement` 计入 `UnknownNodeCounts` |
-| `RETURNING *`（PG）的 select 列表部分 | ❌ WH002 不检查（`ReturningStripper` 会剥掉 RETURNING 再解析） | 无（但 `ParseRecoveredCount` 会增长） |
 | 表值函数 / `VALUES` 表源 / `LATERAL` 子查询 | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
 
-其中 **CTE 的静默跳过风险最高**：`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不会报 WH002，
-且日志上看不出任何异常。已知跟踪项，修复计划见 `docs/quality-scan-2026-10-20.md`。
-**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
+0.3.4 之前的 CTE 是**静默跳过**（`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不报 WH002，
+日志上也无信号）；现已能正确判定且方言无关（PG/MySQL/Oracle/SQLServer 一致），
+回归见 `CteTraversalTest` / `ReturningStarTest` / `DeepPaginationLiteralFormsTest`。
+
+**剩余缺口（声明已知，不宣称覆盖）**：数据修改型 CTE 的 WH001、DELETE 的 `RETURNING *`、
+MERGE、表值函数/LATERAL。**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
 ### 阶段 0 拦截面核验 Checklist
 
@@ -235,7 +240,7 @@ parity 基线更新动线：判定变化经评审确认后，本地执行
 ## 7. 测试与构建
 
 ```bash
-# core 全量测试（478 例，含治理 + 回归用例集）
+# core 全量测试（521 例，含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
 # demo 测试（Spring Boot 上下文装配 + 6 场景断言重放）
@@ -258,7 +263,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5 # 单场景
 
 退出码语义：`0`=全部断言通过；非 `0`=失败（拼错场景名会明确报错并列出合法值，**不会**静默跳过全部场景）。
 
-当前 core 覆盖率基线（mvn verify 产出）：**行 86.2%、分支 74.5%、指令 88.0%**。
+当前 core 覆盖率基线（mvn verify 产出）：**行 86.3%、分支 74.7%、指令 88.0%**。
 
 ### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
 

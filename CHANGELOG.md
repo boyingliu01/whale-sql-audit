@@ -8,16 +8,38 @@ All notable changes to whaleAudit will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- **CTE（`WITH` 子句）整体漏判（P0）**：`RuleSupport.walkQuery` 原先只走 `select.getQuery()`，
+  而 Druid 把 WITH 子句挂在 `SQLSelect.getWithSubQuery()` 上，导致 CTE 体既不被规则判定、
+  也不产生 unknownNodes 计数——**静默漏判**。`WITH x AS (SELECT * FROM t) SELECT id FROM x`
+  此前零告警，现正确报 WH002，且 PG/MySQL/Oracle/SQLServer 四方言一致。
+  同时下钻 PG 数据修改型 CTE 的 `Entry.getReturningStatement()` 分支
+  （其 `getSubQuery()` 为 null，仅走前者会漏）。回归：`CteTraversalTest`（13 例）
+- **`RETURNING *` 投影漏判（P1）**：`RETURNING *` 的投影在 DML 语句根上，不产生
+  `SQLSelectQueryBlock`，WH002 的 `onQueryBlock` 回调看不到它。实测 Druid 能正常解析并保留该列表
+  （`recovered=false`、`PGUpdateStatement.getReturning()` 返回 `[*]`），故属可检而非不可避免。
+  WH002 现直接读 UPDATE/INSERT 的 returning 列表。回归：`ReturningStarTest`（6 例）
+- **WH005 深分页漏判 cast 包裹的 OFFSET（P1）**：`RuleSupport.literalValue` 只认裸
+  `SQLIntegerExpr`，`OFFSET 20000::bigint`（`PGTypeCastExpr`）/ `CAST(20000 AS BIGINT)` 取不到值
+  而静默放过。现剥掉 cast 包裹（含多重 cast）后再取字面量。回归：`DeepPaginationLiteralFormsTest`（8 例）
 - **demo 未知场景参数静默通过（假绿）**：`java -jar whaleaudit-demo.jar scenario99` 此前不报错、不跑任何场景，
   却打印「全部场景断言通过」并以退出码 0 结束（`shouldRun()` 对未知场景名直接返回 false，且无参数校验）。
   现增加 `WhaleAuditDemoHarness.KNOWN_SCENARIOS` 白名单校验，非法参数打印合法值后以非 0 退出码终止
   （消息带 `[用法错误]` 前缀，便于与断言失败区分）。退出码语义：`0`=全部通过，非 0=失败。
   新增 `DemoScenarioArgsTest`（7 例）锁定该行为
 
+### Known limitations
+- 数据修改型 CTE（`WITH x AS (DELETE ...)`）的 WH001 仍不判定：下钻已接入，但 WH001 是**语句根型**
+  规则（`check()` 内 `root instanceof` 自行判定，不消费 Walker 回调），该类 CTE 的语句根是 SELECT。
+  修复需让 DML 型节点回传给规则（架构改动），另行评估
+- PG `DELETE ... RETURNING *` 仍不判定：`PGDeleteStatement` 无 `getReturning()` 结构化访问器
+  （RETURNING 仅保留在 `toString()` 中），拿不到列表即跳过，不臆造违规
+- `MERGE`、表值函数 / `VALUES` / `LATERAL` 表源仍不检查（MERGE 与表值函数类有 `UnknownNodeCounts` 信号）
+
 ### Changed
 - 文档与代码对齐（2026-10-20 全量质量扫描发现，详见 `docs/quality-scan-2026-10-20.md`）：
   使用手册版本头 0.3.1.0→0.3.3.0、jar 坐标与路径 0.3.0→0.3.3；README/CONTRIBUTING/demo pom 的
-  测试计数 340/404→core 478、场景数 5→6、覆盖率基线更新为实测值（行 86.2%/分支 74.5%/指令 88.0%）
+  测试计数 340/404→core 521、场景数 5→6、覆盖率基线更新为实测值（行 86.3%/分支 74.7%/指令 88.0%）
+- README「语法覆盖边界」重写为修复后的现状表，并显式列出剩余缺口
 - README 与使用手册补充 **commons-lang3 运行时依赖说明**（Druid 1.2.25 `Pair` optional 缺陷导致的有据偏离，
   依赖收敛时不可剔除）
 - **README 新增「语法覆盖边界」小节**：显式声明 CTE、MERGE、`RETURNING *`、表值函数/LATERAL 当前不被规则检查
