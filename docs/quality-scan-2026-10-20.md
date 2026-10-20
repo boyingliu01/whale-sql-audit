@@ -378,3 +378,23 @@ parity 基线零 DIFF 即为佐证。
 覆盖率影响：行 86.4% → **87.7%**，分支 74.9% → **76.1%**，指令 88.1% → **88.9%**。
 （提升主要来自 `WhaleAuditFilter.init` 的 catch 分支与 `destroy`/`rollbackInitFailure`
 的回收路径被真正执行到。）
+### 阶段 C 尾巴：Q-01 静态分析清偿（部分）
+
+在阶段 C 主体完成后，顺带清掉了 Q-01 里几类**低风险、零行为变更**的问题。
+逐项核实后才动手，改动全部有测试兜底：
+
+| 规则 | 修前 | 修后 | 处理方式 |
+|---|---|---|---|
+| `UnusedImportsCheck` | 3 | **0** | 删掉 3 个确实未使用的导入（其中 2 个是本轮重构遗留，属自查自纠） |
+| `GuardLogStatement` | 1 | **0** | `DialogSurveyE2EHarness:260` 的 `LOG.debug` 补 `isDebugEnabled` 守卫 |
+| `ModifiedControlVariableCheck` | 3 | **0** | 2 处增强 for 改用新局部变量承接；1 处 `for + i++` 改 `while` 显式推进 |
+| lizard 超阈函数 | 5 | **4** | 把 `ExemptionsParser` 的 `quoted`(CCN 10→7) 与 `parseString`(CCN 16→6) 拆成小方法 |
+
+**总 error 级：82 → 71。** 剩余 71 项里 69 项是 `InnerTypeLastCheck`（内部类未置于类末尾），
+属纯风格且改动面覆盖近百个文件，风险收益比不划算，留待阶段 D；
+另 2 项 `RegexpSinglelineJavaCheck` 在测试里打印诊断信息，是有意为之。
+
+**一个值得记录的观察**：修 `ExemptionsParser` 时，lizard 因"整文件重扫"暴露出
+`parseString` 的 CCN 16 是**早就存在**的——它从未进过门禁视野，因为门禁只扫变更文件。
+这说明"增量门禁"会系统性地漏掉既有债务，与 Q-05（静态分析不进 CI）叠加后，
+债务只会在有人恰好改到那个文件时才被看见。已并入 Q-05 的改进建议。
