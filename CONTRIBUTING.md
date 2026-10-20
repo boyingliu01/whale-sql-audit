@@ -20,13 +20,13 @@ mvn -B -ntp verify
 mvn -B -ntp -pl whaleaudit-core test
 ```
 
-全部测试必须通过才可合并。当前测试基线见 README（404+）。
+全部测试必须通过才可合并。当前测试基线见 README（core 478 + demo 9）。
 
 ## 3. 项目结构
 
 ```
 whaleaudit-core/   # Filter/SPI/规则/缓存/配置/指标（运行时库）
-whaleaudit-demo/   # Spring Boot 2.7 + H2 可重放 harness（5 场景，CI 可跑）
+whaleaudit-demo/   # Spring Boot 2.7 + H2 可重放 harness（6 场景，CI 可跑）
 docs/              # 使用手册
 ```
 

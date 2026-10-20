@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.3.1.0（覆盖收敛与 probe 放宽）· 更新日期：2026-10-10
+> 版本：0.3.3.0（dialog-survey 验证 + RETURNING 解析恢复）· 更新日期：2026-10-20
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -30,7 +30,7 @@
 |---|---|
 | Java | 编译 target 1.8，**任意 ≥ 8 的运行时均可**（CI 以 JDK 21 验证） |
 | 连接池 | **Alibaba Druid ≥ 1.2.25**（以 1.2.25 验证）——必须使用 Druid 才能接入 |
-| 日志 | SLF4J 1.7.x（应用里通常已有） |
+| 日志 | SLF4J 1.7.36（应用里通常已有；1.7.x 系列均可） |
 
 ### 2.2 获取 jar
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.3.0/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.3.3/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.3.0.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.3.3.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,20 +51,29 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.3.0</version>
+    <version>0.3.3</version>
 </dependency>
 ```
 
-运行时传递依赖只有 Druid 和 SLF4J，无其他负担。
+运行时传递依赖为 **Druid 1.2.25 + SLF4J 1.7.36 + commons-lang3 3.12.0**。
+
+> commons-lang3 并非多余依赖：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 方法体内
+> 使用了 `org.apache.commons.lang3.tuple.Pair`，但 Druid 把这个依赖声明为 `optional`。缺少它时，
+> 特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）会抛
+> `NoClassDefFoundError`。**做依赖收敛/mvn dependency:analyze 时请勿剔除 commons-lang3。**
 
 ### 2.4 验证安装是否成功（不接入也能跑）
 
 ```bash
-# 构建 demo 后运行：5 个场景全部自动断言，失败退出码非 0（场景 5 为分阶段治理端到端）
+# 构建 demo 后运行：6 个场景全部自动断言，失败退出码非 0
+# （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar            # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.0.jar scenario5  # 只看治理流程
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar            # 全部 6 场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5  # 只看治理流程
 ```
+
+退出码语义：`0`=全部断言通过；非 `0`=失败。拼错场景名会明确报错并列出
+合法值（`scenario1`~`scenario6`），**不会**静默跳过全部场景。
 
 ---
 
