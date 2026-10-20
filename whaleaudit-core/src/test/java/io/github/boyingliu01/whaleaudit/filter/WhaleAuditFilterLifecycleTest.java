@@ -3,7 +3,6 @@ package io.github.boyingliu01.whaleaudit.filter;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * {@link WhaleAuditFilter} 生命周期与 fail-open 回归（R-04）。
@@ -23,35 +22,31 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  */
 class WhaleAuditFilterLifecycleTest {
 
+    /** 各用例复用的实例：放在字段上避免为"捕获可变局部变量"而写匿名内部类 */
+    private WhaleAuditFilter filter;
+
     /** 未 init 直接 destroy：不应抛异常（Druid 关闭路径可能先 destroy 后 init 失败） */
     @Test
     void destroyWithoutInitDoesNotThrow() {
-        WhaleAuditFilter filter = new WhaleAuditFilter();
-        assertThatCode(new org.assertj.core.api.ThrowableAssert.ThrowingCallable() {
-            @Override
-            public void call() {
-                filter.destroy();
-            }
-        }).doesNotThrowAnyException();
+        filter = new WhaleAuditFilter();
+        filter.destroy();
+        // 走到这里即通过
     }
 
     /** destroy 重复调用应幂等，第二次不抛异常 */
     @Test
     void destroyIsIdempotent() {
-        final WhaleAuditFilter filter = new WhaleAuditFilter();
+        filter = new WhaleAuditFilter();
         filter.destroy();
-        assertThatCode(new org.assertj.core.api.ThrowableAssert.ThrowingCallable() {
-            @Override
-            public void call() {
-                filter.destroy();
-            }
-        }).doesNotThrowAnyException();
+        // 第二次调用若抛异常，本用例会直接失败
+        filter.destroy();
+        assertThat(filter.getMetrics()).isNull();
     }
 
     /** 未初始化时 getMetrics / getGovernanceController 返回 null 而非抛异常 */
     @Test
     void gettersOnUninitializedFilterReturnNull() {
-        WhaleAuditFilter filter = new WhaleAuditFilter();
+        filter = new WhaleAuditFilter();
         assertThat(filter.getMetrics()).isNull();
         assertThat(filter.getGovernanceController()).isNull();
     }
@@ -59,41 +54,30 @@ class WhaleAuditFilterLifecycleTest {
     /**
      * fail-open：init 传 null DataSourceProxy。
      *
-     * <p>Data source 为 null 时 {@code getConnectProperties()} 走 null 分支，
+     * <p>DataSource 为 null 时 {@code getConnectProperties()} 走 null 分支，
      * 正常情况下 loader 仍能构建（用 classpath 默认配置）。但即便某天这里开始抛异常，
      * {@code init} 也必须吞掉——它就是设计上的安全网。本测试锁定"绝不向调用方抛"。</p>
      */
     @Test
     void initWithNullDataSourceNeverThrows() {
-        final WhaleAuditFilter filter = new WhaleAuditFilter();
-        assertThatCode(new org.assertj.core.api.ThrowableAssert.ThrowingCallable() {
-            @Override
-            public void call() {
-                filter.init(null);
-            }
-        }).doesNotThrowAnyException();
+        filter = new WhaleAuditFilter();
+        filter.init(null);
         // 无论 init 成功与否，销毁都必须安全
-        assertThatCode(new org.assertj.core.api.ThrowableAssert.ThrowingCallable() {
-            @Override
-            public void call() {
-                filter.destroy();
-            }
-        }).doesNotThrowAnyException();
+        filter.destroy();
+        assertThat(filter.getMetrics()).isNull();
     }
 
     /**
-     * fail-open：初始化失败后 filter 仍处于"全部放行"状态。
+     * destroy 后 filter 不残留可继续拦截的状态。
      *
-     * <p>判据：初始化失败时 {@code loader} 被置 null，后续所有 lookups 走 fail-open 分支。
-     * 这里用 null DataSourceProxy 触发正常初始化，再 destroy，验证 loader 被清空
-     * ——destroy 后不应残留任何会继续拦截的状态。</p>
+     * <p>判据：初始化失败/销毁后 {@code loader} 被置 null，后续所有 lookups 走
+     * fail-open 分支；metrics 与治理控制器也应已摘除。</p>
      */
     @Test
     void afterDestroyFilterHoldsNoBlockingState() {
-        WhaleAuditFilter filter = new WhaleAuditFilter();
+        filter = new WhaleAuditFilter();
         filter.init(null);
         filter.destroy();
-        // destroy 后 metrics 应已摘除
         assertThat(filter.getMetrics()).isNull();
         assertThat(filter.getGovernanceController()).isNull();
     }
