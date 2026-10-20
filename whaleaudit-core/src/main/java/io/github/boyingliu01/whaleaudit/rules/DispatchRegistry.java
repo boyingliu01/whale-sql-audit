@@ -28,27 +28,7 @@ import java.util.List;
  */
 final class DispatchRegistry<N> {
 
-    /** 处置动作。契约：仅 expr 类条目消费 {@code ctx}；statement/query/tableSource 条目忽略 ctx。 */
-    interface Handler<N> {
-        void handle(N node, RuleSupport.Walker w, RuleSupport.Walker.ExprContext ctx);
-    }
 
-    /** 注册条目：锚定类型 + 可选附加谓词 + 处置动作（谓词型复合条目经 guard 表达，需求 C5）。 */
-    static final class Entry<N> {
-        final Class<? extends N> anchor;
-        final java.util.function.Predicate<N> guard;
-        final Handler<N> handler;
-
-        Entry(Class<? extends N> anchor, java.util.function.Predicate<N> guard, Handler<N> handler) {
-            this.anchor = anchor;
-            this.guard = guard;
-            this.handler = handler;
-        }
-
-        boolean matches(N node) {
-            return anchor.isInstance(node) && (guard == null || guard.test(node));
-        }
-    }
 
     private final List<Entry<N>> entries;
 
@@ -80,5 +60,29 @@ final class DispatchRegistry<N> {
             out.add(e.anchor);
         }
         return Collections.unmodifiableList(out);
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    /** 处置动作。契约：仅 expr 类条目消费 {@code ctx}；statement/query/tableSource 条目忽略 ctx。 */
+    interface Handler<N> {
+        void handle(N node, RuleSupport.Walker w, RuleSupport.Walker.ExprContext ctx);
+    }
+
+    /** 注册条目：锚定类型 + 可选附加谓词 + 处置动作（谓词型复合条目经 guard 表达，需求 C5）。 */
+    static final class Entry<N> {
+        final Class<? extends N> anchor;
+        final java.util.function.Predicate<N> guard;
+        final Handler<N> handler;
+
+        Entry(Class<? extends N> anchor, java.util.function.Predicate<N> guard, Handler<N> handler) {
+            this.anchor = anchor;
+            this.guard = guard;
+            this.handler = handler;
+        }
+
+        boolean matches(N node) {
+            return anchor.isInstance(node) && (guard == null || guard.test(node));
+        }
     }
 }

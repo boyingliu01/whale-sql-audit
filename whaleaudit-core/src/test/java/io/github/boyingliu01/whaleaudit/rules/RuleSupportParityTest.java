@@ -126,7 +126,7 @@ class RuleSupportParityTest {
 
     @Test
     void violationDigestMatchesBaseline() throws Exception {
-        TreeMap<String, String> current = buildCurrentDigests();
+        TreeMap<String, String> current = buildCurrentDigests(); // NOPMD LooseCoupling TreeMap 有意为之，保证摘要生成顺序确定
 
         if (Boolean.getBoolean(REGENERATE_PROPERTY)) {
             requireLocalEnvironment();
@@ -158,8 +158,8 @@ class RuleSupportParityTest {
     }
 
     /** 全量语料 → (sql, dbType) → digest。重复键 fail-fast（设计钉死）。 */
-    private static TreeMap<String, String> buildCurrentDigests() {
-        TreeMap<String, String> digests = new TreeMap<String, String>();
+    private static TreeMap<String, String> buildCurrentDigests() { // NOPMD LooseCoupling TreeMap 有意为之，保证摘要生成顺序确定
+        TreeMap<String, String> digests = new TreeMap<String, String>(); // NOPMD LooseCoupling TreeMap 有意为之，保证摘要生成顺序确定
         for (Object[] issueCase : ISSUE_CORPUS) {
             putDigest(digests, (DbType) issueCase[1], ((String) issueCase[0]).trim());
         }
@@ -169,7 +169,7 @@ class RuleSupportParityTest {
         return digests;
     }
 
-    private static void putDigest(TreeMap<String, String> digests, DbType dbType, String sql) {
+    private static void putDigest(TreeMap<String, String> digests, DbType dbType, String sql) { // NOPMD LooseCoupling TreeMap 有意为之，保证摘要生成顺序确定
         String key = dbType.name() + " :: " + sql;
         String prev = digests.put(key, digestFor(sql, dbType));
         if (prev != null) {
@@ -213,15 +213,6 @@ class RuleSupportParityTest {
 
     // ---------- 语料加载（与 RegressionCasesTest 同源的极简版） ----------
 
-    private static final class Case {
-        final String sql;
-        final DbType dbType;
-
-        Case(String sql, DbType dbType) {
-            this.sql = sql;
-            this.dbType = dbType;
-        }
-    }
 
     private static List<Case> loadRegressionCases() {
         Properties props = new Properties();
@@ -277,7 +268,7 @@ class RuleSupportParityTest {
     }
 
     /** 仅本地再生成用：写出按 key 排序的基线（稳定 diff），并打印条数。 */
-    private static void writeBaseline(TreeMap<String, String> digests) throws IOException {
+    private static void writeBaseline(TreeMap<String, String> digests) throws IOException { // NOPMD LooseCoupling TreeMap 有意为之，保证摘要生成顺序确定
         Properties out = new Properties() {
             @Override
             public synchronized java.util.Enumeration<Object> keys() {
@@ -295,7 +286,19 @@ class RuleSupportParityTest {
         try (java.io.OutputStream os = Files.newOutputStream(BASELINE_PATH)) {
             out.store(os, "rule parity baseline; regenerate locally with -Dparity.regenerate=true only");
         }
-        System.out.println("[RuleSupportParityTest] baseline regenerated: " + digests.size() + " entries -> "
+        System.out.println("[RuleSupportParityTest] baseline regenerated: " + digests.size() + " entries -> " // -@cs[RegexpSinglelineJava] test diagnostic output, prints report for manual review
                 + BASELINE_PATH);
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private static final class Case {
+        final String sql;
+        final DbType dbType;
+
+        Case(String sql, DbType dbType) {
+            this.sql = sql;
+            this.dbType = dbType;
+        }
     }
 }

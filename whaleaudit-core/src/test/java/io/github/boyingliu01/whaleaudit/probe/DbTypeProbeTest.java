@@ -25,6 +25,7 @@ class DbTypeProbeTest {
     private DbTypeProbe probe;
 
     @BeforeEach
+    @SuppressFBWarnings(value = "OBL_UNSATISFIED_OBLIGATION", justification = "Mockito mock 对象，无真实资源需关闭")
     void setUp() throws Exception {
         conn = mock(Connection.class);
         stmt = mock(Statement.class);
@@ -37,7 +38,7 @@ class DbTypeProbeTest {
     }
 
     @Test
-    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "OBL_UNSATISFIED_OBLIGATION", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "测试固定 SQL 串，无注入面；Mockito mock 对象，无真实资源需关闭；固定 SQL 串常量，无外部输入")
     void versionQueryMatched() throws Exception {
         when(stmt.executeQuery(anyString())).thenReturn(rs);
         when(rs.next()).thenReturn(true); // NOPMD CheckResultSet mock 无游标语义
@@ -51,7 +52,7 @@ class DbTypeProbeTest {
     }
 
     @Test
-    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "OBL_UNSATISFIED_OBLIGATION", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "测试固定 SQL 串，无注入面；Mockito mock 对象，无真实资源需关闭；固定 SQL 串常量，无外部输入")
     void markerSetDuringVersionQueryAndClearedAfter() throws Exception {
         final boolean[] markerDuringQuery = {false};
         when(stmt.executeQuery(anyString())).thenAnswer(invocation -> {
@@ -68,7 +69,7 @@ class DbTypeProbeTest {
     }
 
     @Test
-    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "OBL_UNSATISFIED_OBLIGATION", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "测试固定 SQL 串，无注入面；Mockito mock 对象，无真实资源需关闭；固定 SQL 串常量，无外部输入")
     void versionQueryFailsFallsBackToMetadata() throws Exception {
         when(stmt.executeQuery(anyString())).thenThrow(new SQLException("no privilege"));
         when(meta.getDatabaseProductName()).thenReturn("Oracle");
@@ -80,7 +81,7 @@ class DbTypeProbeTest {
     }
 
     @Test
-    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "OBL_UNSATISFIED_OBLIGATION", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "测试固定 SQL 串，无注入面；Mockito mock 对象，无真实资源需关闭；固定 SQL 串常量，无外部输入")
     void mismatchDetectedFromVersionQuery() throws Exception {
         // 0.3.1 起（issue #5）数字开头的版本串（含 "2.2.224 H2" 类）判 MATCHED——
         // 与 TiDB/OceanBase 同属显式接受的放宽面；MISMATCHED 反例改用字母开头产品串
@@ -96,7 +97,7 @@ class DbTypeProbeTest {
     }
 
     @Test
-    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "OBL_UNSATISFIED_OBLIGATION", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "测试固定 SQL 串，无注入面；Mockito mock 对象，无真实资源需关闭；固定 SQL 串常量，无外部输入")
     void mismatchDetectedFromMetadata() throws Exception {
         when(stmt.executeQuery(anyString())).thenThrow(new SQLException("down"));
         when(meta.getDatabaseProductName()).thenReturn("PostgreSQL 15");
@@ -108,7 +109,7 @@ class DbTypeProbeTest {
     }
 
     @Test
-    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "测试固定 SQL 串，无注入面")
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "OBL_UNSATISFIED_OBLIGATION", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "测试固定 SQL 串，无注入面；Mockito mock 对象，无真实资源需关闭；固定 SQL 串常量，无外部输入")
     void allFailReturnsUnknownWithWarnOnceAndCount() throws Exception {
         when(stmt.executeQuery(anyString())).thenThrow(new SQLException("down"));
         when(conn.getMetaData()).thenThrow(new SQLException("down"));

@@ -30,87 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ViolationReporterParityTest {
 
     /** 上报路径抽象：在给定时刻驱动一次上报，返回是否实际输出日志。 */
-    private interface Trigger {
-        boolean hit();
-
-        /** 该路径的 suppressedBefore 日志事件来源（whale.audit.violation / whale.audit.parse）。 */
-        ListAppender<ILoggingEvent> appender();
-
-        /** 仅摘除本 Trigger 挂载的 appender 实例（按引用，不污染其他测试）。 */
-        void detachSelf();
-    }
 
     /** 三场景共享的时钟脚本执行结果（Java 8 兼容，不用 record）。 */
-    private static final class Outcome {
-        private final List<Boolean> hits;
-        private final List<Long> suppressedBefore;
 
-        private Outcome(List<Boolean> hits, List<Long> suppressedBefore) {
-            this.hits = hits;
-            this.suppressedBefore = suppressedBefore;
-        }
-
-        private List<Boolean> hits() {
-            return hits;
-        }
-
-        private List<Long> suppressedBefore() {
-            return suppressedBefore;
-        }
-    }
-
-    private enum PathKind {
-        /** report(Violation) 路径：限流键 ruleId|dbType|fingerprint */
-        REPORT {
-            @Override
-            Trigger triggerFor(ViolationReporter reporter) {
-                final ListAppender<ILoggingEvent> appender = attach("whale.audit.violation");
-                final Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.violation");
-                return new Trigger() {
-                    @Override
-                    public boolean hit() {
-                        return reporter.report(violation());
-                    }
-
-                    @Override
-                    public ListAppender<ILoggingEvent> appender() {
-                        return appender;
-                    }
-
-                    @Override
-                    public void detachSelf() {
-                        logger.detachAppender(appender);
-                    }
-                };
-            }
-        },
-        /** reportParseFailure(sql, reason) 路径：限流键 NegativeCache.keyOf(sql) */
-        PARSE_FAILURE {
-            @Override
-            Trigger triggerFor(ViolationReporter reporter) {
-                final ListAppender<ILoggingEvent> appender = attach("whale.audit.parse");
-                final Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.parse");
-                return new Trigger() {
-                    @Override
-                    public boolean hit() {
-                        return reporter.reportParseFailure("SELECRT * FORM t", "parse error");
-                    }
-
-                    @Override
-                    public ListAppender<ILoggingEvent> appender() {
-                        return appender;
-                    }
-
-                    @Override
-                    public void detachSelf() {
-                        logger.detachAppender(appender);
-                    }
-                };
-            }
-        };
-
-        abstract Trigger triggerFor(ViolationReporter reporter);
-    }
 
     private static final String SUPPRESSED_BEFORE_MARKER = "suppressedBefore=";
 
@@ -187,5 +109,92 @@ class ViolationReporterParityTest {
         appender.start();
         logger.addAppender(appender);
         return appender;
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private enum PathKind {
+        /** report(Violation) 路径：限流键 ruleId|dbType|fingerprint */
+        REPORT {
+            @Override
+            Trigger triggerFor(ViolationReporter reporter) {
+                final ListAppender<ILoggingEvent> appender = attach("whale.audit.violation");
+                final Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.violation");
+                return new Trigger() {
+                    @Override
+                    public boolean hit() {
+                        return reporter.report(violation());
+                    }
+
+                    @Override
+                    public ListAppender<ILoggingEvent> appender() {
+                        return appender;
+                    }
+
+                    @Override
+                    public void detachSelf() {
+                        logger.detachAppender(appender);
+                    }
+                };
+            }
+        },
+        /** reportParseFailure(sql, reason) 路径：限流键 NegativeCache.keyOf(sql) */
+        PARSE_FAILURE {
+            @Override
+            Trigger triggerFor(ViolationReporter reporter) {
+                final ListAppender<ILoggingEvent> appender = attach("whale.audit.parse");
+                final Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.parse");
+                return new Trigger() {
+                    @Override
+                    public boolean hit() {
+                        return reporter.reportParseFailure("SELECRT * FORM t", "parse error");
+                    }
+
+                    @Override
+                    public ListAppender<ILoggingEvent> appender() {
+                        return appender;
+                    }
+
+                    @Override
+                    public void detachSelf() {
+                        logger.detachAppender(appender);
+                    }
+                };
+            }
+        };
+
+        abstract Trigger triggerFor(ViolationReporter reporter);
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private static final class Outcome {
+        private final List<Boolean> hits;
+        private final List<Long> suppressedBefore;
+
+        private Outcome(List<Boolean> hits, List<Long> suppressedBefore) {
+            this.hits = hits;
+            this.suppressedBefore = suppressedBefore;
+        }
+
+        private List<Boolean> hits() {
+            return hits;
+        }
+
+        private List<Long> suppressedBefore() {
+            return suppressedBefore;
+        }
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private interface Trigger {
+        boolean hit();
+
+        /** 该路径的 suppressedBefore 日志事件来源（whale.audit.violation / whale.audit.parse）。 */
+        ListAppender<ILoggingEvent> appender();
+
+        /** 仅摘除本 Trigger 挂载的 appender 实例（按引用，不污染其他测试）。 */
+        void detachSelf();
     }
 }

@@ -205,9 +205,9 @@ final class ExemptionsParser {
             throw fail(lineNo, "reviewBy 必须是 ISO 日期（yyyy-MM-dd）：\"" + current[3] + "\"");
         }
         try {
-            LocalDate.parse(current[3]);
+            LocalDate.parse(current[3]); // NOPMD UselessOperationOnImmutable parse 仅作校验，返回值有意丢弃
         } catch (DateTimeParseException e) {
-            throw fail(lineNo, "reviewBy 不是合法日期：" + current[3]);
+            throw fail(lineNo, "reviewBy 不是合法日期：" + current[3]); // NOPMD PreserveStackTrace 有意保留/转发原始异常，首因不丢失
         }
     }
 

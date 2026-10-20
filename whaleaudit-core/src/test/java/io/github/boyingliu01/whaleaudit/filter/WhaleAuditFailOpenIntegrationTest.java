@@ -94,7 +94,7 @@ class WhaleAuditFailOpenIntegrationTest {
                 // 但初始化已失败 → filter 处于全放行态，必须不被拦截、也不报错
                 ResultSet rs = st.executeQuery("SELECT * FROM fo");
                 try {
-                    assertThat(rs.next()).as("fail-open 下查询应正常返回数据").isTrue();
+                    assertThat(rs.next()).as("fail-open 下查询应正常返回数据").isTrue(); // NOPMD CheckResultSet mock 的 ResultSet 无游标语义
                     assertThat(rs.getInt(1)).isEqualTo(1);
                 } finally {
                     rs.close();

@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * {@link RuleAuditHook} 多数据源隔离回归（P-01）。
@@ -33,14 +34,6 @@ class RuleAuditHookTest {
         RuleAuditHook.notifyUnknownNode(String.class);
     }
 
-    private static final class Recorder implements RuleAuditHook.Listener {
-        final List<String> seen = Collections.synchronizedList(new ArrayList<String>());
-
-        @Override
-        public void onUnknownNode(String nodeType) {
-            seen.add(nodeType);
-        }
-    }
 
     // ---------- 核心：多数据源互不覆盖 ----------
 
@@ -118,6 +111,7 @@ class RuleAuditHookTest {
     // ---------- fail-open：单个 listener 抛异常不影响其他 ----------
 
     @Test
+    @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void throwingListenerDoesNotBreakOthers() {
         RuleAuditHook.setListener("bad", new RuleAuditHook.Listener() {
             @Override
@@ -196,5 +190,16 @@ class RuleAuditHookTest {
 
         assertThat(defaultRec.seen).hasSize(1);
         assertThat(keyed.seen).hasSize(1);
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    private static final class Recorder implements RuleAuditHook.Listener {
+        final List<String> seen = Collections.synchronizedList(new ArrayList<String>());
+
+        @Override
+        public void onUnknownNode(String nodeType) {
+            seen.add(nodeType);
+        }
     }
 }

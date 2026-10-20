@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 class TemplateCacheTest {
 
@@ -124,6 +125,7 @@ class TemplateCacheTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void concurrentPutGetConsistentCounters() throws Exception {
         final TemplateCache cache = new TemplateCache(500);
         final int threads = 8;

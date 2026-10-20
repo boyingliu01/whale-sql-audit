@@ -116,7 +116,7 @@ abstract class AbstractDialogSurveyScanTest {
                         cases.size(), matched, mismatches.size(), blindspots));
 
         String reportText = report.toString();
-        System.out.println(reportText);
+        System.out.println(reportText); // -@cs[RegexpSinglelineJava] test diagnostic output, prints report for manual review
         Path out = Paths.get(reportPath());
         Files.createDirectories(out.getParent());
         Files.write(out, reportText.getBytes(StandardCharsets.UTF_8));
@@ -170,8 +170,10 @@ abstract class AbstractDialogSurveyScanTest {
             if (in == null) {
                 throw new IllegalStateException("扫描语料缺失: " + resource);
             }
-            Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8);
-            props.load(reader);
+            // Reader 与 in 同域管理：关闭 reader 即关闭底层流，避免"包装器持有未关闭流"的形态
+            try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                props.load(reader);
+            }
         }
         Map<String, String[]> raw = new TreeMap<String, String[]>();
         for (String key : props.stringPropertyNames()) {

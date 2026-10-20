@@ -25,24 +25,6 @@ public final class SqlParser {
     }
 
     /** 解析结果：语句列表 + 是否走了 RETURNING 剥离恢复（观测用）。 */
-    public static final class ParseResult {
-        private final List<SQLStatement> statements;
-        private final boolean recovered;
-
-        ParseResult(List<SQLStatement> statements, boolean recovered) {
-            this.statements = statements;
-            this.recovered = recovered;
-        }
-
-        public List<SQLStatement> getStatements() {
-            return statements;
-        }
-
-        /** true = 直接解析失败、剥离顶层 RETURNING 后重试成功 */
-        public boolean isRecovered() {
-            return recovered;
-        }
-    }
 
     /**
      * 两段式解析：先直接解析；失败且含顶层 RETURNING 时剥离重试。
@@ -66,7 +48,7 @@ public final class SqlParser {
                         return new ParseResult(SQLUtils.parseStatements(stripped, dbType), true);
                     } catch (Exception retryFailure) {
                         // 剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）
-                        throw original;
+                        throw original; // NOPMD PreserveStackTrace 有意保留/转发原始异常，首因不丢失
                     }
                 }
             }
@@ -86,5 +68,26 @@ public final class SqlParser {
             throw new IllegalArgumentException("expect single statement but got " + statements.size());
         }
         return statements.get(0);
+    }
+
+    // ---------- 嵌套类型（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    public static final class ParseResult {
+        private final List<SQLStatement> statements;
+        private final boolean recovered;
+
+        ParseResult(List<SQLStatement> statements, boolean recovered) {
+            this.statements = statements;
+            this.recovered = recovered;
+        }
+
+        public List<SQLStatement> getStatements() {
+            return statements;
+        }
+
+        /** true = 直接解析失败、剥离顶层 RETURNING 后重试成功 */
+        public boolean isRecovered() {
+            return recovered;
+        }
     }
 }

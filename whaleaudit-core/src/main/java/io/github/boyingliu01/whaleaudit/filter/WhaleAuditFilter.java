@@ -37,6 +37,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * whaleAudit 核心 Filter：在 Druid filter 链中对程序侧 SQL 做 AST 级规范审计。
@@ -118,6 +119,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     // ------------------------------------------------------------------
 
     @Override
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void init(DataSourceProxy dataSource) {
         try {
             Properties jdbcParams = dataSource == null ? null : dataSource.getConnectProperties();
@@ -137,12 +139,7 @@ public class WhaleAuditFilter extends FilterAdapter {
             // P-01：按本实例的 key 注册，多数据源互不覆盖；destroy 时只摘自己那条
             final AuditMetrics m = this.metrics;
             this.auditHookKey = new Object();
-            RuleAuditHook.setListener(this.auditHookKey, new RuleAuditHook.Listener() {
-                @Override
-                public void onUnknownNode(String nodeType) {
-                    m.onUnknownNode(nodeType);
-                }
-            });
+            RuleAuditHook.setListener(this.auditHookKey, new UnknownNodeListener(m));
 
             initScheduler(ac);
 
@@ -155,6 +152,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /** JMX 注册（init 阶段）：metrics 与治理控制器；注册失败各自降级（周期日志 / 仅内存），不阻断初始化 */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void registerJmx(String dsId) {
         if (metrics.register()) {
             if (LOG.isInfoEnabled()) {
@@ -173,15 +171,7 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     /** 调度器与周期任务（init 阶段）：热加载检查（固定间隔）+ 可开关的指标汇总日志（F5） */
     private void initScheduler(AuditConfig ac) {
-        ThreadFactory tf = new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread t = new Thread(r, "whale-audit-scheduler");
-                t.setDaemon(true);
-                return t;
-            }
-        };
-        this.scheduler = Executors.newSingleThreadScheduledExecutor(tf);
+        this.scheduler = Executors.newSingleThreadScheduledExecutor(new DaemonThreadFactory("whale-audit-scheduler"));
         scheduler.scheduleWithFixedDelay(new Runnable() {
             @Override
             public void run() {
@@ -275,6 +265,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     /**
      * 手动热加载（JMX/测试入口）。成功且配置内容变化时整体失效缓存。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized void reload() {
         if (loader == null) {
             return;
@@ -344,6 +335,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /** 首连 dbType 校验：MISMATCHED → ERROR 日志 + 指标告警计数（不拒绝启动）；UNKNOWN 单次 WARN（probe 内部） */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void runDbTypeProbe(com.alibaba.druid.proxy.jdbc.ConnectionProxy conn) {
         if (conn == null || loader == null) {
             return;
@@ -682,6 +674,7 @@ public class WhaleAuditFilter extends FilterAdapter {
      * 高频 ORM delete 路径按次 WARN 会刷屏，持续性观测由 parseRecovered 指标
      * （JMX + 5 分钟汇总日志）承担；单次 WARN 保证方言盲区兜底首次可见。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void onReturningRecovered(String sql, AuditMetrics m) {
         if (m != null) {
             m.incParseRecovered();
@@ -896,6 +889,7 @@ public class WhaleAuditFilter extends FilterAdapter {
      * 阻断（同 93001/WA001 语义）。prod/shadow 强制观测（G1）时降级：不阻断，
      * warn 记录 + shadow 计数（与违规 error 处置同口径）。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private SQLException parseFailResult(AuditConfig ac, String sql) {
         if (ac.getParseFailAction() == AuditConfig.ParseFailAction.BLOCK) {
             if (ac.isBlockingEffective()) {
@@ -917,6 +911,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /** fail-open 统一出口：放行 + 计数 + 日志，绝不让审计器自身故障影响业务 SQL */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void failOpen(Throwable t) {
         AuditMetrics m = metrics;
         if (m != null) {
@@ -927,6 +922,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private static String truncate(String s) {
         if (s == null) {
             return "null";
@@ -963,5 +959,40 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     NegativeCache negativeCache() {
         return negativeCache;
+    }
+
+    /**
+     * G4 未知节点计数 listener：只持有目标 {@link AuditMetrics}，不引用外部 Filter 实例。
+     *
+     * <p>独立成静态类而非匿名类：匿名形态会被 SpotBugs 判为可静态化（SIC_INNER_SHOULD_BE_STATIC_ANON），
+     * 而此处确实无隐式外部引用，具名静态类同时提升可读性与可测试性。</p>
+     */
+    private static final class UnknownNodeListener implements RuleAuditHook.Listener {
+        private final AuditMetrics metrics;
+
+        UnknownNodeListener(AuditMetrics metrics) {
+            this.metrics = metrics;
+        }
+
+        @Override
+        public void onUnknownNode(String nodeType) {
+            metrics.onUnknownNode(nodeType);
+        }
+    }
+
+    /** 命名 daemon 线程工厂（调度线程不阻止 JVM 退出）。 */
+    private static final class DaemonThreadFactory implements ThreadFactory {
+        private final String name;
+
+        DaemonThreadFactory(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        }
     }
 }

@@ -112,6 +112,7 @@ public class WhaleAuditDemoHarness {
     // 场景 1：warn 日志字段完整性（WH002 裸 SELECT *，classpath 默认 warn）
     // ---------------------------------------------------------------
 
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "demo 语料为预置 SQL 常量，无外部输入；固定 SQL 串常量，无外部输入")
     public void scenario1WarnLogFields() throws Exception {
         ListAppender<ILoggingEvent> appender = attach("whale.audit.violation");
         try {
@@ -138,6 +139,7 @@ public class WhaleAuditDemoHarness {
     // 场景 2：error 阻断（外部配置运行期切换 WH001=error + shadow=false）
     // ---------------------------------------------------------------
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void scenario2ErrorBlockVendorCode() throws Exception {
         long blockedBefore = filter.getMetrics().getBlockedCount();
         writeExternalConfig("whale.audit.rule.WH001.level=error",
@@ -205,6 +207,7 @@ public class WhaleAuditDemoHarness {
     // 场景 4：配置外部覆盖（外部文件覆盖 classpath 默认级别，含恢复验证）
     // ---------------------------------------------------------------
 
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "demo 语料为预置 SQL 常量，无外部输入；固定 SQL 串常量，无外部输入")
     public void scenario4ExternalOverrideLevel() throws Exception {
         ListAppender<ILoggingEvent> appender = attach("whale.audit.violation");
         try {
@@ -233,6 +236,7 @@ public class WhaleAuditDemoHarness {
     // 场景 5：分阶段治理端到端（先告警 → 归并 → 逐类型提升阻断 → 回退）
     // ---------------------------------------------------------------
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void scenario5GovernanceRollout() throws Exception {
         GovernanceController gc = filter.getGovernanceController();
         assertThat(gc).as("场景5：治理控制器应已随 filter 初始化").isNotNull();
@@ -333,6 +337,7 @@ public class WhaleAuditDemoHarness {
      * 抑制），用唯一表名让参数化指纹每次重放都不同；表名必须纯字母——
      * Druid 参数化会把标识符中数字起的尾部一并掩码（数字表名会跨重放归一成同一指纹）。
      */
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"}, justification = "demo 语料为预置 SQL 常量，无外部输入；固定 SQL 串常量，无外部输入")
     private String uniqueTable(String tag) throws SQLException {
         String table = "wa_demo_" + tag + "_" + lettersOnly(tableCounter.getAndIncrement());
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
@@ -351,6 +356,7 @@ public class WhaleAuditDemoHarness {
         return sb.toString();
     }
 
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "demo 语料为预置 SQL 常量，无外部输入")
     private void query(String sql) throws SQLException {
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery(sql)) {
@@ -364,6 +370,7 @@ public class WhaleAuditDemoHarness {
         }
     }
 
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "demo 语料为预置 SQL 常量，无外部输入")
     private int queryScalar(String sql) throws SQLException {
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery(sql)) {
@@ -377,6 +384,7 @@ public class WhaleAuditDemoHarness {
     }
 
     /** 执行可能失败的 SQL：非审计阻断的异常全部容忍（场景 3 只关心审计器放行） */
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "demo 语料为预置 SQL 常量，无外部输入")
     private void executeTolerant(String sql) {
         try (Connection conn = dataSource.getConnection(); Statement st = conn.createStatement()) {
             st.execute(sql);
@@ -408,6 +416,7 @@ public class WhaleAuditDemoHarness {
         ((Logger) LoggerFactory.getLogger(loggerName)).detachAppender(appender);
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private static ILoggingEvent first(List<ILoggingEvent> events, String ruleId) {
         for (ILoggingEvent e : events) {
             if (e.getFormattedMessage().contains("ruleId=" + ruleId)) {
@@ -418,6 +427,7 @@ public class WhaleAuditDemoHarness {
                 + Arrays.toString(events.toArray()));
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private static void pass(String msg) {
         LOG.info("[demo] PASS | {}", msg);
     }

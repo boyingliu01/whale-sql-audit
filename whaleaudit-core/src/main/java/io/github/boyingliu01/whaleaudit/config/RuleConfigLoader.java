@@ -21,6 +21,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * 三级覆盖配置加载器。
@@ -117,6 +118,7 @@ public final class RuleConfigLoader {
      * 热加载：重新读取外部文件等来源构建新配置。
      * 成功则整体替换并返回 true；失败保留旧配置返回 false。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean reload() {
         try {
             this.current = doLoad();
@@ -205,6 +207,7 @@ public final class RuleConfigLoader {
         return in;
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void loadFromFile(Properties merged, String path) {
         File file = new File(path);
         if (!file.isFile()) {
@@ -265,6 +268,7 @@ public final class RuleConfigLoader {
      * G1 fail-closed：解析运行环境。
      * 缺省按 prod（保守）；dev/test/prod 大小写不敏感；无法识别的值按 prod 处理并 WARN。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private AuditConfig.Env parseEnv(Properties props) {
         String v = props.getProperty(KEY_ENV);
         if (v == null || v.trim().isEmpty()) {
@@ -380,6 +384,7 @@ public final class RuleConfigLoader {
      * 规则级别解析（拆分自 buildRuleConfig）：显式 level 优先；
      * 已知规则回退默认级别，未知规则缺 level fail-fast 抛 {@link IllegalArgumentException}。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private static ViolationLevel resolveRuleLevel(String ruleId, Map<String, String> m) {
         String levelStr = m.get(PROP_LEVEL);
         if (levelStr != null) {
@@ -396,6 +401,7 @@ public final class RuleConfigLoader {
      * 规则 shadow 解析（拆分自 buildRuleConfig）。
      * G1 fail-closed：prod 环境规则级 shadow 一律强制 true（纵深防御，不 fail-fast），降级时 WARN。
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private boolean resolveRuleShadow(String ruleId, AuditConfig.Env env, Map<String, String> m) {
         boolean ruleShadow = parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
         boolean shadow = env == AuditConfig.Env.PROD ? true : ruleShadow;

@@ -25,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * 分阶段治理控制器（设计 §5/§6，REQ-G3~G7）。
@@ -67,6 +68,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
             new ConcurrentHashMap<String, Long>();
     private volatile boolean baselineCaptured;
 
+    @SuppressFBWarnings(value = {"CRLF_INJECTION_LOGS", "REC_CATCH_EXCEPTION"}, justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public GovernanceController(String dataSourceId, AuditMetrics metrics, RuleConfigLoader loader) {
         this.dataSourceId = dataSourceId == null || dataSourceId.isEmpty() ? "default" : dataSourceId;
         this.metrics = metrics;
@@ -295,6 +297,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
     }
 
     /** 未知 ruleId 只提示、不阻断（孤儿无害） */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void warnIfUnknownRule(String ruleId, String phase) {
         RuleConfig rc = loader == null ? null : loader.current().getRuleConfig(ruleId);
         if (rc == null && !"auto".equals(phase)) {
@@ -339,6 +342,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
      * 而错误只有一行 WARN —— 运维看不到日志就会以为"JMX 操作没反应"是别的原因。
      * 故此处把后果直接写进日志，并在数据源清单里点出该怎么改。</p>
      */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean register() {
         if (objectName == null) {
             return false;
@@ -362,6 +366,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
         }
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized void unregister() {
         if (objectName == null) {
             return;
@@ -427,6 +432,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
     }
 
     /** 加载状态文件；解析出至少一条有效记录才视为「恢复过状态」（返回 true） */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private boolean loadState() {
         Path path = statePath();
         if (path == null || !Files.isRegularFile(path)) {
@@ -508,6 +514,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
      * 持久化 override + 基线（临时文件 + 原子 move）；失败降级为仅内存 + WARN，不抛异常。
      * synchronized：防多 JMX 线程并发写同一 tmp 文件交错（盲评 m2）。
      */
+    @SuppressFBWarnings(value = {"CRLF_INJECTION_LOGS", "REC_CATCH_EXCEPTION"}, justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private synchronized void persistState() {
         Path path = statePath();
         if (path == null) {

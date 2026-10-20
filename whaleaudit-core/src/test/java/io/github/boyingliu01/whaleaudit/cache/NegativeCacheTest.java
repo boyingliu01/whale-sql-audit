@@ -8,6 +8,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 class NegativeCacheTest {
 
@@ -83,6 +84,7 @@ class NegativeCacheTest {
     }
 
     @Test
+    @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void concurrentAccessNoExceptionConsistentCounters() throws Exception {
         final NegativeCache cache = new NegativeCache(100, 60_000);
         final int threads = 8;

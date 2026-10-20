@@ -41,14 +41,9 @@ public final class ReturningStripper {
         int i = 0;
         while (i < n) {
             char c = sql.charAt(i);
-            if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
-                i = skipLineComment(sql, i);
-            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-                i = skipBlockComment(sql, i);
-            } else if (c == '\'' || c == '"' || c == '`') {
-                i = skipQuoted(sql, i, c);
-            } else if (c == '$') {
-                i = skipDollarQuoted(sql, i);
+            int skipped = skipNonStructural(sql, i, c);
+            if (skipped >= 0) {
+                i = skipped;
             } else if (c == ';') {
                 // 保守守卫：分号后还有非空白内容 = 多语句，截断会丢语句，放弃恢复；
                 // 仅尾部终止分号（其后全空白）时放行
@@ -75,6 +70,29 @@ public final class ReturningStripper {
             }
         }
         return null;
+    }
+
+    /**
+     * 跳过不参与结构判定的片段（注释、引号串、美元引用），返回跳过后的下标。
+     *
+     * <p>这些片段内部的括号/分号/RETURNING 关键字都不应影响结构判定，因此必须先整体跳过。
+     * 返回 -1 表示当前位置不是这类片段，由调用方继续按结构字符处理。</p>
+     */
+    private static int skipNonStructural(String sql, int i, char c) {
+        final int n = sql.length();
+        if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+            return skipLineComment(sql, i);
+        }
+        if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+            return skipBlockComment(sql, i);
+        }
+        if (c == '\'' || c == '"' || c == '`') {
+            return skipQuoted(sql, i, c);
+        }
+        if (c == '$') {
+            return skipDollarQuoted(sql, i);
+        }
+        return -1;
     }
 
     /** from 起是否存在非空白字符。 */

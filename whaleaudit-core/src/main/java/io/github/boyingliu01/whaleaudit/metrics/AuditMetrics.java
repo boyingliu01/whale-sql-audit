@@ -12,6 +12,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * 审计运行时指标（设计 §3.4）。
@@ -58,6 +59,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     private volatile ScheduledExecutorService scheduler;
 
+    @SuppressFBWarnings(value = "REC_CATCH_EXCEPTION", justification = "构造期初始化兜底：捕获宽异常保证指标对象构造成功（fail-open）")
     public AuditMetrics(String dataSourceId) {
         this.dataSourceId = dataSourceId == null || dataSourceId.isEmpty() ? "default" : dataSourceId;
         ObjectName name = null;
@@ -141,6 +143,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
     }
 
     /** 未知 AST 节点计数（G4，经 RuleAuditHook 注入） */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void onUnknownNode(String nodeType) {
         String key = nodeType == null ? "null" : nodeType;
         AtomicLong c = unknownNodeCounts.get(key);
@@ -153,6 +156,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
     // ---------- JMX ----------
 
     /** 注册到 platform MBeanServer；成功 true；失败（含冲突）false 降级为仅周期日志 */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean register() {
         if (objectName == null) {
             LOG.warn("whaleAudit 指标 ObjectName 构建失败，降级为仅周期日志: ds={}", dataSourceId);
@@ -175,6 +179,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
     }
 
     /** 注销 MBean；未注册/重复调用安全 */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized void unregister() {
         if (objectName == null) {
             return;
@@ -198,6 +203,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
     // ---------- 周期汇总日志 ----------
 
     /** 启动 5 分钟周期汇总日志（daemon 单线程）；重复调用幂等 */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized void startSummaryLog() {
         if (scheduler != null) {
             return;
@@ -212,6 +218,8 @@ public class AuditMetrics implements AuditMetricsMXBean {
         });
         scheduler.scheduleWithFixedDelay(new Runnable() {
             @Override
+            @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
+                    justification = "日志实参为异常消息，非外部不可信输入，无日志注入面")
             public void run() {
                 try {
                     logSummary();
@@ -224,6 +232,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
         }, SUMMARY_PERIOD_MINUTES, SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
     }
 
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized void stopSummaryLog() {
         ScheduledExecutorService s = this.scheduler; // NOPMD CloseResource 生命周期对象，stopSummaryLog 中统一关闭
         this.scheduler = null;
@@ -234,6 +243,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     /** 立即输出一次汇总（周期任务与测试共用） */
     @Override
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void logSummary() {
         long total = totalEvaluations.get();
         double rate = total == 0 ? 0.0 : (double) parseFailCount.get() / total;

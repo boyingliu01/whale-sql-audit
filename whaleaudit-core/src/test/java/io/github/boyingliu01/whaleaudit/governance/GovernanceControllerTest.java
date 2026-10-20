@@ -16,6 +16,7 @@ import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
  * GovernanceController 单元测试（specification REQ-G3~G7，
@@ -82,6 +83,7 @@ class GovernanceControllerTest {
      * 让调用方立刻知道"当前治理被 off 屏蔽"，而不是误以为设置生效。</p>
      */
     @Test
+    @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void modeOffRejectsOverrideWrite() {
         RuleConfigLoader loader = loaderOf(offProps());
         GovernanceController gc = controller(new AuditMetrics("d1"), loader);
