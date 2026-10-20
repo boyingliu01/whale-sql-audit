@@ -280,6 +280,11 @@ setRuleGovernance("WH001", "auto")       // 清除 override，恢复跟随配置
 
 `whale.audit.governance.mode=off`（默认值）——屏蔽一切治理行为，包括运行期 JMX override。
 
+off 模式下调用 `setRuleGovernance(...)` 设置 `baseline`/`enforced` 会**直接抛
+`IllegalStateException`**（而不是写入一个永不生效的值）。这是有意为之：off 期间写入的 override
+既不生效又会无界累积，运维容易误以为设置成功。需要设置请先把 `governance.mode` 切到
+`baseline`/`enforced`；`auto`（清除 override）在 off 下始终可用。
+
 ---
 
 ## 6. 运维与排障
@@ -292,6 +297,13 @@ setRuleGovernance("WH001", "auto")       // 清除 override，恢复跟随配置
 | `whale.audit:type=Governance,ds=<dsId>` | 治理四步操作（§5） |
 
 多数据源靠 `whale.audit.dataSourceId` 区分（默认 `default`）；JMX 注册失败自动降级为仅周期日志，不影响业务。
+
+> ⚠️ **多数据源必须为每个连接池配置不同的 `dataSourceId`。**
+>
+> MBean 名称内嵌 `dataSourceId`，两个连接池若配了相同的值，**后注册的那个会失败**，
+> 该数据源将**永久无法通过 JMX 做治理操作**（切治理阶段、清基线等全部失效，治理只能按
+> 内存态运行），而日志里只有一行 WARN。这类问题在实际排查中常被误判成"JMX 操作没反应"，
+> 所以务必在配置阶段就保证 `dataSourceId` 唯一。
 
 ### 6.2 关键指标（Metrics MXBean）
 

@@ -244,22 +244,76 @@ public class GovernanceController implements GovernanceControllerMXBean {
         if (ruleId == null || ruleId.trim().isEmpty()) {
             throw new IllegalArgumentException("ruleId 不能为空");
         }
+        String p = parsePhase(phase);
+        rejectIfGovernanceOff(p, ruleId);
+        applyOverride(ruleId, p);
+        // S10：未知 ruleId 容忍（孤儿无害），但提示可能的拼写错误（走查 C m3）
+        warnIfUnknownRule(ruleId, p);
+        persistState();
+    }
+
+    /** 解析并校验治理阶段入参，返回小写规范值 */
+    private static String parsePhase(String phase) {
         String p = phase == null ? "" : phase.trim().toLowerCase(Locale.ROOT);
-        if ("enforced".equals(p)) {
-            overrides.put(ruleId, RuleGovernance.ENFORCED);
-        } else if ("baseline".equals(p)) {
-            overrides.put(ruleId, RuleGovernance.BASELINE);
-        } else if ("auto".equals(p)) {
-            overrides.remove(ruleId); // 清除 override，恢复跟随文件配置
-        } else {
+        if (!"enforced".equals(p) && !"baseline".equals(p) && !"auto".equals(p)) {
             throw new IllegalArgumentException("治理阶段非法值: " + phase + "（支持 baseline/enforced/auto）");
         }
-        // S10：未知 ruleId 容忍（孤儿无害），但提示可能的拼写错误（走查 C m3）
+        return p;
+    }
+
+    /**
+     * G-01：governance.mode=off 时拒绝写入 override。
+     *
+     * <p>off 模式下 {@link #resolveEffectiveLevel} 直接返回 {@code rc.getLevel()}，完全不看
+     * overrides——写进去的值永远不生效。但原实现仍照写不误，于是运维通过 JMX 一次次调
+     * {@code setRuleGovernance} 都"成功"了却没有任何效果，overrides 无限累积
+     * （只有显式传 auto 才能清掉，而运维通常不知道要这么做）。</p>
+     *
+     * <p>这里显式拒绝（而非静默丢弃）：让调用方立刻知道"当前治理被 off 屏蔽"，
+     * 而不是误以为设置生效。{@code auto} 例外放行——它是清除动作，必须始终可用，
+     * 否则 off 期间遗留的 override 在切回 baseline/enforced 后会立刻复活。</p>
+     */
+    private void rejectIfGovernanceOff(String phase, String ruleId) {
+        if ("auto".equals(phase) || !isGovernanceOff()) {
+            return;
+        }
+        throw new IllegalStateException(
+                "当前 governance.mode=off，治理阶段被整体屏蔽，override 不会生效，已拒绝写入规则 "
+                        + ruleId + " 的 override。如确需设置，请先把 governance.mode 切到 baseline 或 enforced"
+                        + "（可用 \"auto\" 清除历史 override）。");
+    }
+
+    /** 写入 / 清除单规则的运行期 override */
+    private void applyOverride(String ruleId, String phase) {
+        if ("enforced".equals(phase)) {
+            overrides.put(ruleId, RuleGovernance.ENFORCED);
+        } else if ("baseline".equals(phase)) {
+            overrides.put(ruleId, RuleGovernance.BASELINE);
+        } else {
+            overrides.remove(ruleId); // 清除 override，恢复跟随文件配置
+        }
+    }
+
+    /** 未知 ruleId 只提示、不阻断（孤儿无害） */
+    private void warnIfUnknownRule(String ruleId, String phase) {
         RuleConfig rc = loader == null ? null : loader.current().getRuleConfig(ruleId);
-        if (rc == null && !"auto".equals(p)) {
+        if (rc == null && !"auto".equals(phase)) {
             LOG.warn("whaleAudit setRuleGovernance 规则 {} 不在当前规则集中（override 已记录，孤儿无害）", ruleId);
         }
-        persistState();
+    }
+
+    /** 当前 governance.mode 是否为 off（无配置时 AuditConfig 默认即 off） */
+    private boolean isGovernanceOff() {
+        if (loader == null) {
+            return false;
+        }
+        RuleConfigLoader.LoadedConfig lc = loader.current();
+        AuditConfig ac = lc == null ? null : lc.getAuditConfig();
+        if (ac == null) {
+            return false;
+        }
+        GovernanceMode mode = ac.getGovernanceMode();
+        return mode == null || mode == GovernanceMode.OFF;
     }
 
     @Override
@@ -276,7 +330,15 @@ public class GovernanceController implements GovernanceControllerMXBean {
     // JMX（REQ-G7）
     // ------------------------------------------------------------------
 
-    /** 注册 JMX；失败（含 ObjectName 冲突）降级返回 false，不抛异常不阻断 */
+    /**
+     * 注册 JMX；失败（含 ObjectName 冲突）降级返回 false，不抛异常不阻断。
+     *
+     * <p><b>冲突后果必须显式告知（G-02）</b>：MBean 名称内嵌 {@code dataSourceId}，
+     * 因此只有两个数据源配置了<b>相同的 dataSourceId</b> 时才冲突。此时后注册者失败，
+     * 该数据源将<b>永久无法通过 JMX 做治理操作</b>（切 phase / 调基线等都走 MBean），
+     * 而错误只有一行 WARN —— 运维看不到日志就会以为"JMX 操作没反应"是别的原因。
+     * 故此处把后果直接写进日志，并在数据源清单里点出该怎么改。</p>
+     */
     public synchronized boolean register() {
         if (objectName == null) {
             return false;
@@ -286,9 +348,11 @@ public class GovernanceController implements GovernanceControllerMXBean {
             server.registerMBean(this, objectName);
             return true;
         } catch (javax.management.InstanceAlreadyExistsException e) {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit 治理 JMX 注册冲突（可能同 ds 重复注册）: {}", objectName);
-            }
+            LOG.warn("whaleAudit 治理 JMX 注册冲突，本数据源将无法通过 JMX 做治理操作"
+                    + "（切治理阶段/清基线等会失效），治理仍按内存态运行。"
+                    + "原因：另一个数据源使用了相同的 dataSourceId。"
+                    + "修复：为每个连接池配置不同的 whale.audit.dataSourceId。ObjectName={}",
+                    objectName);
             return false;
         } catch (Exception e) {
             if (LOG.isWarnEnabled()) {

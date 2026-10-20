@@ -72,9 +72,43 @@ class GovernanceControllerTest {
         RuleConfig wh001 = loader.current().getRuleConfig("WH001"); // level=ERROR, governance=ENFORCED(off 默认)
 
         assertThat(gc.resolveEffectiveLevel(wh001, ac)).isEqualTo(ViolationLevel.ERROR);
-        // mode=off 屏蔽一切运行期 override（AC-102）
-        gc.setRuleGovernance("WH001", "baseline");
+    }
+
+    /**
+     * mode=off 时运行期 override 被拒绝（AC-102 / G-01）。
+     *
+     * <p>修复前是"写进去但被 off 屏蔽"——写入侧照单全收，overrides 无限累积且永不生效
+     * （只有显式 auto 才能清，运维通常不知道）。修复后改为写入时直接拒绝，
+     * 让调用方立刻知道"当前治理被 off 屏蔽"，而不是误以为设置生效。</p>
+     */
+    @Test
+    void modeOffRejectsOverrideWrite() {
+        RuleConfigLoader loader = loaderOf(offProps());
+        GovernanceController gc = controller(new AuditMetrics("d1"), loader);
+        AuditConfig ac = loader.current().getAuditConfig();
+        RuleConfig wh001 = loader.current().getRuleConfig("WH001");
+
+        assertThatThrownBy(new org.assertj.core.api.ThrowableAssert.ThrowingCallable() {
+            @Override
+            public void call() {
+                gc.setRuleGovernance("WH001", "baseline");
+            }
+        }).isInstanceOf(IllegalStateException.class).hasMessageContaining("governance.mode=off");
+        // 拒绝后配置级别仍不变
         assertThat(gc.resolveEffectiveLevel(wh001, ac)).isEqualTo(ViolationLevel.ERROR);
+        // 且确实没有污染 overrides
+        assertThat(gc.getRuleGovernance("WH001")).isEqualTo("enforced");
+    }
+
+    /** off 模式下 auto（清除动作）必须始终可用，否则历史 override 无法清理 */
+    @Test
+    void modeOffStillAllowsAutoToClearOverride() {
+        RuleConfigLoader loader = loaderOf(offProps());
+        GovernanceController gc = controller(new AuditMetrics("d1"), loader);
+
+        // 不抛异常即为通过
+        gc.setRuleGovernance("WH001", "auto");
+        assertThat(gc.getRuleGovernance("WH001")).isEqualTo("enforced");
     }
 
     @Test
