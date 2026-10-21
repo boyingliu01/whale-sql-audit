@@ -100,12 +100,7 @@ public class Whale002BareSelectStar implements WhaleRule {
     /** 单个投影表达式是裸 * 则记一条违规（{@code t.*} 带 owner 属明确指定表，不算违规） */
     private static void addIfBareStar(SQLExpr expr, RuleConfig cfg, DbType dbType, List<Violation> violations) {
         if (expr instanceof SQLAllColumnExpr && ((SQLAllColumnExpr) expr).getOwner() == null) {
-            violations.add(Violation.builder()
-                    .ruleId(ID)
-                    .level(cfg.getLevel())
-                    .dbType(dbType)
-                    .violationDesc("SELECT 列表存在裸 *（未指定列清单），建议改为显式列")
-                    .build());
+            violations.add(RuleSupport.violation(ID, cfg, dbType, "SELECT 列表存在裸 *（未指定列清单），建议改为显式列"));
         }
     }
 }

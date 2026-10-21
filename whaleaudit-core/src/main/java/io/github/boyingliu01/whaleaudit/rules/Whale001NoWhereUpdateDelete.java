@@ -89,12 +89,6 @@ public class Whale001NoWhereUpdateDelete implements WhaleRule {
         if (dml instanceof SQLDeleteStatement && ((SQLDeleteStatement) dml).getWhere() != null) {
             return null;
         }
-        return Violation.builder()
-                .ruleId(ID)
-                .level(cfg.getLevel())
-                .dbType(dbType)
-                .tables(tables)
-                .violationDesc(action + " 语句缺少 WHERE 条件，涉及表: " + tables)
-                .build();
+        return RuleSupport.violationWithTables(ID, cfg, dbType, tables, action + " 语句缺少 WHERE 条件，涉及表: " + tables);
     }
 }

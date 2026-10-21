@@ -41,18 +41,31 @@ public final class SqlParser {
         try {
             return new ParseResult(SQLUtils.parseStatements(sql, dbType), false);
         } catch (Exception original) {
-            if (dbType == DbType.postgresql) {
-                String stripped = ReturningStripper.stripTopLevelReturning(sql);
-                if (stripped != null) {
-                    try {
-                        return new ParseResult(SQLUtils.parseStatements(stripped, dbType), true);
-                    } catch (Exception retryFailure) {
-                        // 剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）
-                        throw original; // NOPMD PreserveStackTrace 有意保留/转发原始异常，首因不丢失
-                    }
-                }
-            }
+            return recoverOrRethrow(sql, dbType, original);
+        }
+    }
+
+    /**
+     * 恢复路径：仅在 PG 方言且能剥离出顶层 RETURNING 时重试一次，否则原样外抛首次异常。
+     *
+     * <p>从 {@link #parse} 的主流程中拆出，使「直接解析」与「恢复重试」两条路径各自扁平
+     * （消除 clean-code.deep-nesting 告警，嵌套层级由 5 降至 2），同时保证：
+     * 无论恢复是否适用、重试是否失败，外抛的始终是<b>首次</b>异常。</p>
+     */
+    private static ParseResult recoverOrRethrow(String sql, DbType dbType, Exception original)
+            throws Exception {
+        if (dbType != DbType.postgresql) {
             throw original;
+        }
+        String stripped = ReturningStripper.stripTopLevelReturning(sql);
+        if (stripped == null) {
+            throw original;
+        }
+        try {
+            return new ParseResult(SQLUtils.parseStatements(stripped, dbType), true);
+        } catch (Exception retryFailure) {
+            // 剥离后仍失败：按首次异常外抛（fail-open 链路口径不变）
+            throw original; // NOPMD PreserveStackTrace 有意保留/转发原始异常，首因不丢失
         }
     }
 

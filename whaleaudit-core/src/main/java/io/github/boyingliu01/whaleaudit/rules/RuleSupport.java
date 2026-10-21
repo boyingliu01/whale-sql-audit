@@ -1,5 +1,6 @@
 package io.github.boyingliu01.whaleaudit.rules;
 
+import com.alibaba.druid.DbType;
 import com.alibaba.druid.sql.ast.SQLExpr;
 import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
@@ -36,8 +37,14 @@ import com.alibaba.druid.sql.ast.statement.SQLUnionQueryTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
 import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
 import com.alibaba.druid.sql.dialect.postgresql.ast.expr.PGTypeCastExpr;
+import io.github.boyingliu01.whaleaudit.api.RuleConfig;
+import io.github.boyingliu01.whaleaudit.api.Violation;
+import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 规则包内共享的 AST 遍历辅助（同包访问，不构成规则间依赖）。
@@ -105,6 +112,92 @@ final class RuleSupport {
             entry(SQLBetweenExpr.class, null, RuleSupport::handleBetweenExpr),
             entry(SQLCastExpr.class, null, (e, w, ctx) -> walkExpr(((SQLCastExpr) e).getExpr(), w, ctx)),
             entry(SQLIntervalExpr.class, null, RuleSupport::handleIntervalExpr));
+
+    // ==================== 规则骨架复用（构建违规 / 常用节点类型集合） ====================
+
+    /**
+     * 构建一条违规：规则只需给出 {@code ruleId} 与描述，{@code level} 取自规则配置、
+     * {@code dbType} 取自当前解析方言。
+     *
+     * <p><b>为什么抽出来</b>：抽取前每个规则的每个命中点都重复同一段
+     * {@code Violation.builder().ruleId(ID).level(cfg.getLevel()).dbType(dbType).violationDesc(...).build()}
+     * 四行链式调用——Gate 2（jscpd）在此查出 10 对生产代码克隆，另有多处同构片段未达克隆阈值。
+     * 一旦将来 Violation 增加必填字段，改动点会遍布所有规则；收拢到一处后规则只表达"判什么"。</p>
+     *
+     * @param ruleId 规则编号（各规则的 {@code ID} 常量）
+     * @param cfg    当前规则配置，提供告警级别
+     * @param dbType 解析所用方言
+     * @param desc   违规描述
+     * @return 构建好的违规
+     */
+    static Violation violation(String ruleId, RuleConfig cfg, DbType dbType, String desc) {
+        return Violation.builder()
+                .ruleId(ruleId)
+                .level(cfg.getLevel())
+                .dbType(dbType)
+                .violationDesc(desc)
+                .build();
+    }
+
+    /**
+     * 同 {@link #violation}，但级别由调用方显式给出。
+     *
+     * <p>WH005（深分页）按阈值分档取级别（与规则配置的默认级别不同），因此需要此重载。</p>
+     *
+     * @param ruleId 规则编号
+     * @param level  告警级别（调用方已解析）
+     * @param dbType 解析所用方言
+     * @param desc   违规描述
+     * @return 构建好的违规
+     */
+    static Violation violationWithLevel(String ruleId, ViolationLevel level,
+            DbType dbType, String desc) {
+        return Violation.builder()
+                .ruleId(ruleId)
+                .level(level)
+                .dbType(dbType)
+                .violationDesc(desc)
+                .build();
+    }
+
+    /**
+     * 同 {@link #violation}，但额外带上「涉及的表」清单。
+     *
+     * <p>WH001（无 WHERE 的 UPDATE/DELETE）需要在违规里附带目标表，供治理台展示与排查。</p>
+     *
+     * @param ruleId 规则编号
+     * @param cfg    当前规则配置
+     * @param dbType 解析所用方言
+     * @param tables 涉及的表名清单
+     * @param desc   违规描述
+     * @return 构建好的违规
+     */
+    static Violation violationWithTables(String ruleId, RuleConfig cfg, DbType dbType,
+            List<String> tables, String desc) {
+        return Violation.builder()
+                .ruleId(ruleId)
+                .level(cfg.getLevel())
+                .dbType(dbType)
+                .tables(tables)
+                .violationDesc(desc)
+                .build();
+    }
+
+    /**
+     * "全部 DML 语句根"的节点类型集合：SELECT / INSERT / UPDATE / DELETE。
+     *
+     * <p>WH004 / WH006 / WH007 / WH008 四个规则的 {@code nodeTypes()} 原本逐字重复同一段
+     * 4 元素 {@code LinkedHashSet} 构造（共 276 字符 × 4 处），抽取后规则只剩一行委托。
+     * 用 {@code LinkedHashSet} 而非 {@code Set.of} 是为了保持既有的迭代顺序语义不变。</p>
+     *
+     * @return 新的、可变的节点类型集合
+     */
+    static Set<Class<? extends SQLObject>> allDmlStatementTypes() {
+        return new LinkedHashSet<Class<? extends SQLObject>>(
+                Arrays.<Class<? extends SQLObject>>asList(
+                        SQLSelectStatement.class, SQLInsertStatement.class,
+                        SQLUpdateStatement.class, SQLDeleteStatement.class));
+    }
 
     // ==================== 遍历入口与分发循环（兜底 = else 默认动作，非注册条目） ====================
 
@@ -381,7 +474,7 @@ final class RuleSupport {
      */
     static final List<Class<? extends SQLObject>> KNOWN_LEAF_TYPES =
             java.util.Collections.unmodifiableList(
-                    java.util.Arrays.<Class<? extends SQLObject>>asList(
+                    Arrays.<Class<? extends SQLObject>>asList(
                             com.alibaba.druid.sql.ast.expr.SQLLiteralExpr.class,
                             com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr.class,
                             com.alibaba.druid.sql.ast.expr.SQLPropertyExpr.class,

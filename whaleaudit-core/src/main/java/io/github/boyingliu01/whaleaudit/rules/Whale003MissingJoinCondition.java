@@ -61,12 +61,7 @@ public class Whale003MissingJoinCondition implements WhaleRule {
                 if (isExempt(join)) {
                     return;
                 }
-                violations.add(Violation.builder()
-                        .ruleId(ID)
-                        .level(cfg.getLevel())
-                        .dbType(dbType)
-                        .violationDesc("JOIN 缺少显式 ON 连接条件（joinType=" + join.getJoinType() + "）")
-                        .build());
+                violations.add(RuleSupport.violation(ID, cfg, dbType, "JOIN 缺少显式 ON 连接条件（joinType=" + join.getJoinType() + "）"));
             }
         });
         return violations;

@@ -17,16 +17,11 @@ import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExpr;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOperator;
 import com.alibaba.druid.sql.ast.expr.SQLTextLiteralExpr;
-import com.alibaba.druid.sql.ast.statement.SQLDeleteStatement;
-import com.alibaba.druid.sql.ast.statement.SQLInsertStatement;
-import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
-import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -49,10 +44,7 @@ public class Whale004LikeLeadingWildcard implements WhaleRule {
 
     @Override
     public Set<Class<? extends SQLObject>> nodeTypes() {
-        return new java.util.LinkedHashSet<Class<? extends SQLObject>>(
-                Arrays.<Class<? extends SQLObject>>asList(
-                        SQLSelectStatement.class, SQLInsertStatement.class,
-                        SQLUpdateStatement.class, SQLDeleteStatement.class));
+        return RuleSupport.allDmlStatementTypes();
     }
 
     @Override
@@ -75,12 +67,7 @@ public class Whale004LikeLeadingWildcard implements WhaleRule {
                 String text = ((SQLTextLiteralExpr) b.getRight()).getText();
                 if (text != null && !text.isEmpty()
                         && (text.charAt(0) == '%' || text.charAt(0) == '_')) {
-                    violations.add(Violation.builder()
-                            .ruleId(ID)
-                            .level(cfg.getLevel())
-                            .dbType(dbType)
-                            .violationDesc("LIKE 模式串以前置通配符 '" + text.charAt(0) + "' 开头，无法命中索引")
-                            .build());
+                    violations.add(RuleSupport.violation(ID, cfg, dbType, "LIKE 模式串以前置通配符 '" + text.charAt(0) + "' 开头，无法命中索引"));
                 }
             }
         });

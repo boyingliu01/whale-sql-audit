@@ -101,12 +101,7 @@ public class Whale005DeepPagination implements WhaleRule {
         if (offset <= threshold) {
             return null;
         }
-        return Violation.builder()
-                .ruleId(ID)
-                .level(level)
-                .dbType(dbType)
-                .violationDesc("深分页: LIMIT offset=" + offset + " 超过阈值 " + threshold)
-                .build();
+        return RuleSupport.violationWithLevel(ID, level, dbType, "深分页: LIMIT offset=" + offset + " 超过阈值 " + threshold);
     }
 
     /** Oracle：FETCH FIRST n ROWS ONLY / ROWNUM 三层包裹；OFFSET n ROWS 不判（S4 口径） */
@@ -122,12 +117,7 @@ public class Whale005DeepPagination implements WhaleRule {
             if (rowCount == null || rowCount <= threshold) {
                 return null; // ? 占位符或未超阈值
             }
-            return Violation.builder()
-                    .ruleId(ID)
-                    .level(level)
-                    .dbType(dbType)
-                    .violationDesc("深分页: FETCH FIRST " + rowCount + " ROWS 超过阈值 " + threshold)
-                    .build();
+            return RuleSupport.violationWithLevel(ID, level, dbType, "深分页: FETCH FIRST " + rowCount + " ROWS 超过阈值 " + threshold);
         }
         return checkRownumThreeLayer(block, threshold, dbType, level);
     }
@@ -160,12 +150,7 @@ public class Whale005DeepPagination implements WhaleRule {
         if (offset <= threshold) {
             return null;
         }
-        return Violation.builder()
-                .ruleId(ID)
-                .level(level)
-                .dbType(dbType)
-                .violationDesc("深分页: Oracle ROWNUM 三层包裹 offset=" + offset + " 超过阈值 " + threshold)
-                .build();
+        return RuleSupport.violationWithLevel(ID, level, dbType, "深分页: Oracle ROWNUM 三层包裹 offset=" + offset + " 超过阈值 " + threshold);
     }
 
     /** 外层形态匹配：WHERE 为 {@code 别名 > 字面量} 的二元比较，返回该节点；不匹配返回 null */
