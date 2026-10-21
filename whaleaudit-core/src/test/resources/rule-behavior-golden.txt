@@ -1,0 +1,480 @@
+SQL : UPDATE t SET a = 1
+  WH001 : 1 条[WH001|WARN|mysql|UPDATE 语句缺少 WHERE 条件，涉及表: [t]]
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : UPDATE t SET a = 1 WHERE id = 1
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : DELETE FROM t
+  WH001 : 1 条[WH001|WARN|mysql|DELETE 语句缺少 WHERE 条件，涉及表: [t]]
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : DELETE FROM t WHERE id = 1
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : UPDATE t SET a = 1 WHERE 1 = 1
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT * FROM t
+  WH001 : 0 条
+  WH002 : 1 条[WH002|WARN|mysql|SELECT 列表存在裸 *（未指定列清单），建议改为显式列]
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT * FROM t WHERE id = 1
+  WH001 : 0 条
+  WH002 : 1 条[WH002|WARN|mysql|SELECT 列表存在裸 *（未指定列清单），建议改为显式列]
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT t.* FROM t
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT * FROM t LIMIT 10
+  WH001 : 0 条
+  WH002 : 1 条[WH002|WARN|mysql|SELECT 列表存在裸 *（未指定列清单），建议改为显式列]
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT a.id FROM a, b
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT a.id FROM a, b WHERE a.id = b.id
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT a.id FROM a JOIN b ON a.id = b.id
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT a.id FROM a CROSS JOIN b
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name LIKE '%abc'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 1 条[WH004|WARN|mysql|LIKE 模式串以前置通配符 '%' 开头，无法命中索引]
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name LIKE 'abc%'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name LIKE ?
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name NOT LIKE '_x'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 1 条[WH004|WARN|mysql|LIKE 模式串以前置通配符 '_' 开头，无法命中索引]
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name ILIKE '%x'
+  WH001 : <parse-error>
+  WH002 : <parse-error>
+  WH003 : <parse-error>
+  WH004 : <parse-error>
+  WH005 : <parse-error>
+  WH006 : <parse-error>
+  WH007 : <parse-error>
+  WH008 : <parse-error>
+
+SQL : SELECT id FROM t WHERE name RLIKE '%x'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t LIMIT 10
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t LIMIT 10 OFFSET 100000
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 1 条[WH005|WARN|mysql|深分页: LIMIT offset=100000 超过阈值 10000]
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t LIMIT 10 OFFSET 100
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t LIMIT 100001
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE DATE(create_time) = '2026-01-01'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 1 条[WH006|WARN|mysql|WHERE 条件中列被函数 DATE() 包裹，索引失效]
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE create_time = '2026-01-01'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE UPPER(name) = 'X'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 1 条[WH006|WARN|mysql|WHERE 条件中列被函数 UPPER() 包裹，索引失效]
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t HAVING COUNT(id) > 1
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE id IN (SELECT id FROM u)
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 1 条[WH007|WARN|mysql|IN 子查询]
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE id IN (1, 2, 3)
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE id = ANY (SELECT id FROM u)
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 1 条[WH007|WARN|mysql|ANY 子查询]
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE id > ALL (SELECT id FROM u)
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 1 条[WH007|WARN|mysql|ALL 子查询]
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE EXISTS (SELECT 1 FROM u)
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE a = 1 OR b = 2
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 1 条[WH008|WARN|mysql|WHERE 条件使用 OR 连接，可能无法命中索引]
+
+SQL : SELECT id FROM t WHERE a = 1 AND b = 2
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE a = 1 OR b = 2 OR c = 3
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 2 条[WH008|WARN|mysql|WHERE 条件使用 OR 连接，可能无法命中索引; WH008|WARN|mysql|WHERE 条件使用 OR 连接，可能无法命中索引]
+
+SQL : SELECT id FROM t WHERE (a = 1 OR b = 2) AND c = 3
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 1 条[WH008|WARN|mysql|WHERE 条件使用 OR 连接，可能无法命中索引]
+
+SQL : DELETE FROM t WHERE name LIKE '%x' OR id IN (SELECT id FROM u)
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 1 条[WH004|WARN|mysql|LIKE 模式串以前置通配符 '%' 开头，无法命中索引]
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 1 条[WH007|WARN|mysql|IN 子查询]
+  WH008 : 1 条[WH008|WARN|mysql|WHERE 条件使用 OR 连接，可能无法命中索引]
+
+SQL : UPDATE t SET a = 1 WHERE DATE(c) = '2026-01-01' OR b = 2
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 1 条[WH006|WARN|mysql|WHERE 条件中列被函数 DATE() 包裹，索引失效]
+  WH007 : 0 条
+  WH008 : 1 条[WH008|WARN|mysql|WHERE 条件使用 OR 连接，可能无法命中索引]
+
+SQL : SELECT * FROM a, b WHERE a.x LIKE '_y'
+  WH001 : 0 条
+  WH002 : 1 条[WH002|WARN|mysql|SELECT 列表存在裸 *（未指定列清单），建议改为显式列]
+  WH003 : 0 条
+  WH004 : 1 条[WH004|WARN|mysql|LIKE 模式串以前置通配符 '_' 开头，无法命中索引]
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t LIMIT 10 OFFSET 200000
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 1 条[WH005|WARN|mysql|深分页: LIMIT offset=200000 超过阈值 10000]
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : 
+  WH001 : <parse-error>
+  WH002 : <parse-error>
+  WH003 : <parse-error>
+  WH004 : <parse-error>
+  WH005 : <parse-error>
+  WH006 : <parse-error>
+  WH007 : <parse-error>
+  WH008 : <parse-error>
+
+SQL :    
+  WH001 : <parse-error>
+  WH002 : <parse-error>
+  WH003 : <parse-error>
+  WH004 : <parse-error>
+  WH005 : <parse-error>
+  WH006 : <parse-error>
+  WH007 : <parse-error>
+  WH008 : <parse-error>
+
+SQL : SELECT 1
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name LIKE ''
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : SELECT id FROM t WHERE name LIKE '%'
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 1 条[WH004|WARN|mysql|LIKE 模式串以前置通配符 '%' 开头，无法命中索引]
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : DELETE FROM t;
+  WH001 : 1 条[WH001|WARN|mysql|DELETE 语句缺少 WHERE 条件，涉及表: [t]]
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
+SQL : UPDATE t SET a = 1 WHERE id = 1;
+  WH001 : 0 条
+  WH002 : 0 条
+  WH003 : 0 条
+  WH004 : 0 条
+  WH005 : 0 条
+  WH006 : 0 条
+  WH007 : 0 条
+  WH008 : 0 条
+
