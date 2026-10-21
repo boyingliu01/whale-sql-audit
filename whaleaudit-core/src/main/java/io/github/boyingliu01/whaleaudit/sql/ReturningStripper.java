@@ -36,41 +36,27 @@ public final class ReturningStripper {
         if (sql == null || sql.isEmpty()) {
             return null;
         }
-        final int n = sql.length();
-        int depth = 0;
-        int i = 0;
-        while (i < n) {
-            char c = sql.charAt(i);
-            int skipped = skipNonStructural(sql, i, c);
+        Scan scan = new Scan(sql);
+        while (scan.i < scan.n) {
+            // 先整体跳过不参与结构判定的片段（注释/引号串/美元引用）
+            int skipped = skipNonStructural(sql, scan.i, sql.charAt(scan.i));
             if (skipped >= 0) {
-                i = skipped;
-            } else if (c == ';') {
-                // 保守守卫：分号后还有非空白内容 = 多语句，截断会丢语句，放弃恢复；
-                // 仅尾部终止分号（其后全空白）时放行
-                if (hasNonWhitespaceAfter(sql, i + 1)) {
-                    return null;
-                }
-                i = n;
-            } else if (c == '(') {
-                depth++;
-                i++;
-            } else if (c == ')') {
-                if (depth > 0) {
-                    depth--;
-                }
-                i++;
-            } else if (depth == 0 && isKeywordAt(sql, i, "returning")) {
-                // 兜底守卫：RETURNING 之后若还有「分号 + 非空白」（第二条款语句），放弃恢复
-                if (hasMoreStatementsAfter(sql, i + "returning".length())) {
-                    return null;
-                }
-                return trimTrailingWhitespace(sql.substring(0, i));
-            } else {
-                i++;
+                scan.i = skipped;
+                continue;
+            }
+            // 再按结构字符分派；返回值语义见 Step
+            Step step = scan.step();
+            if (step.kind == Step.Kind.BAIL_OUT) {
+                return null;
+            }
+            if (step.kind == Step.Kind.FOUND_RETURNING) {
+                return trimTrailingWhitespace(sql.substring(0, step.cutAt));
             }
         }
         return null;
     }
+
+
 
     /**
      * 跳过不参与结构判定的片段（注释、引号串、美元引用），返回跳过后的下标。
@@ -79,20 +65,34 @@ public final class ReturningStripper {
      * 返回 -1 表示当前位置不是这类片段，由调用方继续按结构字符处理。</p>
      */
     private static int skipNonStructural(String sql, int i, char c) {
-        final int n = sql.length();
-        if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+        if (isLineCommentStart(sql, i, c)) {
             return skipLineComment(sql, i);
         }
-        if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+        if (isBlockCommentStart(sql, i, c)) {
             return skipBlockComment(sql, i);
         }
-        if (c == '\'' || c == '"' || c == '`') {
+        if (isQuoteChar(c)) {
             return skipQuoted(sql, i, c);
         }
         if (c == '$') {
             return skipDollarQuoted(sql, i);
         }
         return -1;
+    }
+
+    /** 位置 i 是否为行注释起始（两个连字符）。 */
+    private static boolean isLineCommentStart(String sql, int i, char c) {
+        return c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-';
+    }
+
+    /** 位置 i 是否为块注释起始（斜杠加星号）。 */
+    private static boolean isBlockCommentStart(String sql, int i, char c) {
+        return c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*';
+    }
+
+    /** 是否为引号类字符（单引号串、双引号标识符、反引号标识符）。 */
+    private static boolean isQuoteChar(char c) {
+        return c == '\'' || c == '"' || c == '`';
     }
 
     /** from 起是否存在非空白字符。 */
@@ -229,5 +229,93 @@ public final class ReturningStripper {
             end--;
         }
         return s.substring(0, end);
+    }
+
+    // ---------- 扫描状态机载体（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
+
+    /** 扫描游标：持有 SQL、当前下标与括号深度，把「推进一格」的判定集中在一处。 */
+    private static final class Scan {
+        private final String sql;
+        private final int n;
+        private int i;
+        private int depth;
+
+        Scan(String sql) {
+            this.sql = sql;
+            this.n = sql.length();
+        }
+
+        /**
+         * 处理当前位置的结构字符（分号 / 括号 / 顶层 RETURNING），推进游标。
+         *
+         * <p>把「认字符 + 改状态 + 决定下一步」收拢为一个方法，使主循环只剩
+         * 「跳过装饰片段 → 推进一格 → 看结果」三步，避免分支堆叠在主循环里。</p>
+         */
+        Step step() {
+            char c = sql.charAt(i);
+            if (c == ';') {
+                return onSemicolon();
+            }
+            if (c == '(') {
+                depth++;
+                i++;
+                return Step.CONTINUE;
+            }
+            if (c == ')') {
+                if (depth > 0) {
+                    depth--;
+                }
+                i++;
+                return Step.CONTINUE;
+            }
+            if (depth == 0 && isKeywordAt(sql, i, "returning")) {
+                return onTopLevelReturning();
+            }
+            i++;
+            return Step.CONTINUE;
+        }
+
+        /**
+         * 分号处理：保守守卫——分号后若还有非空白内容即为多语句，截断会丢语句，放弃恢复；
+         * 仅尾部终止分号（其后全空白）时放行并结束扫描。
+         */
+        private Step onSemicolon() {
+            if (hasNonWhitespaceAfter(sql, i + 1)) {
+                return Step.BAIL_OUT;
+            }
+            i = n;
+            return Step.CONTINUE;
+        }
+
+        /**
+         * 顶层 RETURNING：兜底守卫——其后若还有「分号 + 非空白」（第二条款语句），放弃恢复；
+         * 否则记录截断位置。
+         */
+        private Step onTopLevelReturning() {
+            if (hasMoreStatementsAfter(sql, i + "returning".length())) {
+                return Step.BAIL_OUT;
+            }
+            return Step.foundAt(i);
+        }
+    }
+
+    /** 扫描一步的结果：继续 / 放弃恢复 / 在指定位置截断。 */
+    private static final class Step {
+        enum Kind { CONTINUE, BAIL_OUT, FOUND_RETURNING }
+
+        static final Step CONTINUE = new Step(Kind.CONTINUE, -1);
+        static final Step BAIL_OUT = new Step(Kind.BAIL_OUT, -1);
+
+        final Kind kind;
+        final int cutAt;
+
+        private Step(Kind kind, int cutAt) {
+            this.kind = kind;
+            this.cutAt = cutAt;
+        }
+
+        static Step foundAt(int cutAt) {
+            return new Step(Kind.FOUND_RETURNING, cutAt);
+        }
     }
 }
