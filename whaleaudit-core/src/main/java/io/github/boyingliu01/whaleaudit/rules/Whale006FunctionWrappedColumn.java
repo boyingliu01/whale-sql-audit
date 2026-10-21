@@ -8,16 +8,11 @@ import com.alibaba.druid.sql.ast.expr.SQLAggregateExpr;
 import com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr;
 import com.alibaba.druid.sql.ast.expr.SQLMethodInvokeExpr;
 import com.alibaba.druid.sql.ast.expr.SQLPropertyExpr;
-import com.alibaba.druid.sql.ast.statement.SQLDeleteStatement;
-import com.alibaba.druid.sql.ast.statement.SQLInsertStatement;
-import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
-import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -47,10 +42,7 @@ public class Whale006FunctionWrappedColumn implements WhaleRule {
 
     @Override
     public Set<Class<? extends SQLObject>> nodeTypes() {
-        return new java.util.LinkedHashSet<Class<? extends SQLObject>>(
-                Arrays.<Class<? extends SQLObject>>asList(
-                        SQLSelectStatement.class, SQLInsertStatement.class,
-                        SQLUpdateStatement.class, SQLDeleteStatement.class));
+        return RuleSupport.allDmlStatementTypes();
     }
 
     @Override
@@ -68,19 +60,31 @@ public class Whale006FunctionWrappedColumn implements WhaleRule {
                     return;
                 }
                 SQLMethodInvokeExpr m = (SQLMethodInvokeExpr) e;
-                for (SQLExpr arg : m.getArguments()) {
-                    if (arg instanceof SQLIdentifierExpr || arg instanceof SQLPropertyExpr) {
-                        violations.add(Violation.builder()
-                                .ruleId(ID)
-                                .level(cfg.getLevel())
-                                .dbType(dbType)
-                                .violationDesc("WHERE 条件中列被函数 " + m.getMethodName() + "() 包裹，索引失效")
-                                .build());
-                        return; // 每个函数调用只报一次
-                    }
+                if (hasColumnArgument(m)) {
+                    violations.add(RuleSupport.violation(ID, cfg, dbType,
+                            "WHERE 条件中列被函数 " + m.getMethodName() + "() 包裹，索引失效"));
                 }
             }
         });
         return violations;
+    }
+
+    /**
+     * 函数调用的参数中是否含裸列引用。
+     *
+     * <p>从 {@code onExpr} 内联循环中抽出（消除 clean-code.deep-nesting 告警，
+     * 嵌套层级由 5 降至 4）。语义要点：<b>任一</b>参数是列即视为包裹，
+     * 上层只在命中时上报一次（原 {@code return} 的"每个函数调用只报一次"语义不变）。</p>
+     *
+     * @param m 函数调用表达式
+     * @return 参数中存在 {@link SQLIdentifierExpr} 或 {@link SQLPropertyExpr} 时返回 {@code true}
+     */
+    private static boolean hasColumnArgument(SQLMethodInvokeExpr m) {
+        for (SQLExpr arg : m.getArguments()) {
+            if (arg instanceof SQLIdentifierExpr || arg instanceof SQLPropertyExpr) {
+                return true;
+            }
+        }
+        return false;
     }
 }

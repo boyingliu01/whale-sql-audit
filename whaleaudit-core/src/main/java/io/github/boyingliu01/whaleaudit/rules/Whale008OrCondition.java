@@ -7,16 +7,11 @@ import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExpr;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExprGroup;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOperator;
-import com.alibaba.druid.sql.ast.statement.SQLDeleteStatement;
-import com.alibaba.druid.sql.ast.statement.SQLInsertStatement;
-import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
-import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -41,10 +36,7 @@ public class Whale008OrCondition implements WhaleRule {
 
     @Override
     public Set<Class<? extends SQLObject>> nodeTypes() {
-        return new java.util.LinkedHashSet<Class<? extends SQLObject>>(
-                Arrays.<Class<? extends SQLObject>>asList(
-                        SQLSelectStatement.class, SQLInsertStatement.class,
-                        SQLUpdateStatement.class, SQLDeleteStatement.class));
+        return RuleSupport.allDmlStatementTypes();
     }
 
     @Override
@@ -55,20 +47,10 @@ public class Whale008OrCondition implements WhaleRule {
             void onExpr(SQLExpr e) {
                 if (e instanceof SQLBinaryOpExpr
                         && ((SQLBinaryOpExpr) e).getOperator() == SQLBinaryOperator.BooleanOr) {
-                    violations.add(Violation.builder()
-                            .ruleId(ID)
-                            .level(cfg.getLevel())
-                            .dbType(dbType)
-                            .violationDesc("WHERE 条件使用 OR 连接，可能无法命中索引")
-                            .build());
+                    violations.add(RuleSupport.violation(ID, cfg, dbType, "WHERE 条件使用 OR 连接，可能无法命中索引"));
                 } else if (e instanceof SQLBinaryOpExprGroup
                         && ((SQLBinaryOpExprGroup) e).getOperator() == SQLBinaryOperator.BooleanOr) {
-                    violations.add(Violation.builder()
-                            .ruleId(ID)
-                            .level(cfg.getLevel())
-                            .dbType(dbType)
-                            .violationDesc("WHERE 条件使用 OR 组连接，可能无法命中索引")
-                            .build());
+                    violations.add(RuleSupport.violation(ID, cfg, dbType, "WHERE 条件使用 OR 组连接，可能无法命中索引"));
                 }
             }
         });

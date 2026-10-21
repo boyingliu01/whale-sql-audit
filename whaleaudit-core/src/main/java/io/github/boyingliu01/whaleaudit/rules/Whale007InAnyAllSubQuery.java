@@ -9,16 +9,11 @@ import com.alibaba.druid.sql.ast.expr.SQLAnyExpr;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExpr;
 import com.alibaba.druid.sql.ast.expr.SQLInSubQueryExpr;
 import com.alibaba.druid.sql.ast.expr.SQLSomeExpr;
-import com.alibaba.druid.sql.ast.statement.SQLDeleteStatement;
-import com.alibaba.druid.sql.ast.statement.SQLInsertStatement;
-import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
-import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -43,10 +38,7 @@ public class Whale007InAnyAllSubQuery implements WhaleRule {
 
     @Override
     public Set<Class<? extends SQLObject>> nodeTypes() {
-        return new java.util.LinkedHashSet<Class<? extends SQLObject>>(
-                Arrays.<Class<? extends SQLObject>>asList(
-                        SQLSelectStatement.class, SQLInsertStatement.class,
-                        SQLUpdateStatement.class, SQLDeleteStatement.class));
+        return RuleSupport.allDmlStatementTypes();
     }
 
     @Override
@@ -71,29 +63,18 @@ public class Whale007InAnyAllSubQuery implements WhaleRule {
         if (in.getSubQuery() == null) {
             return;
         }
-        out.add(Violation.builder()
-                .ruleId(ID)
-                .level(cfg.getLevel())
-                .dbType(dbType)
-                .violationDesc(in.isNot() ? "NOT IN 子查询" : "IN 子查询")
-                .build());
+        out.add(RuleSupport.violation(ID, cfg, dbType, in.isNot() ? "NOT IN 子查询" : "IN 子查询"));
     }
 
     /** PG 形态 {@code = ANY / <> ALL / SOME(子查询)}：右操作数为子查询承载节点即记违规 */
     private static void addAnyAllSomeViolation(List<Violation> out, SQLBinaryOpExpr e, RuleConfig cfg, DbType dbType) {
         SQLExpr right = e.getRight();
         if (right instanceof SQLAnyExpr && ((SQLAnyExpr) right).getSubQuery() != null) {
-            out.add(Violation.builder()
-                    .ruleId(ID).level(cfg.getLevel()).dbType(dbType)
-                    .violationDesc("ANY 子查询").build());
+            out.add(RuleSupport.violation(ID, cfg, dbType, "ANY 子查询"));
         } else if (right instanceof SQLAllExpr && ((SQLAllExpr) right).getSubQuery() != null) {
-            out.add(Violation.builder()
-                    .ruleId(ID).level(cfg.getLevel()).dbType(dbType)
-                    .violationDesc("ALL 子查询").build());
+            out.add(RuleSupport.violation(ID, cfg, dbType, "ALL 子查询"));
         } else if (right instanceof SQLSomeExpr && ((SQLSomeExpr) right).getSubQuery() != null) {
-            out.add(Violation.builder()
-                    .ruleId(ID).level(cfg.getLevel()).dbType(dbType)
-                    .violationDesc("SOME 子查询").build());
+            out.add(RuleSupport.violation(ID, cfg, dbType, "SOME 子查询"));
         }
     }
 }
