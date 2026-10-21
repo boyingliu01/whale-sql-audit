@@ -1,0 +1,252 @@
+IN  : DELETE FROM t RETURNING id
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t RETURNING *
+OUT : DELETE FROM t
+
+IN  : delete from t returning id
+OUT : delete from t
+
+IN  : DeLeTe FrOm t ReTuRnInG id
+OUT : DeLeTe FrOm t
+
+IN  : DELETE FROM t RETURNING id, name, created_at
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t WHERE id = 1 RETURNING id
+OUT : DELETE FROM t WHERE id = 1
+
+IN  : DELETE FROM t WHERE id = $1 RETURNING id
+OUT : DELETE FROM t WHERE id = $1
+
+IN  : DELETE FROM t RETURNING id;
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t RETURNING id ;   
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t RETURNING id;\t\n 
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t;
+OUT : <null>
+
+IN  : DELETE FROM t; 
+OUT : <null>
+
+IN  : DELETE FROM t; SELECT 1
+OUT : <null>
+
+IN  : DELETE FROM t RETURNING id; SELECT 1
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = 'RETURNING x'
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = '''' RETURNING x
+OUT : DELETE FROM t WHERE c = ''''
+
+IN  : DELETE FROM t WHERE c = 'a''RETURNING'
+OUT : <null>
+
+IN  : UPDATE t SET c = 'unclosed RETURNING x
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = "RETURNING x"
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = """" RETURNING x
+OUT : DELETE FROM t WHERE c = """"
+
+IN  : DELETE FROM t WHERE c = "a""RETURNING"
+OUT : <null>
+
+IN  : UPDATE t SET c = "unclosed RETURNING x
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = `RETURNING x`
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = ```` RETURNING x
+OUT : DELETE FROM t WHERE c = ````
+
+IN  : DELETE FROM t WHERE c = `a``RETURNING`
+OUT : <null>
+
+IN  : UPDATE t SET c = `unclosed RETURNING x
+OUT : <null>
+
+IN  : UPDATE t SET note = E'a\' RETURNING x' WHERE id = 1
+OUT : <null>
+
+IN  : UPDATE t SET note = "a\" RETURNING x" WHERE id = 1
+OUT : <null>
+
+IN  : UPDATE t SET note = 'a\
+OUT : <null>
+
+IN  : UPDATE t SET note = '\\' RETURNING id
+OUT : UPDATE t SET note = '\\'
+
+IN  : DELETE FROM t -- RETURNING x\nRETURNING id
+OUT : DELETE FROM t -- RETURNING x
+
+IN  : DELETE FROM t -- RETURNING x
+OUT : <null>
+
+IN  : DELETE FROM t /* RETURNING x */ RETURNING id
+OUT : DELETE FROM t /* RETURNING x */
+
+IN  : DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = 1
+OUT : <null>
+
+IN  : DELETE FROM t /* unclosed RETURNING x
+OUT : <null>
+
+IN  : DELETE FROM t /*/ RETURNING id
+OUT : <null>
+
+IN  : DELETE FROM t /**/ RETURNING id
+OUT : DELETE FROM t /**/
+
+IN  : DELETE FROM t WHERE c = $$RETURNING x$$
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = $tag$RETURNING x$tag$
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = $$unclosed RETURNING x
+OUT : <null>
+
+IN  : DELETE FROM t WHERE c = $1 RETURNING id
+OUT : DELETE FROM t WHERE c = $1
+
+IN  : DELETE FROM t RETURNING $$x$$
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t WHERE c = $__t$a b$__t$ RETURNING id
+OUT : DELETE FROM t WHERE c = $__t$a b$__t$
+
+IN  : DELETE FROM t WHERE c = $t1$x$t1$
+OUT : <null>
+
+IN  : DELETE FROM t WHERE id IN (SELECT id FROM u RETURNING id)
+OUT : <null>
+
+IN  : DELETE FROM t WHERE id IN (SELECT id FROM u RETURNING id) RETURNING id
+OUT : DELETE FROM t WHERE id IN (SELECT id FROM u RETURNING id)
+
+IN  : DELETE FROM t WHERE (RETURNING) RETURNING id
+OUT : DELETE FROM t WHERE (RETURNING)
+
+IN  : DELETE FROM t WHERE a = (1 RETURNING id
+OUT : <null>
+
+IN  : DELETE FROM t WHERE a = 1) RETURNING id
+OUT : DELETE FROM t WHERE a = 1)
+
+IN  : DELETE FROM t WHERE returning_col = 1
+OUT : <null>
+
+IN  : DELETE FROM t WHERE xreturning = 1
+OUT : <null>
+
+IN  : DELETE FROM t WHERE a = 1 RETURNING_ID
+OUT : <null>
+
+IN  : DELETE FROM t RETURNING(id)
+OUT : DELETE FROM t
+
+IN  : DELETE FROM t WHERE note = 'x' RETURNING
+OUT : DELETE FROM t WHERE note = 'x'
+
+IN  : DELETE FROM t /* c */ WHERE a = 'x;y' RETURNING id
+OUT : DELETE FROM t /* c */ WHERE a = 'x;y'
+
+IN  : DELETE FROM t /* c */ WHERE a = 'x;y' RETURNING id; SELECT 1
+OUT : <null>
+
+IN  : DELETE FROM t WHERE a = $$;$$ RETURNING id
+OUT : DELETE FROM t WHERE a = $$;$$
+
+IN  : DELETE FROM t -- ;\nRETURNING id
+OUT : DELETE FROM t -- ;
+
+IN  : DELETE FROM t WHERE f(a, 'b', "c") RETURNING id
+OUT : DELETE FROM t WHERE f(a, 'b', "c")
+
+IN  : DELETE FROM t WHERE f((a)) RETURNING id
+OUT : DELETE FROM t WHERE f((a))
+
+IN  : DELETE FROM t /* a */ -- b\n WHERE c = 1 RETURNING id
+OUT : DELETE FROM t /* a */ -- b\n WHERE c = 1
+
+IN  : <null>
+OUT : <null>
+
+IN  : 
+OUT : <null>
+
+IN  :  
+OUT : <null>
+
+IN  : \n\t 
+OUT : <null>
+
+IN  : RETURNING
+OUT : 
+
+IN  : RETURNING id
+OUT : 
+
+IN  : returning
+OUT : 
+
+IN  : ;
+OUT : <null>
+
+IN  : ;;
+OUT : <null>
+
+IN  : ;; 
+OUT : <null>
+
+IN  : '
+OUT : <null>
+
+IN  : "
+OUT : <null>
+
+IN  : `
+OUT : <null>
+
+IN  : /*
+OUT : <null>
+
+IN  : --
+OUT : <null>
+
+IN  : $$
+OUT : <null>
+
+IN  : $
+OUT : <null>
+
+IN  : (
+OUT : <null>
+
+IN  : )
+OUT : <null>
+
+IN  : ()
+OUT : <null>
+
+IN  : RETURNING RETURNING id
+OUT : 
+
+IN  : DELETE RETURNING
+OUT : DELETE
+
+IN  : DELETE FROM t RETURNING;
+OUT : DELETE FROM t
+
