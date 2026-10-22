@@ -41,13 +41,22 @@ All notable changes to whaleAudit will be documented in this file.
   `WhaleAuditFilterLifecycleTest`（5 例：未 init 即 destroy、destroy 幂等、未初始化 getter 返回 null 等）
   与 `WhaleAuditFailOpenIntegrationTest`（3 例：非法配置 / 配置文件缺失两种场景下
   H2 连接池仍能建表、插入、查询、无 WHERE UPDATE；正常配置下连接池可干净关闭）
+- **`MERGE` 语句整体不被遍历（P1）**：`MERGE` 不在 `STATEMENT_DISPATCH` 里，整条语句落到
+  "未识别语句根"分支，只留一个 `UnknownNodeCounts` 计数——于是
+  `MERGE INTO u USING (SELECT * FROM t) s ON (...)` 的 `USING` 一侧裸 `SELECT *`
+  **八条规则全部零命中**。现纳入遍历，覆盖 `USING` 表源、`ON` 条件、
+  `WHEN ... THEN UPDATE SET` 赋值表达式三处。`INTO` 目标表与 WH001 判定**刻意不纳入**
+  （理由见下方 Known limitations，保持原决策不变）。回归：`MergeTraversalTest`（5 例，
+  含"WH001 不得误报 MERGE"）
 
 ### Known limitations
 - PG `DELETE ... RETURNING *` 仍不判定：`PGDeleteStatement` 无 `getReturning()` 结构化访问器
   （RETURNING 仅保留在 `toString()` 中），拿不到列表即跳过，不臆造违规
-- `MERGE` 仍不检查，这是**有意的显式非覆盖**而非遗漏：MERGE 的更新范围由 `ON` 连接条件界定，
-  语义上不存在 WHERE 子句；把 `WHEN MATCHED THEN UPDATE SET a = s.a` 喂给"无 WHERE 全表操作"
-  的 WH001 会命中标准合法写法造成系统性误报。它已有 `UnknownNodeCounts` 信号，覆盖审计可见
+- `MERGE` 的 `INTO` 目标表与 WH001 判定**不纳入**，这是**有意的显式非覆盖**而非遗漏：
+  MERGE 的更新范围由 `ON` 连接条件界定，语义上不存在 WHERE 子句；把
+  `WHEN MATCHED THEN UPDATE SET a = s.a` 喂给"无 WHERE 全表操作"的 WH001 会命中
+  标准合法写法造成系统性误报。（0.3.4 起 MERGE 的 `USING` / `ON` / `WHEN UPDATE` 已正常遍历，
+  见上方 Fixed）
 - 表值函数 / `VALUES` / `LATERAL` 表源仍不下降（计入 `UnknownNodeCounts` 信号）
 
 ### Changed
@@ -59,6 +68,7 @@ All notable changes to whaleAudit will be documented in this file.
   依赖收敛时不可剔除）
 - **README 新增「语法覆盖边界」小节**：显式声明 CTE、MERGE、`RETURNING *`、表值函数/LATERAL 当前不被规则检查
   （其中 CTE 无 unknownNodes 信号，属静默跳过），并提示"零告警 ≠ 完全合规"
+  （0.3.4 起 CTE 与 MERGE 的 `USING`/`ON`/`WHEN UPDATE` 已纳入检查，该小节已同步改写）
 
 ## [0.3.3.0] - 2026-10-14
 

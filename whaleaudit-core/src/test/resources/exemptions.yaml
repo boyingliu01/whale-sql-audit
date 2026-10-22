@@ -403,6 +403,16 @@
   reason: "签名必须与 DispatchRegistry.Handler<N> 接口及同类 handler 保持一致（walker/ctx 由分发层统一传入）；个别 handler 当前未使用 ctx，保持签名统一便于后续扩展与机械核对"
   reviewBy: "2027-10-20"
 
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/RuleSupport.java"
+  rule: "UnusedFormalParameter"
+  reason: "签名必须与 DispatchRegistry.Handler<N> 接口及同类 handler 保持一致（walker/ctx 由分发层统一传入）；个别 handler 当前未使用 ctx，保持签名统一便于后续扩展与机械核对"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/RuleSupport.java"
+  rule: "UnusedPrivateMethod"
+  reason: "方法经 RuleSupport::xxx 方法引用注册进 DispatchRegistry（STATEMENT/QUERY/TABLE_SOURCE/EXPR_DISPATCH），PMD 7.7.0 无法追踪集合内（List.add/Map.put）的方法引用，误判为未使用。实测：同一方法改为赋值给字段则不报，说明是 PMD 上游缺陷而非代码问题。删除会破坏分发注册"
+  reviewBy: "2027-10-20"
+
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/RuleSupport.java"
   rule: "UnusedPrivateMethod"
   reason: "方法经 RuleSupport::xxx 方法引用注册进 DispatchRegistry（STATEMENT/QUERY/TABLE_SOURCE/EXPR_DISPATCH），PMD 7.7.0 无法追踪集合内（List.add/Map.put）的方法引用，误判为未使用。实测：同一方法改为赋值给字段则不报，说明是 PMD 上游缺陷而非代码问题。删除会破坏分发注册"

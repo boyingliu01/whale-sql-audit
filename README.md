@@ -112,20 +112,31 @@ try {
 | `WITH ... AS (DELETE/UPDATE ...)` 数据修改型 CTE（PG） | ✅ **已检查**（0.3.4 修复：Walker 新增 `onDmlStatement` 回调） | — |
 | `RETURNING *`（PG）的 UPDATE / INSERT 投影 | ✅ **已检查**（0.3.4 修复：WH002 直接读 DML 的 returning 列表） | — |
 | `RETURNING *`（PG）的 **DELETE** 投影 | ❌ 仍不检查（Druid `PGDeleteStatement` 无结构化访问器） | 无 |
-| `MERGE INTO ... USING ...` | ❌ 不检查（**有意的显式非覆盖**，理由见下） | ✅ 有 `SQLMergeStatement` 计入 `UnknownNodeCounts` |
+| `MERGE INTO ... USING ...` | ✅ **已检查**（0.3.4 修复：纳入遍历，USING 子查询与 ON 条件均判定；INTO 目标表与 WH001 刻意不判，见下） | — |
 | 表值函数 / `VALUES` 表源 / `LATERAL` 子查询 | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
 
 0.3.4 之前的 CTE 是**静默跳过**（`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不报 WH002，
 日志上也无信号）；现已能正确判定且方言无关（PG/MySQL/Oracle/SQLServer 一致），
 回归见 `CteTraversalTest` / `ReturningStarTest` / `DeepPaginationLiteralFormsTest`。
 
-**为什么 MERGE 不检查**（非遗漏，是决策）：MERGE 的更新范围由 `ON` 连接条件界定，
-语义上**不存在 WHERE 子句**。把 `WHEN MATCHED THEN UPDATE SET a = s.a` 喂给
-"无 WHERE 全表操作"的 WH001 会命中标准合法写法，造成系统性误报。
-且它已有 `UnknownNodeCounts` 信号，覆盖审计可见，不属静默跳过。
+**MERGE 的判定口径**（0.3.4 起）：MERGE 此前整条落在"未识别语句根"分支，
+只留一个 `UnknownNodeCounts` 计数——于是 `USING (SELECT * FROM t)` 里的裸 `SELECT *`
+八条规则全零命中。现纳入遍历，但**刻意只走三处**：
 
-**剩余缺口（声明已知，不宣称覆盖）**：DELETE 的 `RETURNING *`、MERGE（有意）、
-表值函数/LATERAL。**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
+- ✅ `USING` 表源——`USING (SELECT * FROM t)` 的裸 `SELECT *` 现在能被 WH002 判出；
+- ✅ `ON` 条件——其中的 OR、LIKE 前导通配符等形态可被判出；
+- ✅ `WHEN ... THEN UPDATE SET` 的赋值表达式——函数包裹列等形态可被判出；
+- ❌ **`INTO` 目标表不走**——`MERGE INTO u` 的 `u` 不构成投影或过滤条件，
+  当普通表源走一遍不会产生额外判定，反会让按"目标表"语义的规则误判；
+- ❌ **不送 `WH001` 判定**——MERGE 的更新范围由 `ON` 连接条件界定，语义上
+  **不存在 WHERE 子句**。把 `WHEN MATCHED THEN UPDATE SET a = s.a` 喂给
+  "无 WHERE 全表操作"的 WH001 会命中标准合法写法，造成系统性误报。
+  若将来需要 MERGE 专门规则，应新增独立回调而非复用 DML 回调。
+
+回归见 `MergeTraversalTest`（5 例，含"WH001 不得误报 MERGE"）。
+
+**剩余缺口（声明已知，不宣称覆盖）**：DELETE 的 `RETURNING *`、表值函数/LATERAL。
+**在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
 ### 阶段 0 拦截面核验 Checklist
 
