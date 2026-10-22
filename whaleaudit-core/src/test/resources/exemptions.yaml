@@ -1118,3 +1118,29 @@
   reason: "动态代理 InvocationHandler 的 equals 语义即引用比较（与 java.lang.reflect.Proxy 契约一致）（同因第 4/4 处）"
   reviewBy: "2027-10-22"
 
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "有意的 fail-open 安全网：周期汇总日志异常不得让调度线程静默死亡"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "CloseResource"
+  reason: "ScheduledExecutorService 在 stopSummaryLog 中统一 shutdownNow；Java 8 字节码下未实现 AutoCloseable"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "JMX 注册/注销必须吞掉一切异常并降级：指标是观测手段，不能成为采集初始化的失败点（与 AuditMetrics 同约定）（同因第 1/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "JMX 注册/注销必须吞掉一切异常并降级：指标是观测手段，不能成为采集初始化的失败点（与 AuditMetrics 同约定）（同因第 2/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanMetricsTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+

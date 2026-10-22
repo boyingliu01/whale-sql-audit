@@ -345,6 +345,62 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     }
 
     // ------------------------------------------------------------------
+    // 指标：提交 / 采样 / 丢弃
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("每条提交计 planSubmitted，采样计 planSampled")
+    void submittedAndSampledAreReported() {
+        sidecar = newSidecar(ExplainConfig.builder().enabled(true).sampleThreshold(1).build());
+        sidecar.start();
+        sidecar.submit(sameRequest);
+        sidecar.drainForTest();
+
+        assertThat(metrics.deltaOf("planSubmitted")).as("提交应计数").isEqualTo(1L);
+        assertThat(metrics.deltaOf("planSampled")).as("采样应计数").isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("无 sqlDigest 的请求计 planSqlUnavailable 且不入队")
+    void missingDigestIsReportedAsUnavailable() {
+        sidecar = newSidecar(ExplainConfig.builder().enabled(true).sampleThreshold(1).build());
+        sidecar.start();
+        // 直接把空白摘要塞进 PlanRequest：PlanRequest 会把空白归一为 null，
+        // 模拟「取不到 SQL 文本/计算不出摘要」的真实场景（S6 里 DataSourceProxy 拿不到 SQL 时）
+        sidecar.submit(new PlanRequest("  ", "mysql", "schema-1", "config-1", "SELECT 1", 1_000L));
+        sidecar.drainForTest();
+
+        assertThat(metrics.deltaOf("planSqlUnavailable")).as("无摘要应单独计数，而不是静默丢弃").isEqualTo(1L);
+        assertThat(sidecar.getSampledCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("队列满时计 planDropped")
+    void droppedIsReported() {
+        sidecar = newSidecar(ExplainConfig.builder().enabled(true).queueSize(1).sampleThreshold(999).build());
+        sidecar.start();
+        sidecar.submit(sameRequest);
+        sidecar.submit(sameRequest);
+
+        assertThat(metrics.deltaOf("planDropped")).as("第二条应被丢弃并计数").isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("限流时计 planRateLimited 而非 planSampled")
+    void rateLimitedIsReported() {
+        sidecar = newSidecar(ExplainConfig.builder().enabled(true)
+                .sampleThreshold(1).rateLimitPerSecond(1).build());
+        sidecar.start();
+        sidecar.submit(sameRequest);
+        sidecar.drainForTest();
+        sidecar.submit(repeatRequest);
+        sidecar.drainForTest();
+
+        assertThat(metrics.deltaOf("planRateLimited")).as("第二条应被限流并计数").isEqualTo(1L);
+        assertThat(metrics.deltaOf("planSampled")).isEqualTo(1L);
+    }
+
+    // ------------------------------------------------------------------
     // 辅助
     // ------------------------------------------------------------------
 
