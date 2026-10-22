@@ -107,6 +107,17 @@ public final class ExplainSidecar {
     private final AtomicLong skippedCount = new AtomicLong();
 
     /**
+     * 上次已上报给指标的指纹表淘汰快照（<b>只在采样线程里访问</b>，故用普通 long）。
+     *
+     * <p>用普通字段而非 volatile：写读都发生在采样线程（{@link #process} 与其调用的
+     * {@link #syncFingerprintMetrics}），单线程不存在可见性问题；无必要为此付 volatile 的代价。</p>
+     */
+    private long reportedEvictions;
+
+    /** 上次已上报给指标的「换表时丢弃的计数之和」快照（同上，仅采样线程访问）。 */
+    private long reportedDiscarded;
+
+    /**
      * 用默认协作对象构造（{@code ExplainPlanParser} 无状态，可全进程共享一个实例）。
      *
      * @param config 配置，不可为 null
@@ -298,6 +309,7 @@ public final class ExplainSidecar {
      * 一旦那几次恰好被限流跳过，就会等到第 20 次才有机会 —— 低频 SQL 可能永远采不到。</p>
      */
     private void process(PlanRequest request) {
+        syncFingerprintMetrics();
         String digest = request.sqlDigest();
         if (fingerprintTable.countOf(digest) < config.getSampleThreshold()) {
             return;
@@ -311,6 +323,31 @@ public final class ExplainSidecar {
         sampledCount.incrementAndGet();
         metrics.planSampled(1L);
         collector.collect(request);
+    }
+
+    /**
+     * 把指纹表的淘汰计数同步进指标（<b>按差值</b>，不是按当前值）。
+     *
+     * <p>为什么按差值而不是每轮上报总量：指标入口的语义是 {@code delta}，直接上报累计值
+     * 会让计数器被反复叠加成天文数字。差值用本类持有的「上次已上报快照」计算，只在
+     * 采样线程里访问，单线程无竞争。</p>
+     *
+     * <p>为什么放在 {@link #process(PlanRequest)} 开头：淘汰发生在 {@code submit()} 路径上的
+     * 新指纹插入，而 {@code submit()} 必须保持 O(1)、不能碰指标。放在采样线程里同步，
+     * 代价被摊到「已经决定要采样的请求」上，主路径零成本。代价是淘汰指标最多滞后
+     * 「下一批采样」才可见 —— 对观测用途完全可接受。</p>
+     */
+    private void syncFingerprintMetrics() {
+        long evictionsNow = fingerprintTable.getEvictions();
+        if (evictionsNow > reportedEvictions) {
+            metrics.planFingerprintTableEvicted(evictionsNow - reportedEvictions);
+            reportedEvictions = evictionsNow;
+        }
+        long discardedNow = fingerprintTable.getDiscardedCounts();
+        if (discardedNow > reportedDiscarded) {
+            metrics.planFingerprintCountsDiscarded(discardedNow - reportedDiscarded);
+            reportedDiscarded = discardedNow;
+        }
     }
 
     // ------------------------------------------------------------------

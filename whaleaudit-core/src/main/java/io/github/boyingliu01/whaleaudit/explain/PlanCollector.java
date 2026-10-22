@@ -458,8 +458,10 @@ public final class PlanCollector {
 
     /** 失败处置：计数 + 回报熔断器（不写缓存、不写记忆）。 */
     private void reportFailure(FailureKind kind, Throwable cause, long elapsedMillis) {
+        // 只调分类入口：它的实现已同时累加总失败数（见 PlanMetrics.planFailed(kind, delta)）。
+        // 若这里再补一次 planFailed(1L)，失败数会翻倍 —— 这个坑因「分类与总数是两条累加路径」而生，
+        // 已由 PlanMetricsTest.failedTotalEqualsSumOfKinds 兜住
         metrics.planFailed(kind, 1L);
-        metrics.planFailed(1L);
         metrics.planCollectLatency(elapsedMillis);
         circuitBreaker.recordFailure(cause);
     }
@@ -474,8 +476,8 @@ public final class PlanCollector {
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
             justification = "CRLF_INJECTION_LOGS 日志实参为失败分类与异常简单类名，内部生成，无日志注入面")
     private void onUnexpected(Throwable t) {
+        // 同上：分类入口已含总数累加，不再补 planFailed(1L)
         metrics.planFailed(FailureKind.UNEXPECTED, 1L);
-        metrics.planFailed(1L);
         circuitBreaker.recordFailure(t);
         if (LOG.isWarnEnabled()) {
             LOG.warn("whaleAudit 计划采集出现未预期异常（fail-open，不影响业务） kind={} type={}",
