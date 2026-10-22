@@ -1,0 +1,81 @@
+{
+  "_comment": "Gate 4（Clean Code + SOLID）原则检查的项目配置。详见 docs/告警例外说明-Gate2与Gate4-2026-10-21.md",
+  "_why": "solid.dip 报的是「检测到直接实例化 new X()，建议依赖注入」。这对值对象、异常、JDK 集合与测试 fixture 是范畴错误：依赖注入解决的是「外部协作者可能被替换」，而这些类型本就地构造。此处只排除确属该范畴的类型，真实协作者（RuleConfigLoader / AuditMetrics / TemplateCache / ViolationReporter / WhaleAuditFilter / DruidDataSource）刻意保留，让它们的直接实例化继续可见。",
+  "rules": {
+    "solid": {
+      "dip": {
+        "enabled": true,
+        "exclude": [
+          "Date",
+          "Map",
+          "Set",
+          "Error",
+          "Array",
+          "Object",
+          "Promise",
+
+          "Violation",
+          "ViolationLevel",
+          "RuleConfig",
+          "AuditConfig",
+          "Step",
+          "Scan",
+          "ParseResult",
+          "Key",
+          "Case",
+          "Recorder",
+          "SrcLine",
+          "Trigger",
+          "Outcome",
+          "Handler",
+          "Entry",
+          "ProbeResult",
+          "GovernanceRollup",
+          "RuleGovernanceStatus",
+          "Properties",
+
+          "AssertionError",
+          "IllegalArgumentException",
+          "IllegalStateException",
+          "SQLException",
+          "RuntimeException",
+          "UnsupportedOperationException",
+          "IOException",
+
+          "String",
+          "StringBuilder",
+          "StringJoiner",
+          "ArrayList",
+          "LinkedHashSet",
+          "HashMap",
+          "LinkedHashMap",
+          "TreeMap",
+          "AtomicLong",
+          "AtomicInteger",
+          "AtomicBoolean",
+          "CountDownLatch",
+          "Pattern",
+          "Runnable",
+          "Thread",
+          "Proxy",
+
+          "ObjectName",
+          "Window",
+          "File",
+          "FileInputStream",
+          "FileOutputStream",
+          "InputStreamReader",
+          "ByteArrayOutputStream",
+          "SQLIdentifierExpr",
+          "SQLIntegerExpr",
+
+          "ScanCase",
+          "Harness",
+          "Exemption",
+          "LoadedConfig",
+          "UnknownNodeListener"
+        ]
+      }
+    }
+  }
+}
