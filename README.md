@@ -245,7 +245,7 @@ parity 基线更新动线：判定变化经评审确认后，本地执行
 ## 7. 测试与构建
 
 ```bash
-# core 全量测试（557 例，含治理 + 回归用例集）
+# core 全量测试（560 例，含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
 # demo 测试（Spring Boot 上下文装配 + 6 场景断言重放）
