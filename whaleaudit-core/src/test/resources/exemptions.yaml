@@ -933,3 +933,17 @@
   reason: "日志实参为异常消息，内部生成"
   reviewBy: "2027-10-20"
 
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "EXPLAIN 的 ResultSet.next() 返回值已被 assertThat(...).isTrue() 断言消费，PMD 无法识别 AssertJ 用法"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "EXPLAIN 的 ResultSet.next() 返回值已被 assertThat(...).isTrue() 断言消费，PMD 无法识别 AssertJ 用法"
+  reviewBy: "2027-10-22"

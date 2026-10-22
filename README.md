@@ -255,11 +255,16 @@ parity 基线更新动线：判定变化经评审确认后，本地执行
 
 ## 7. 测试与构建
 
+> 本节的用例数量与覆盖率**不在文档中写死**（历史上测试数/场景数/覆盖率/版本号均曾腐化，
+> 见 [技术债收敛评估 · D-02](docs/技术债收敛评估-2026-10-21.md)）。权威数字以每次构建产物为准：
+> `mvn -pl whaleaudit-core test` 的控制台汇总（`Tests run: ...`）、
+> `whaleaudit-core/target/site/jacoco/jacoco.csv`；jar 文件名以 `VERSION` 文件为准。
+
 ```bash
-# core 全量测试（560 例，含治理 + 回归用例集）
+# core 全量测试（含治理 + 回归用例集）
 mvn -pl whaleaudit-core test
 
-# demo 测试（Spring Boot 上下文装配 + 6 场景断言重放）
+# demo 测试（Spring Boot 上下文装配 + 场景断言重放）
 mvn -pl whaleaudit-demo test
 
 # 全模块安装
@@ -270,16 +275,17 @@ mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
 
-demo 可独立运行（6 场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
+demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar           # 全部 6 场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5 # 单场景重放（治理 rollout）
+# 版本号取自 VERSION 文件（勿在文档写死，见上文 D-02 说明）
+java -jar whaleaudit-demo/target/whaleaudit-demo-$(cat VERSION).jar           # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-$(cat VERSION).jar scenario5 # 单场景重放（治理 rollout）
 ```
 
 退出码语义：`0`=全部断言通过；非 `0`=失败（拼错场景名会明确报错并列出合法值，**不会**静默跳过全部场景）。
 
-当前 core 覆盖率基线（mvn verify 产出）：**行 87.7%、分支 76.1%、指令 88.9%**。
+当前 core 覆盖率基线：见 `whaleaudit-core/target/site/jacoco/jacoco.csv`（不在此写死数字，避免版本间腐化）。
 
 ### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
 
