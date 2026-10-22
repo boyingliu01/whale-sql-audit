@@ -5,7 +5,7 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
-## [Unreleased]
+## [0.3.4.0] - 2026-10-21
 
 ### Fixed
 - **CTE（`WITH` 子句）整体漏判（P0）**：`RuleSupport.walkQuery` 原先只走 `select.getQuery()`，
