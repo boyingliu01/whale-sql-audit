@@ -1144,3 +1144,14 @@
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"
 
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorFactory.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "装配属于旁路能力：任何异常都必须降级为「不采集」而非打断 Filter 初始化（HC-1 fail-open）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorFactoryTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
