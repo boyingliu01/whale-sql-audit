@@ -25,6 +25,7 @@ import com.alibaba.druid.sql.ast.statement.SQLDeleteStatement;
 import com.alibaba.druid.sql.ast.statement.SQLExprTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLInsertStatement;
 import com.alibaba.druid.sql.ast.statement.SQLJoinTableSource;
+import com.alibaba.druid.sql.ast.statement.SQLMergeStatement;
 import com.alibaba.druid.sql.ast.statement.SQLSelect;
 import com.alibaba.druid.sql.ast.statement.SQLSelectGroupByClause;
 import com.alibaba.druid.sql.ast.statement.SQLSelectQuery;
@@ -34,6 +35,7 @@ import com.alibaba.druid.sql.ast.statement.SQLSubqueryTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQuery;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQueryTableSource;
+import com.alibaba.druid.sql.ast.statement.SQLUpdateSetItem;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
 import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
 import com.alibaba.druid.sql.dialect.postgresql.ast.expr.PGTypeCastExpr;
@@ -74,7 +76,8 @@ final class RuleSupport {
             entry(SQLSelectStatement.class, null, (root, w, ctx) -> walkQuery(((SQLSelectStatement) root).getSelect(), w)),
             entry(SQLInsertStatement.class, null, (root, w, ctx) -> walkQuery(((SQLInsertStatement) root).getQuery(), w)),
             entry(SQLUpdateStatement.class, null, RuleSupport::handleUpdateStatement),
-            entry(SQLDeleteStatement.class, null, RuleSupport::handleDeleteStatement));
+            entry(SQLDeleteStatement.class, null, RuleSupport::handleDeleteStatement),
+            entry(SQLMergeStatement.class, null, RuleSupport::handleMergeStatement));
 
     /** 查询节点分发（镜像原 walkQueryNode 分支序） */
     static final DispatchRegistry<SQLSelectQuery> QUERY_DISPATCH = DispatchRegistry.of(
@@ -337,6 +340,42 @@ final class RuleSupport {
         w.onDmlStatement(root);
         walkTableSource(d.getTableSource(), w);
         walkExpr(d.getWhere(), w, Walker.ExprContext.WHERE);
+    }
+
+    /**
+     * 遍历 {@code MERGE INTO ... USING ... ON ... WHEN ...} 的各组成部分。
+     *
+     * <p><b>为什么需要它</b>：MERGE 此前完全不在分发表里，于是
+     * {@code MERGE INTO u USING (SELECT * FROM t) s ON (...)} 里的裸 {@code SELECT *}
+     * 八条规则全部零命中——只留下一个 unknownNodes 计数，属"规则静默放过"。
+     * 补上后 USING 一侧的子查询会被正式遍历，WH002 等规则能看到它。</p>
+     *
+     * <p><b>为什么不下钻 INTO 目标表</b>：{@code MERGE INTO u} 的 {@code u} 只出现在
+     * INTO 位置，不构成投影或过滤条件；把它当普通表源走一遍不会产生额外判定，
+     * 反而会让 WH001 之类按"目标表"语义的规则误判。故只走 USING 与 ON。</p>
+     *
+     * <p><b>为什么不调 {@code onDmlStatement}</b>：MERGE 是"有条件的写入"，
+     * 其 ON/WHEN 条件本身就是它的过滤语义，不存在"无 WHERE"的形态；
+     * 让 WH001 把它当 UPDATE/DELETE 判定会造成误报。若将来需要针对 MERGE 的
+     * 专门规则，应新增独立回调而不是复用 DML 回调。</p>
+     *
+     * <p><b>WHEN 分支为什么也要走</b>：{@code WHEN MATCHED THEN UPDATE SET u.a = 函数(s.a)}
+     * 的赋值表达式里可能藏函数包裹列等形态，WH006 需要看到它。{@code WhenUpdate.getItems()}
+     * 是赋值项列表，逐项走表达式即可；{@code WhenDelete} 无表达式（其 {@code getWhere()}
+     * 已由基类提供），{@code WhenInsert} 的 values 仅字面量/占位符，无须额外下钻。</p>
+     */
+    private static void handleMergeStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
+        SQLMergeStatement m = (SQLMergeStatement) root;
+        walkTableSource(m.getUsing(), w);
+        walkExpr(m.getOn(), w, Walker.ExprContext.WHERE);
+        for (SQLMergeStatement.When when : m.getWhens()) {
+            walkExpr(when.getWhere(), w, Walker.ExprContext.WHERE);
+            if (when instanceof SQLMergeStatement.WhenUpdate) {
+                for (SQLUpdateSetItem item : ((SQLMergeStatement.WhenUpdate) when).getItems()) {
+                    walkExpr(item.getValue(), w, Walker.ExprContext.OTHER);
+                }
+            }
+        }
     }
 
     private static void handleSelectQueryBlock(SQLSelectQuery q, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
