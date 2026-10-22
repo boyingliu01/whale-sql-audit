@@ -10,6 +10,13 @@ layers:
   - name: cache        # 模板缓存与指纹
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/**", "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/**"]
     allowed_imports: [api]
+  - name: sql          # SQL 解析入口与方言盲区恢复（SqlParser / ReturningStripper）
+    # 2026-10-21 补声明：该层自 0.3.1 起就存在（427 行），但此前一直是
+    # architecture.yaml 的漏项——Gate 6 报 10.0/10 其实不覆盖这一层。
+    # 实测当前只依赖 Druid + JDK（不 import 本项目任何内部层），仅被 filter 依赖。
+    # 此处按现状收紧为「只许依赖 api」，防止它将来反向依赖 rules/filter。
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/**"]
+    allowed_imports: [api]
   - name: rules        # 企业 SQL 规范 AST 规则（每规则一类，互不依赖）
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/**"]
     allowed_imports: [api]
@@ -24,7 +31,7 @@ layers:
     allowed_imports: [api, config, metrics]
   - name: filter       # Druid Filter 入口编排（唯一允许依赖所有层的层）
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/**"]
-    allowed_imports: [api, config, cache, rules, probe, metrics, governance]
+    allowed_imports: [api, config, cache, sql, rules, probe, metrics, governance]
 
 forbidden:
   - "whaleaudit-core 任何层禁止依赖 org.springframework.*（demo 除外）"
