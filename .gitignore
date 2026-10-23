@@ -19,3 +19,7 @@ repository/
 
 # wc-java-lint 生成的本地 aux classpath（含本机绝对路径，不可移植，不入库）
 .wc-java-lint/
+
+# JVM 崩溃日志（native OOM 等运行时产物，不入库）
+hs_err_pid*.log
+replay_pid*.log

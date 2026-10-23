@@ -1155,3 +1155,9 @@
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"
 
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainEndToEndH2Test.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
