@@ -369,3 +369,196 @@ whale.audit.shadow=true                      # 默认就是 true，先影子观�
 # 4. 观察达标后按 §4.3 三阶段逐步放开
 # 5. 存量治理需求出现时，按 §5 四步推进
 ```
+
+---
+
+## 8. 执行计划辅助审计（0.4 新功能，默认关闭）
+
+### 8.1 它解决什么问题
+
+WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DATE(created_at) = ?`）就报 WARN。
+但**静态判据不等于索引真的失效** —— 实测 MySQL 优化器会把 `DATE(created_at) = '常量'`
+下推成 `type=range, key=idx_created`，索引**实际有效**，此时 WH006 是**误报**。
+
+本功能让 whaleAudit 在旁路**异步采集真实执行计划（`EXPLAIN`）**，当计划确认
+"索引确实被用于定位"时，把该条 WH006 从 **WARN 降为 INFO**。
+
+**重要定位**：这是**降噪**功能，不是新规则。它只做一件事——
+**把确认过的误报从告警降成提示**。它不会新增任何告警，也不会删除任何违规。
+
+### 8.2 明确不支持的场景（先看清再开）
+
+| 项 | 支持情况 | 说明 |
+|---|---|---|
+| **MySQL / MariaDB** | ✅ 完整支持 | 本版本唯一支持的方言 |
+| PostgreSQL / Oracle / SQLServer | ❌ **不支持** | 配置了也不会采集，只计数 `UnsupportedDialect` |
+| `UPDATE` / `DELETE` 的计划 | ❌ 不采集 | 只对 `SELECT` 发起 `EXPLAIN`（见 §8.7 安全） |
+| H2 / 其他内存库 | ⚠️ 不适用 | H2 的 `EXPLAIN` 是无 `type`/`key` 列的文本树，结构上无法判定 |
+
+> **为什么只做 MySQL**：不同方言的 `EXPLAIN` 输出列差异极大（PG 是节点树、
+> Oracle 要 `PLAN_TABLE`、SQLServer 是 XML/文本）。强行统一会产出一个
+> "看起来支持、实际判定不准"的假能力，比不支持更危险。
+
+### 8.3 配置项
+
+全部键都可放在 `connectProperties`（Druid）或 `whale.audit.*` 配置文件中。
+键名统一前缀 `whale.audit.explain.`，**多词用中划线**（不是驼峰）。
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `whale.audit.explain.enabled` | `false` | **总开关**。`false` 时零线程、零连接、零 I/O |
+| `whale.audit.explain.corroborate` | `false` | **降级开关**。`true` 才真正把 WH006 降为 INFO |
+| `whale.audit.explain.dialect` | `mysql` | 目标方言。目前只支持 `mysql` |
+| `whale.audit.explain.sample-threshold` | `10` | 同一 SQL 模板被观测到多少次后开始采样计划 |
+| `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多发起多少次 `EXPLAIN` |
+| `whale.audit.explain.queue-size` | `1024` | 采样队列容量，满则丢弃并计数 |
+| `whale.audit.explain.cache-ttl-seconds` | `300` | 计划缓存有效期（5 分钟） |
+| `whale.audit.explain.cache-max-entries` | `2000` | 计划缓存条目上限 |
+| `whale.audit.explain.negative-memory-ttl-seconds` | `1800` | 悲观记忆有效期（30 分钟），**必须 > cache-ttl-seconds** |
+| `whale.audit.explain.max-tracked-fingerprints` | `10000` | 指纹表容量上限 |
+
+> **配置校验是 fail-fast 的**：若 `negative-memory-ttl-seconds <= cache-ttl-seconds`，
+> 装配阶段直接抛 `IllegalArgumentException` 而**不做运行期"智能修正"**。
+> 理由：这个约束保证"缓存存活期内悲观记忆一定存活"（否则同一份缓存计划会
+> 时而抑制、时而允许降级）。静默修正会让运维以为自己配的值生效了。
+
+**两个开关是分开的**，这是刻意的：
+
+- `enabled=true, corroborate=false` → **只采集、不改判定**。用途：先观察计划质量
+  （看 JMX 里的 `Succeeded` / `CacheHits` / 采集耗时），确认没问题再开降级。
+- `enabled=false, corroborate=true` → **等同全关**。没有计划来源就不可能有佐证。
+
+> **推荐上线顺序**：先 `enabled=true` 观察一两天 → 确认 `Failed` 为 0、
+> 采集耗时正常 → 再 `corroborate=true` 开启降级。
+
+### 8.4 降级判定规则（只有一种情况会降级）
+
+| 观测到的计划 | 是否降级 | 理由 |
+|---|---|---|
+| `EFFECTIVE`（`type` ∈ ref/range/eq_ref/const/system **且** `key` 非空） | **是** | 索引确实在定位，WH006 判据不成立 |
+| `FULL_INDEX_SCAN`（`type=index`） | 否 | 扫了整棵索引树，仍可能很慢 |
+| `NONE`（`type=ALL` 或无证据） | 否 | 真的没用索引，WH006 是对的 |
+| 无证据（未采样 / 缓存未命中 / 解析失败） | 否 | 没有证据就不降级（fail-closed） |
+| **悲观记忆命中**（该 SQL 曾观测到不走索引） | 否 | 一次成功不推翻曾经的坏计划（SF-3） |
+
+**"悲观记忆"是什么**：某条 SQL 只要**曾经**被观测到不走索引，30 分钟内即使
+后来采样到"走索引"也**不再允许降级**。因为同一条 SQL 换一组参数就可能换一份计划，
+用"这次好了"去推翻"曾坏过"正是要防的漏报。
+
+记忆 30 分钟自动过期，也支持手动清除（见 §8.6）。
+
+### 8.5 指标与观测（JMX）
+
+开启后注册 MBean：`whale.audit:type=PlanMetrics,ds=<数据源ID>`
+
+**最重要的 4 个属性**：
+
+| 属性 | 含义 | 怎么看 |
+|---|---|---|
+| `Enabled` | 是否真的启用 | 配了 `enabled=true` 却读到 `false` → 见 §8.8 |
+| `Failed` | `EXPLAIN` 失败次数 | **应为 0**。非 0 见 §8.8 |
+| `Downgraded` | WH006 被降级的累计次数 | 从 0 突增说明降级面失控，需复核 |
+| `P95CollectLatencyMillis` | `EXPLAIN` 耗时 P95 | 实测热路径应在 1 ms 量级；明显变大说明库负载或计划复杂度异常 |
+
+**全部属性**：
+
+| 分组 | 属性 |
+|---|---|
+| 流量 | `Submitted`（提交）`Dropped`（队列满丢弃）`Eligible`（达阈值）`Sampled`（实际执行） |
+| 结果 | `Succeeded` `Failed` `FailedByKind`（按失败类型细分） |
+| 缓存 | `CacheHits` `CacheMisses` |
+| 保护 | `CircuitOpen`（熔断次数）`RateLimited`（限流跳过） |
+| 跳过原因 | `UnsupportedDialect` `NonSelectSkipped` `SqlUnavailable` |
+| 指纹表 | `FingerprintTableEvicted` `FingerprintCountsDiscarded` |
+| 延迟 | `CollectLatencyCount` `LastCollectLatencyMillis` `P95CollectLatencyMillis` |
+| 降级 | `Downgraded` |
+
+周期汇总日志默认每 **5 分钟**输出一次（INFO 级），走 `PlanMetrics` 的类 logger
+（即 `io.github.boyingliu01.whaleaudit.explain.PlanMetrics`）。想单独调它的级别用：
+
+```properties
+logging.level.io.github.boyingliu01.whaleaudit.explain.PlanMetrics=INFO
+```
+
+**降级后的违规长这样**（级别 INFO，带 `planEvidence`）：
+
+```
+whaleAudit violation | ruleId=WH006 | level=INFO | fingerprint="..." | dbType=mysql
+  | tables=[t_order] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效"
+  | planEvidence="计划确认索引有效：type=RANGE, indexUsage=EFFECTIVE, key=idx_created, rows=42, samples=1"
+```
+
+> **`planEvidence` 是脱敏的**：只含访问类型、索引名、估算行数、采样次数，
+> **不含 SQL 文本、不含任何字面量**（不泄露业务数据）。可安全落库/展示。
+
+### 8.6 手动干预
+
+| 操作 | 方式 |
+|---|---|
+| 全局停用采集 | `whale.audit.explain.enabled=false` 后调 `reload()`（热生效） |
+| 只停降级、保留采集 | `whale.audit.explain.corroborate=false` 后调 `reload()` |
+| 立即清除悲观记忆 | **本版本未暴露 JMX 操作**，等 TTL（默认 30 分钟）自然过期 |
+
+> **关于"立即清除悲观记忆"**：设计里预留了 `clearNegativePlanningMemory()`
+> 这个入口，但当前 `PlanMetricsMXBean` 只暴露**只读属性**，没有操作方法
+> （写操作会给审计组件开一个"运行期改判定行为"的口子，需要单独评审）。
+> 因此确认某条 SQL 已修好时，实际做法是：把 `corroborate` 关掉再打开，
+> 或等 30 分钟 TTL 过期。`NegativePlanMemory.clear()` / `clear(digest)` 的
+> 能力已在代码中就绪，后续接入 JMX 即可用。
+
+### 8.7 安全注意事项（必读）
+
+1. **采集账号只需 `SELECT` 权限**。`EXPLAIN` 不需要额外权限；但若采集账号
+   对目标表**没有 SELECT 权限**，会报 `1044`/`1142`（SQLState `42000`），
+   这属于权限配置问题，不是 bug。
+2. **不会对 DML 发起 `EXPLAIN`**。只读账号对 `UPDATE`/`DELETE` 发 `EXPLAIN`
+   会因需要写权限而必然失败，因此代码层面直接跳过（计入 `NonSelectSkipped`）。
+3. **建议使用只读账号**。虽然 `EXPLAIN SELECT` 本身不改数据，但审计组件
+   拿到写权限会给误操作留下空间。
+4. **`EXPLAIN` 有成本**：实测热路径 0.33–0.85 ms/次。因此本功能：
+   - 只在**旁路线程**执行，**绝不阻塞业务 SQL**（业务路径零等待）；
+   - 有**阈值**（同模板观测 N 次才采）、**限流**（每秒 N 次）、**熔断**；
+   - 队列满时**直接丢弃**（`Dropped`+1），不排队等。
+
+   **熔断参数（固定，不可配）**：连续失败 **5** 次即打开熔断，
+   初始退避 **30 秒**，最高退避 **300 秒**（指数退避）。熔断期间跳过采集并计
+   `CircuitOpen`，避免在数据库故障时用 `EXPLAIN` 继续加压。
+5. **连接池不会泄漏**：每次采集借一个连接、用完必还（`try-with-resources`
+   兜底），并把连接标记为 **read-only**。端到端用例已验证 `activeCount` 归零。
+6. **失败一律不影响业务**：采集是 fail-open 的 —— 任何异常都只计数、
+   降级为"无证据"，绝不让业务 SQL 因此报错或变慢。
+
+### 8.8 失败排查
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| `Enabled=false` 但配了 `true` | 装配失败（数据源不是 `javax.sql.DataSource`，或配置非法） | 开 DEBUG 日志看 `whaleAudit 计划采集未启用: <原因>`。注意 `whale.audit.dbtype` 只接受 `oracle/mysql/postgresql` |
+| `Failed` 持续增长，`FailedByKind` 指向权限 | 采集账号缺目标表 `SELECT` 权限（`1044`/`1142`） | 授权或换账号；这是预期内的降级，不影响审计 |
+| `UnsupportedDialect` 增长 | `whale.audit.dbtype` 不是 `mysql` | 本版本只支持 MySQL；PG/Oracle 会一直计这个数 |
+| 一直是 `Sampled=0` | 同 SQL 模板没达到 `sampleThreshold` | 调低阈值，或再多跑一阵 |
+| `Downgraded` 从 0 突增 | 降级面失控（可能解析器异常把计划全判成 `EFFECTIVE`） | 立即 `corroborate=false`，查 `Failed`/解析结果后再开 |
+| 同一 SQL 时而 WARN 时而 INFO | 计划缓存过期但悲观记忆仍在（属设计行为） | 见 §8.4"悲观记忆"；30 分钟内为保守状态，属正常 |
+| 降级没生效，日志还是 WARN | 可能命中悲观记忆，或计划不是 `EFFECTIVE` | 开 DEBUG 看 `whaleAudit WH006 不降级: <原因>`，原因会直接说明 |
+
+**排查第一步永远是开 DEBUG**：
+
+```properties
+logging.level.io.github.boyingliu01.whaleaudit.explain=DEBUG
+logging.level.io.github.boyingliu01.whaleaudit.filter=DEBUG
+```
+
+每个不降级的决定都会打印理由（无证据 / 记忆命中 / 计划未走索引），
+不需要猜。
+
+### 8.9 已知局限
+
+1. **同一条 SQL 不同参数可能不同计划**。计划取决于参数选择性，本功能采到的是
+   "某一次执行"的计划。这也是悲观记忆存在的理由（宁可少降级）。
+2. **`NegativePlanMemory` 不区分 schema/config 版本**。它按 SQL 指纹记忆，
+   若表结构变了导致计划变化，要等记忆 TTL（30 分钟）过期才生效。
+3. **不支持分库分表感知**。每个数据源的采集、缓存、指标完全独立。
+4. **`planEvidence` 不含 `Extra` 列**。`Extra` 可能回显 SQL 片段，
+   出于脱敏考虑刻意不采集。
+
+---
+

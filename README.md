@@ -5,6 +5,22 @@
 Druid Filter 形态的 SQL 审计组件：在连接池 filter 链中对**程序侧 SQL** 做 AST 级企业 SQL 编码规范检查（WH001–WH008）。
 warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException（阻断）。与 WallFilter 并存互补。
 
+> **0.4 新增：结合执行计划的慢 SQL 审计（默认关闭）**
+>
+> 除静态 AST 判据外，0.4 起可**旁路异步采集真实执行计划**（`EXPLAIN`），
+> 用于消除 WH006 的已知误报：WH006 只要看到 WHERE 里"列被函数包裹"就报 WARN，
+> 但实测 `WHERE DATE(created_at) = '常量'` 会被 MySQL 优化器下推为
+> `type=range, key=idx_created` —— 索引**实际有效**，属误报。
+>
+> 开启后，当计划确认索引有效时把该违规 **WARN → INFO**（**只降不删**：
+> 仍然上报、仍然计数，只是级别降低）。**默认 `enabled=false` / `corroborate=false`，
+> 零线程、零连接、零 I/O**，不开启时与 0.3.x 行为完全一致。
+>
+> - **仅支持 MySQL / MariaDB**；PG / Oracle / SQLServer 明确不支持（不做"假装支持"）。
+> - 只在旁路线程执行，业务路径零等待；有阈值/限流/熔断/队列丢弃四重保护。
+> - **建议先 `enabled=true` 只观察、确认无误后再 `corroborate=true` 开降级**。
+> - 详见使用手册 **§8 执行计划辅助审计**（配置、指标、降级规则、失败排查、安全注意事项）。
+
 **使用手册（安装/接入/开关/治理四步/排障）：`docs/whaleaudit-使用手册.md`**——在别的项目接入时从这里开始。
 
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
@@ -179,6 +195,15 @@ try {
 | `whale.audit.rule.<ID>.<param>` | — | 规则参数，如 `whale.audit.rule.WH005.maxOffset=10000` |
 | `whale.audit.dataSourceId` | `default` | 数据源标识（进 JMX ObjectName；仅 JDBC 参数可配） |
 | `whale.audit.config.path`（系统属性） | — | 外部配置文件路径（热加载来源） |
+| `whale.audit.explain.enabled` | `false` | **执行计划采集总开关**（0.4 新增）；`false` 时零线程/零连接/零 I/O |
+| `whale.audit.explain.corroborate` | `false` | **WH006 计划佐证降级开关**（0.4 新增）；`true` 才把确认误报的 WH006 降为 INFO |
+| `whale.audit.explain.sample-threshold` | `10` | 同 SQL 模板观测多少次后开始采样计划 |
+| `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多 `EXPLAIN` 次数 |
+| `whale.audit.explain.queue-size` | `1024` | 采样队列容量（满即丢弃并计数） |
+| `whale.audit.explain.cache-ttl-seconds` | `300` | 计划缓存 TTL |
+| `whale.audit.explain.cache-max-entries` | `2000` | 计划缓存容量 |
+| `whale.audit.explain.negative-memory-ttl-seconds` | `1800` | 悲观记忆 TTL；**必须 > cache-ttl-seconds**（否则装配 fail-fast） |
+| `whale.audit.explain.max-tracked-fingerprints` | `10000` | 指纹表容量上限 |
 
 MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）、WH002=warn、WH003=error、WH004=warn、WH005=warn、WH006=warn、WH007=warn、WH008=off。
 热加载：外部文件 30s 定时检测 + 手动触发（`WhaleAuditFilter.reload()`，可挂 JMX）；变更即时生效并整体失效缓存。
@@ -190,6 +215,12 @@ MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）�
 
 ObjectName：`whale.audit:type=Metrics,ds=<dataSourceId>`（多数据源不冲突）；注册失败降级为仅周期日志，不阻断。
 MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
+
+**执行计划指标（0.4 新增，仅 `explain.enabled=true` 时注册）**：
+ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
+`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（20 个只读属性）。
+重点关注 `Enabled`（是否真的启用）、`Failed`（应恒为 0）、`Downgraded`（降级护栏）、
+`P95CollectLatencyMillis`（采集耗时）。完整清单与排查见使用手册 §8.5 / §8.8。
 
 ### 指标清单
 
