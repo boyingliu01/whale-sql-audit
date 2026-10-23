@@ -87,6 +87,15 @@ public interface PlanMetricsSink {
     /** 单个请求的采集耗时（毫秒）；S5 用它维护固定桶直方图（P50/P95/P99/max）。 */
     void planCollectLatency(long millis);
 
+    /**
+     * WH006 因计划佐证而降级为 INFO 的次数（REQ-E7 指标护栏）。
+     *
+     * <p>为什么需要这个指标：降级会削弱告警。若某次发版后这个数字突然从 0 涨到
+     * 每条 SQL 都降级，说明降级面过大（计划缓存里几乎是 EFFECTIVE），
+     * 需要人工复核是不是采样/解析出了问题 —— 否则 WH006 会静悄悄地失效。</p>
+     */
+    void planDowngraded(long delta);
+
     /** 空实现单例：S4 的默认形态，也是所有测试的默认注入值。 */
     static PlanMetricsSink noop() {
         return NoopPlanMetricsSink.INSTANCE;

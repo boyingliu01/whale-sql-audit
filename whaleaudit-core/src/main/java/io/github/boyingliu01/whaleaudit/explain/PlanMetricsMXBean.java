@@ -79,4 +79,12 @@ public interface PlanMetricsMXBean {
 
     /** EXPLAIN 耗时的 P95 近似值（毫秒，基于有界直方图）。 */
     long getP95CollectLatencyMillis();
+
+    /**
+     * WH006 因执行计划佐证而降级为 INFO 的次数（REQ-E7）。
+     *
+     * <p>护栏用途：该值异常升高说明降级面失控（WH006 正被大面积静音），
+     * 应人工复核采样与解析是否正常。</p>
+     */
+    long getDowngraded();
 }

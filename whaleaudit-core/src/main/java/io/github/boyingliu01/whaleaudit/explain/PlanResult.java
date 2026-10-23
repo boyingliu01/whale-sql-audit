@@ -78,6 +78,33 @@ public final class PlanResult {
         return new PlanResult(AccessType.UNKNOWN, IndexUsage.NONE, null, null, 0L, null);
     }
 
+    /**
+     * 公共工厂：由已知结论构造计划结果。
+     *
+     * <h3>为什么需要它</h3>
+     * <p>构造器是包级可见的（正常情况下只有 {@link ExplainPlanParser} 该造计划）。
+     * 但 {@code filter} 层的 {@link PlanCorroborator} 测试需要构造计划证据来验证
+     * 「证据 → 降级 → 上报」这段接线 —— 测试环境只有 H2，它的 {@code EXPLAIN}
+     * 返回单列文本树，解析结果恒为 {@code UNKNOWN}/{@code NONE}，
+     * 从真实链路<b>永远走不到 EFFECTIVE 分支</b>。</p>
+     *
+     * <p>把它做成公共工厂而不是给测试开后门（反射/放宽构造器可见性）：
+     * 前者是一个语义明确、可被生产代码复用的构造入口，后者会让「谁能造计划」
+     * 这件事失去边界。真实数据库的计划仍只由解析器产出。</p>
+     *
+     * @param accessType    {@code type} 列结论，null 视为 {@link AccessType#UNKNOWN}
+     * @param indexUsage    索引有效性判定，null 视为 {@link IndexUsage#NONE}
+     * @param usedKey       命中的索引名，可为 null
+     * @param possibleKeys  候选索引，可为 null
+     * @param estimatedRows 估算扫描行数
+     * @param extra         {@code Extra} 列原文，可为 null
+     * @return 计划结果，永不为 null
+     */
+    public static PlanResult of(AccessType accessType, IndexUsage indexUsage, String usedKey,
+                                String possibleKeys, long estimatedRows, String extra) {
+        return new PlanResult(accessType, indexUsage, usedKey, possibleKeys, estimatedRows, extra);
+    }
+
     /** {@code type} 列；缺失或未知取值时返回 {@link AccessType#UNKNOWN}，永不为 null。 */
     public AccessType accessType() {
         return accessType;
