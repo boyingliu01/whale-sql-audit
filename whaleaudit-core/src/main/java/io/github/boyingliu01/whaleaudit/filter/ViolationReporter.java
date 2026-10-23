@@ -1,6 +1,7 @@
 package io.github.boyingliu01.whaleaudit.filter;
 
 import io.github.boyingliu01.whaleaudit.api.Violation;
+import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
@@ -36,6 +37,16 @@ public class ViolationReporter {
 
     private static final Logger VIOLATION_LOG = LoggerFactory.getLogger("whale.audit.violation");
     private static final Logger PARSE_LOG = LoggerFactory.getLogger("whale.audit.parse");
+
+    /**
+     * 降级违规的日志格式（比常规违规多一个 {@code planEvidence} 字段）。
+     *
+     * <p>提为常量而非内联：INFO 与 WARN 两条退路输出<b>同一份格式</b>，
+     * 重复写两份字符串迟早会漂移，而这两条路是运维排查降级行为的唯一依据。</p>
+     */
+    private static final String DOWNGRADED_PATTERN = "whaleAudit violation | ruleId={} | level={} "
+            + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" "
+            + "| planEvidence=\"{}\" | suppressedBefore={}";
 
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
@@ -102,12 +113,48 @@ public class ViolationReporter {
         windows.put(key, fresh);
         enforceCapacity();
 
+        logViolation(v, fresh.lastSuppressed);
+        return true;
+    }
+
+    /**
+     * 按级别输出违规日志（抽出来是为了让 {@link #report} 保持低复杂度）。
+     *
+     * <h3>INFO 分支为什么必须用 {@code isInfoEnabled()}</h3>
+     * <p>降级违规用 INFO 级日志，目标是让它退出应用的 WARN 告警规则。若门禁用
+     * {@code isWarnEnabled()}，当应用把 {@code whale.audit.violation} 配成 WARN 时
+     * 门禁为真、{@code info()} 却被丢弃 —— 违规就真的消失了，正是「只降不删」要避免的结果。
+     * 所以 INFO 分支先看 {@code isInfoEnabled()}，被关掉时退回 WARN 输出：
+     * 宁可违背降级本意，也不能让违规凭空消失（漏报代价远大于告警吵一点）。</p>
+     *
+     * @param v                违规
+     * @param suppressedBefore 上一窗口结转的抑制数
+     */
+    private static void logViolation(Violation v, long suppressedBefore) {
+        if (v.getLevel() == ViolationLevel.INFO) {
+            logDowngraded(v, suppressedBefore);
+            return;
+        }
         if (VIOLATION_LOG.isWarnEnabled()) {
             VIOLATION_LOG.warn("whaleAudit violation | ruleId={} | level={} | fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}",
                     v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
-                    v.getTables(), v.getViolationDesc(), fresh.lastSuppressed);
+                    v.getTables(), v.getViolationDesc(), suppressedBefore);
         }
-        return true;
+    }
+
+    /** 降级违规的日志输出（INFO 优先，INFO 被关闭时退回 WARN）。 */
+    private static void logDowngraded(Violation v, long suppressedBefore) {
+        if (VIOLATION_LOG.isInfoEnabled()) {
+            VIOLATION_LOG.info(DOWNGRADED_PATTERN,
+                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                    v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+            return;
+        }
+        if (VIOLATION_LOG.isWarnEnabled()) {
+            VIOLATION_LOG.warn(DOWNGRADED_PATTERN,
+                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                    v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+        }
     }
 
     /**

@@ -111,4 +111,9 @@ final class NoopPlanMetricsSink implements PlanMetricsSink {
     public void planCollectLatency(long millis) {
         // 有意为空：同上
     }
+
+    @Override
+    public void planDowngraded(long delta) {
+        // 有意为空：同上
+    }
 }

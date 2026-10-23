@@ -173,6 +173,52 @@ public final class PlanCollector {
     // ------------------------------------------------------------------
 
     /**
+     * 按 SQL 指纹只读查询已缓存的计划证据（REQ-E7 佐证入口）。
+     *
+     * <p><b>不触发采集</b>：只查缓存，未命中就返回 null。降级判定发生在业务 SQL
+     * 的调用路径上，若这里顺手发起采集，就把「旁路异步」变成了「同步阻塞」，
+     * 直接违背 NFR-1（对业务零阻塞）。</p>
+     *
+     * <p><b>不改计数</b>：缓存命中/未命中计数由采集流程维护，佐证查询若也去累加，
+     * 命中率指标就会被「规则触发了几次」污染，不再反映采集效果。</p>
+     *
+     * @param sqlDigest SQL 指纹，null 返回 null
+     * @return 计划证据；未缓存/已过期返回 null
+     */
+    public PlanEvidence findCachedPlanByDigest(String sqlDigest) {
+        if (sqlDigest == null) {
+            return null;
+        }
+        try {
+            return cache.peekByDigest(sqlDigest);
+        } catch (RuntimeException e) {
+            // 佐证是可选优化：查询出错绝不能影响规则判定（fail-closed → 不降级）
+            return null;
+        }
+    }
+
+    /**
+     * 该指纹是否被悲观记忆抑制降级（REQ-E7 / SF-3）。
+     *
+     * <p>只读：调用 {@link NegativePlanMemory#isSuppressed} 不会创建条目、
+     * 不会刷新时间戳。副作用仅有「过期条目会被顺手清理」与抑制计数 +1。</p>
+     *
+     * @param sqlDigest SQL 指纹，null 返回 false
+     * @return true 表示曾观测到未走索引的计划
+     */
+    public boolean isDowngradeSuppressedByMemory(String sqlDigest) {
+        if (sqlDigest == null) {
+            return false;
+        }
+        try {
+            return memory.isSuppressed(sqlDigest);
+        } catch (RuntimeException e) {
+            // 记忆查询出错时保守取「抑制」（→ 不降级），宁可少降级也不漏报
+            return true;
+        }
+    }
+
+    /**
      * 采集一条计划请求（<b>采样线程调用；绝不抛异常</b>）。
      *
      * <p>流程：方言判定 → SELECT 判定 → 缓存查询 → 熔断判定 → 借连接 → 标记 + EXPLAIN →
@@ -434,10 +480,30 @@ public final class PlanCollector {
         PlanEvidence evidence = new PlanEvidence(outcome.plan, outcome.request.observedAtNanos(),
                 outcome.request.sqlDigest(), 1);
         cache.put(outcome.planKey, evidence);
+        // 顺序要点：先记录本次观测，再对齐记忆时间戳。
+        // 若先 touch 后 record：本次若是不利观测，recordNoIndex 会保留旧时间戳，
+        // touch 就白白把窗口延长了一次（等于「持续报错反而让记忆永不过期」）。
         recordMemory(outcome.request.sqlDigest(), outcome.plan);
+        touchMemoryAfterCacheWrite(outcome.request.sqlDigest());
         circuitBreaker.recordSuccess();
         metrics.planSucceeded(1L);
         metrics.planCollectLatency(outcome.elapsedMillis);
+    }
+
+    /**
+     * 缓存写入后对齐悲观记忆的时间戳（设计 §5.1.1，S8 必验项）。
+     *
+     * <p>目的只有一个：让「记忆 TTL &gt; 缓存 TTL」真正等价于
+     * 「缓存存活期内悲观记忆一定存活」，从而消除同一份缓存计划
+     * 「时而抑制降级、时而允许降级」的翻转窗口。</p>
+     *
+     * <p>仅对<b>已有不利记忆</b>的指纹生效：{@code touch} 自身保证不创建条目，
+     * 因此正常 SQL 不会因为「被缓存」而占用记忆容量。</p>
+     *
+     * @param sqlDigest 指纹
+     */
+    private void touchMemoryAfterCacheWrite(String sqlDigest) {
+        memory.touch(sqlDigest);
     }
 
     /**

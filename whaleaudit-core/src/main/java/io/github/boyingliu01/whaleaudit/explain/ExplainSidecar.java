@@ -394,6 +394,39 @@ public final class ExplainSidecar {
         return skippedCount.get();
     }
 
+    /**
+     * 按 SQL 指纹查询已缓存的计划证据（REQ-E7 计划佐证的唯一数据入口）。
+     *
+     * <p>为什么按指纹而不是按缓存键：降级佐证发生在规则判定处，那里只有
+     * {@code sqlDigest}（由 SQL 文本算出），拿不到 schemaVersion / configVersion，
+     * 拼不出完整缓存键。详见 {@link PlanCache#peekByDigest}。</p>
+     *
+     * <p>委托给采集器：本类不直接持有缓存，因为缓存写入必须与指纹记忆保持在同一处
+     * （{@link PlanCollector#reportOutcome}），否则两条写路径迟早会分叉。</p>
+     *
+     * <p>供 filter 层的 {@link PlanCorroborator} 使用：<b>只读</b>，不触发采集、
+     * 不改变任何计数、不抛异常。</p>
+     *
+     * @param sqlDigest SQL 指纹，null 时返回 null
+     * @return 计划证据；未缓存/已过期返回 null
+     */
+    public PlanEvidence findPlanByDigest(String sqlDigest) {
+        return collector.findCachedPlanByDigest(sqlDigest);
+    }
+
+    /**
+     * 该指纹是否被悲观记忆抑制降级（REQ-E7 / SF-3）。
+     *
+     * <p>供 filter 层的 {@link PlanCorroborator} 判定使用。<b>只读</b>：
+     * 不写记忆、不触发采集、不抛异常。</p>
+     *
+     * @param sqlDigest SQL 指纹，null 时返回 false（无从判断 → 不抑制，但也查不到证据）
+     * @return true 表示该指纹曾观测到未走索引的计划
+     */
+    public boolean isDowngradeSuppressed(String sqlDigest) {
+        return collector.isDowngradeSuppressedByMemory(sqlDigest);
+    }
+
     /** 被限流器拒绝的累计次数。 */
     long getRateLimitedCount() {
         return rateLimiter.getLimitedCount();

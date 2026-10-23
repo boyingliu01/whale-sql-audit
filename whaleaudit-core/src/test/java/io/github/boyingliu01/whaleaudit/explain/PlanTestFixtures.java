@@ -658,6 +658,11 @@ final class PlanTestFixtures {
             events.add("planCollectLatency:" + millis);
         }
 
+        @Override
+        public void planDowngraded(long delta) {
+            events.add("planDowngraded:" + delta);
+        }
+
         /** 某方法被调用时累计的 delta 之和。 */
         long deltaOf(String method) {
             long total = 0L;

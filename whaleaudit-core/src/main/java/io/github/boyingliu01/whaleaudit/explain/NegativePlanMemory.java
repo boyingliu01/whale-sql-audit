@@ -64,6 +64,8 @@ public final class NegativePlanMemory {
     private long evictions;
     private long evictionRounds;
     private long expirations;
+    /** {@link #touch} 真正延长了记忆窗口的次数（观测用：为 0 说明从未有坏记忆被续期）。 */
+    private long touches;
 
     /**
      * 用配置构造（TTL = {@code negativeMemoryTtlSeconds}，容量 = {@code maxTrackedFingerprints}），
@@ -213,6 +215,46 @@ public final class NegativePlanMemory {
         entries.put(sqlDigest, existing.markSampled());
     }
 
+    /**
+     * 计划被写入缓存后调用：若该指纹已有<b>不利</b>记忆，则把记忆时间戳刷新到「现在」。
+     *
+     * <h3>为什么必须有这个方法（S8 必验项，设计 §5.1.1）</h3>
+     * <p>设计承诺「记忆 TTL(30min) &gt; 缓存 TTL(5min) ⇒ 同一份缓存计划不可能既抑制降级
+     * 又允许降级」。但若记忆时间戳只在<b>首次观测到坏计划</b>时写入，这条承诺就有反例：</p>
+     * <pre>
+     *   t=0s     观测到无索引 → 记忆写入（到期 t=1800s）
+     *   t=1700s  再次采样、写入缓存（缓存到期 t=2000s）
+     *   t=1800s  记忆到期 → 开始允许降级
+     *   t=1800~2000s 同一份缓存计划时而抑制、时而允许 ← 200s 的翻转窗口
+     * </pre>
+     * <p>把记忆时间戳对齐到「缓存写入」时刻，才能让「记忆比缓存活得久」成为因果关系，
+     * 而不是巧合。</p>
+     *
+     * <h3>与既有不变量的关系（这里很容易理解错）</h3>
+     * <ul>
+     *   <li><b>不创建条目</b>：指纹不在记忆里就什么都不做。「从未坏过」不得因为「写了一次缓存」
+     *       而变成有记录 —— 那会让记忆容量被正常 SQL 挤爆，反而挤掉真正的坏 SQL。</li>
+     *   <li><b>不改变「已坏过」这一事实</b>：只动时间戳，{@code everFailed} 保持 true。</li>
+     *   <li><b>不是 {@link #recordIndexed} 的替代</b>：{@code recordIndexed} 仍然<b>不得</b>
+     *       刷新时间戳 —— 那条不变量禁止的是「<i>采样成功</i>延长抑制窗口」，
+     *       而本方法表达的是「<i>该计划仍在使用</i>」，语义不同，因此不算撤销记忆。</li>
+     * </ul>
+     *
+     * @param sqlDigest 指纹，null 或不存在时忽略（fail-open，不抛异常）
+     */
+    public synchronized void touch(String sqlDigest) {
+        if (sqlDigest == null) {
+            return;
+        }
+        Entry existing = entries.get(sqlDigest);
+        if (existing == null || !existing.everFailed()) {
+            // 不存在 或 从未坏过：不创建、不刷新。只有「真坏过」的记忆才有资格被延长
+            return;
+        }
+        entries.put(sqlDigest, existing.touchAt(clock.nanoTime()));
+        touches++;
+    }
+
     // ------------------------------------------------------------------
     // 读取
     // ------------------------------------------------------------------
@@ -289,6 +331,16 @@ public final class NegativePlanMemory {
     /** TTL 过期导致移除的次数。 */
     public synchronized long getExpirations() {
         return expirations;
+    }
+
+    /**
+     * {@link #touch} 成功延长记忆窗口的累计次数。
+     *
+     * <p>运维含义：该值长期为 0 说明「从未有过坏记忆被缓存写入续期」，
+     * 即 §5.1.1 的 TTL 对齐机制从未真正生效过（可能一直是好计划）。</p>
+     */
+    public synchronized long getTouches() {
+        return touches;
     }
 
     // ------------------------------------------------------------------
@@ -374,6 +426,18 @@ public final class NegativePlanMemory {
         /** 已存在的条目再次被采样（无论结果如何）：只累加观测次数，不改变事实与时间戳。 */
         private Entry markSampled() {
             return new Entry(recordedAtNanos, everFailed, observations + 1);
+        }
+
+        /**
+         * 计划写入缓存：把时间戳对齐到「缓存写入」时刻（见 {@code touch} 的说明）。
+         *
+         * <p>只搬时间戳，「坏过」的事实与观测次数不变。</p>
+         *
+         * @param nowNanos 当前单调时钟
+         * @return 时间戳刷新后的条目
+         */
+        private Entry touchAt(long nowNanos) {
+            return new Entry(nowNanos, everFailed, observations);
         }
 
         private boolean everFailed() {

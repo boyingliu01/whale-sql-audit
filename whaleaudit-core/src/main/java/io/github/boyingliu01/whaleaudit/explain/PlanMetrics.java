@@ -76,6 +76,8 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     private final AtomicLong sqlUnavailable = new AtomicLong();
     private final AtomicLong fingerprintTableEvicted = new AtomicLong();
     private final AtomicLong fingerprintCountsDiscarded = new AtomicLong();
+    /** WH006 降级为 INFO 的次数（REQ-E7）。 */
+    private final AtomicLong downgraded = new AtomicLong();
 
     /** 按失败分类计数：键 = {@code FailureKind} 名字。 */
     private final ConcurrentMap<String, AtomicLong> failedByKind = new ConcurrentHashMap<String, AtomicLong>();
@@ -243,9 +245,20 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
         latencyBuckets[bucketOf(value)].incrementAndGet();
     }
 
+    /**
+     * WH006 因计划佐证降级为 INFO 的次数（REQ-E7 指标护栏）。
+     *
+     * <p>异常升高的含义：降级面失控（WH006 正在被大面积静音）。这条指标是
+     * 「降级功能本身是否健康」的唯一观测口 —— 没有它，一次解析器错误的
+     * 「全部 EFFECTIVE」会让 WH006 悄悄消失而没人发现。</p>
+     */
+    @Override
+    public void planDowngraded(long delta) {
+        downgraded.addAndGet(delta);
+    }
+
     /** 取某个计数器（不存在则 CAS 创建）。 */
-    private static AtomicLong counterFor(ConcurrentMap<String, AtomicLong> map, String key) {
-        AtomicLong counter = map.get(key);
+    private static AtomicLong counterFor(ConcurrentMap<String, AtomicLong> map, String key) {        AtomicLong counter = map.get(key);
         if (counter != null) {
             return counter;
         }
@@ -505,6 +518,11 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     @Override
     public long getFingerprintCountsDiscarded() {
         return fingerprintCountsDiscarded.get();
+    }
+
+    @Override
+    public long getDowngraded() {
+        return downgraded.get();
     }
 
     @Override

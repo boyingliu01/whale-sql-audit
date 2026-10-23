@@ -177,6 +177,83 @@ public final class PlanCache {
     }
 
     /**
+     * 按 {@code sqlDigest} 窥视最近一次未过期的证据（<b>不计数、不刷新 LRU</b>）。
+     *
+     * <h3>为什么需要"按指纹"而不是"按 key"</h3>
+     * <p>缓存键是 {@code dbType|sqlDigest|schemaVersion|configVersion} 四元组，
+     * 而降级佐证（REQ-E7）手里只有 {@code sqlDigest} —— 它来自 SQL 文本，
+     * 不知道 schemaVersion / configVersion。若强行拼 key，任一元数据变化都会让
+     * 佐证查不到计划，降级就静默失效了。</p>
+     *
+     * <h3>代价</h3>
+     * <p>遍历整表，O(n)，n 上限 {@code cacheMaxEntries}（默认 2000）。这是可接受的：
+     * 本方法只在该 SQL 命中 WH006 且 {@code corroborate=true} 时调用，
+     * 不是每条 SQL 的必经路径。若将来观测到它成为热点，再引入 digest→keys 的二级索引；
+     * 现在加索引属于为假想问题付真实的复杂度与一致性代价。</p>
+     *
+     * <p>同一 digest 可能对应多份证据（schema/config 不同），取<b>最后写入</b>的那份 ——
+     * {@link LinkedHashMap} 的插入顺序即写入顺序，倒序遍历天然拿到最新。</p>
+     *
+     * @param sqlDigest 指纹，null 返回 null
+     * @return 最新一份证据；无匹配/已过期返回 null
+     */
+    public synchronized PlanEvidence peekByDigest(String sqlDigest) {
+        if (sqlDigest == null || map.isEmpty()) {
+            return null;
+        }
+        String found = null;
+        PlanEvidence foundEvidence = null;
+        for (Map.Entry<String, PlanEvidence> e : map.entrySet()) {
+            PlanEvidence candidate = e.getValue();
+            if (candidate != null && sqlDigest.equals(candidate.sqlDigest())) {
+                // 不 break：要拿到最后写入的那份（最新）
+                found = e.getKey();
+                foundEvidence = candidate;
+            }
+        }
+        if (foundEvidence == null) {
+            return null;
+        }
+        if (isExpired(foundEvidence)) {
+            map.remove(found);
+            return null;
+        }
+        return foundEvidence;
+    }
+
+    /**
+     * 只读窥视一条未过期的证据：<b>不计数、不刷新 LRU</b>。
+     *
+     * <h3>为什么不能复用 {@link #get}</h3>
+     * <p>{@code get} 会把命中率计入 {@code hits}/{@code misses}。而本方法服务于
+     * <b>降级佐证</b>（REQ-E7）——那是业务 SQL 的调用路径，每条 WH006 违规都会查一次。
+     * 若沿用 {@code get}，命中率指标反映的就成了「规则触发了几次」，而不再是
+     * 「采集有多大比例被复用」，指标语义被污染。</p>
+     *
+     * <p>同理也不刷新 LRU 顺序：窥视者不该把条目顶到队列前端、挤掉真正在用的条目。</p>
+     *
+     * <p>过期条目<b>仍然会被移除</b>：留着只会占容量并让 {@link #get} 之后多走一次
+     * 清理分支，没有理由为了「不计数」而连清理都不做（清理不计入 expirations）。</p>
+     *
+     * @param planKey 计划键，可为 null
+     * @return 证据；未命中/已过期返回 null
+     */
+    public synchronized PlanEvidence peek(String planKey) {
+        if (planKey == null) {
+            return null;
+        }
+        PlanEvidence evidence = map.get(planKey);
+        if (evidence == null) {
+            return null;
+        }
+        if (isExpired(evidence)) {
+            map.remove(planKey);
+            return null;
+        }
+        return evidence;
+    }
+
+    /**
      * 写入一条证据（键或值为 null 时忽略）。
      *
      * <p>同键覆盖会刷新 TTL（缓存的是最新一次观测），并计一次 {@link #getRefreshes()}。
