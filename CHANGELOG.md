@@ -5,6 +5,38 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [Unreleased]
+
+> 补上一个此前存在的**门禁盲区**：`architecture.yaml` 的分层约束从未被任何代码或测试执行过。
+
+### Added
+
+- **`ArchitectureConstraintTest`（6 例）**：把 `architecture.yaml` 的分层声明变成真正的门禁。
+  此前该文件只是一份"写在文件里的期望"——全仓搜索只有一处注释提及它，而本该负责架构合规的
+  Gate 6（archlint）对 Java 空转（171 个 `.java` 只分析 1 个却给 10.0 满分，
+  [xp-gate#590](https://github.com/boyingliu01/xp-gate/issues/590)）。
+  检查项：无越层依赖 / 无未归层的包 / 无空转的层 / 层依赖图无环 / `api` 层是叶子 / 声明自洽。
+- **`ArchitectureDeclarationParser`**：`architecture.yaml` 的 fail-closed 解析器。
+  拼错层名、缺 `allowed_imports`、重复层名、未知顶层键、序列空元素、tab 缩进一律抛异常并带行号。
+  解析一旦宽松，门禁就会拿错误的声明去比对代码，得出"全部合规"的假结论——比没有门禁更危险。
+- **`ArchitectureDeclarationParserTest`（13 例）**：覆盖上述 fail-closed 契约。
+
+### Fixed
+
+- **`explain` 层两处越层依赖**（由新门禁首次运行时发现，此前存在了一整个版本无人察觉）：
+
+  | 越界 | 实际用途 | 处置 |
+  |---|---|---|
+  | `explain -> probe` | `PlanCollector` 用 `InternalSqlMarker` 判定 SQL 是否审计工具自身发出 | 确认 `probe` 是叶子层（不 import 任何内部层）且不成环后，显式加入 `allowed_imports` |
+  | `explain -> metrics` | `PlanMetrics` 用 `SummaryLogSupport` 构造 daemon 线程与 fail-open 周期任务 | 确认 `metrics` 不反向依赖 `explain` 后，显式加入 |
+
+  放宽后仍禁止 `explain -> rules / filter / governance`（保留原有设计意图）。
+
+### Docs
+
+- `docs/项目状态评估-2026-10-24.md` 更新：分层约束从「⚠️ 未强制」改为「✅ 已强制」，
+  并记录门禁首次运行时抓到的两个真实越界。
+
 ## [0.4.1.0] - 2026-10-22
 
 > **本版本核心**：纯重构与质量治理，**不新增任何特性**。行为零变化（850 个测试全绿），
