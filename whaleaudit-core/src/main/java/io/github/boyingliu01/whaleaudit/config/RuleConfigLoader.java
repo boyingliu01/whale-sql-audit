@@ -14,8 +14,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -52,16 +50,6 @@ public final class RuleConfigLoader {
     /** 全局治理模式（REQ-G1）：off|baseline，缺省 off，非法值 fail-fast */
     public static final String KEY_GOVERNANCE_MODE = "whale.audit.governance.mode";
     public static final String RULE_KEY_PREFIX = "whale.audit.rule.";
-
-    private static final Set<String> SUPPORTED_DB_TYPES;
-
-    static {
-        Set<String> s = new LinkedHashSet<String>();
-        s.add(DbType.oracle.name());
-        s.add(DbType.mysql.name());
-        s.add(DbType.postgresql.name());
-        SUPPORTED_DB_TYPES = Collections.unmodifiableSet(s);
-    }
 
     /** MVP 规则默认级别（设计 §4） */
     private static final Map<String, ViolationLevel> DEFAULT_RULE_LEVELS;
@@ -222,16 +210,16 @@ public final class RuleConfigLoader {
     }
 
     private LoadedConfig build(Properties props, long configVersion) {
-        boolean enabled = parseBoolean(KEY_ENABLED, props, true);
-        AuditConfig.Env env = parseEnv(props);
+        boolean enabled = ConfigValueParser.parseBoolean(KEY_ENABLED, props, true);
+        AuditConfig.Env env = ConfigValueParser.parseEnv(props);
         boolean shadow = resolveShadow(props, env);
-        DbType dbType = parseDbType(props);
-        int cacheMaxEntries = parsePositiveInt(KEY_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_CACHE_MAX_ENTRIES);
-        int negCacheMaxEntries = parsePositiveInt(KEY_NEG_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES);
-        int negTtlSeconds = parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
-        AuditConfig.ParseFailAction parseFailAction = parseFailAction(props);
-        boolean summaryLogEnabled = parseBoolean(KEY_SUMMARY_LOG_ENABLED, props, true);
-        GovernanceMode governanceMode = parseGovernanceMode(props);
+        DbType dbType = ConfigValueParser.parseDbType(props);
+        int cacheMaxEntries = ConfigValueParser.parsePositiveInt(KEY_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_CACHE_MAX_ENTRIES);
+        int negCacheMaxEntries = ConfigValueParser.parsePositiveInt(KEY_NEG_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES);
+        int negTtlSeconds = ConfigValueParser.parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
+        AuditConfig.ParseFailAction parseFailAction = ConfigValueParser.parseFailAction(props);
+        boolean summaryLogEnabled = ConfigValueParser.parseBoolean(KEY_SUMMARY_LOG_ENABLED, props, true);
+        GovernanceMode governanceMode = ConfigValueParser.parseGovernanceMode(props);
 
         AuditConfig auditConfig = new AuditConfig(enabled, shadow, env, dbType,
                 cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction,
@@ -239,53 +227,6 @@ public final class RuleConfigLoader {
 
         Map<String, RuleConfig> rules = buildRuleConfigs(props, env, governanceMode);
         return new LoadedConfig(auditConfig, rules);
-    }
-
-    /**
-     * 全局治理模式解析（REQ-G1）：缺省 OFF（治理关闭行为与 v0.1 一致）；
-     * 非法值 fail-fast（fail-closed：拒绝带病配置启动）。
-     */
-    private GovernanceMode parseGovernanceMode(Properties props) {
-        String v = props.getProperty(KEY_GOVERNANCE_MODE);
-        if (v == null || v.trim().isEmpty()) {
-            return GovernanceMode.OFF;
-        }
-        return parseGovernanceModeStrict(KEY_GOVERNANCE_MODE, v);
-    }
-
-    private static GovernanceMode parseGovernanceModeStrict(String key, String raw) {
-        String name = raw.trim().toLowerCase(Locale.ROOT);
-        if (GovernanceMode.OFF.name().equalsIgnoreCase(name)) {
-            return GovernanceMode.OFF;
-        }
-        if (GovernanceMode.BASELINE.name().equalsIgnoreCase(name)) {
-            return GovernanceMode.BASELINE;
-        }
-        throw new IllegalArgumentException(key + " 非法值: " + raw + "（支持 off/baseline）");
-    }
-
-    /**
-     * G1 fail-closed：解析运行环境。
-     * 缺省按 prod（保守）；dev/test/prod 大小写不敏感；无法识别的值按 prod 处理并 WARN。
-     */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
-    private AuditConfig.Env parseEnv(Properties props) {
-        String v = props.getProperty(KEY_ENV);
-        if (v == null || v.trim().isEmpty()) {
-            return AuditConfig.Env.PROD;
-        }
-        String name = v.trim().toLowerCase(Locale.ROOT);
-        if ("dev".equals(name)) {
-            return AuditConfig.Env.DEV;
-        }
-        if ("test".equals(name)) {
-            return AuditConfig.Env.TEST;
-        }
-        if ("prod".equals(name)) {
-            return AuditConfig.Env.PROD;
-        }
-        LOG.warn("whaleAudit {} 无法识别的值: {}（支持 dev/test/prod），按 prod 处理（fail-closed）", KEY_ENV, v);
-        return AuditConfig.Env.PROD;
     }
 
     /**
@@ -299,7 +240,7 @@ public final class RuleConfigLoader {
     private boolean resolveShadow(Properties props, AuditConfig.Env env) {
         String raw = props.getProperty(KEY_SHADOW);
         boolean explicit = raw != null && !raw.trim().isEmpty();
-        boolean shadow = explicit ? parseStrictBoolean(KEY_SHADOW, raw) : true;
+        boolean shadow = explicit ? ConfigValueParser.parseStrictBoolean(KEY_SHADOW, raw) : true;
         if (!explicit) {
             LOG.info("whaleAudit {} 未显式配置，出厂默认 shadow=true（保守）", KEY_SHADOW);
         }
@@ -312,14 +253,6 @@ public final class RuleConfigLoader {
             shadow = true;
         }
         return shadow;
-    }
-
-    private static boolean parseStrictBoolean(String key, String raw) {
-        String v = raw.trim();
-        if ("true".equalsIgnoreCase(v) || "false".equalsIgnoreCase(v)) {
-            return Boolean.parseBoolean(v);
-        }
-        throw new IllegalArgumentException(key + " 非法布尔值: " + raw);
     }
 
     private Map<String, RuleConfig> buildRuleConfigs(Properties props, AuditConfig.Env env, GovernanceMode mode) {
@@ -372,7 +305,7 @@ public final class RuleConfigLoader {
             m = Collections.emptyMap();
         }
         ViolationLevel level = resolveRuleLevel(ruleId, m);
-        boolean enabled = parseRuleBoolean(ruleId, PROP_ENABLED, m.get(PROP_ENABLED), true);
+        boolean enabled = ConfigValueParser.parseRuleBoolean(ruleId, PROP_ENABLED, m.get(PROP_ENABLED), true);
         boolean shadow = resolveRuleShadow(ruleId, env, m);
         RuleGovernance governance = resolveRuleGovernance(ruleId, m, mode);
         Set<String> whitelist = parseTableWhitelist(m);
@@ -388,7 +321,7 @@ public final class RuleConfigLoader {
     private static ViolationLevel resolveRuleLevel(String ruleId, Map<String, String> m) {
         String levelStr = m.get(PROP_LEVEL);
         if (levelStr != null) {
-            return parseLevel(ruleId, levelStr);
+            return ConfigValueParser.parseLevel(ruleId, levelStr);
         }
         ViolationLevel def = DEFAULT_RULE_LEVELS.get(ruleId);
         if (def == null) {
@@ -403,7 +336,7 @@ public final class RuleConfigLoader {
      */
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private boolean resolveRuleShadow(String ruleId, AuditConfig.Env env, Map<String, String> m) {
-        boolean ruleShadow = parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
+        boolean ruleShadow = ConfigValueParser.parseRuleBoolean(ruleId, PROP_SHADOW, m.get(PROP_SHADOW), false);
         boolean shadow = env == AuditConfig.Env.PROD ? true : ruleShadow;
         if (env == AuditConfig.Env.PROD && ruleShadow != shadow) {
             LOG.warn("whaleAudit 规则 {} 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）", ruleId);
@@ -415,7 +348,7 @@ public final class RuleConfigLoader {
     private static RuleGovernance resolveRuleGovernance(String ruleId, Map<String, String> m, GovernanceMode mode) {
         String govStr = m.get(PROP_GOVERNANCE);
         if (govStr != null && !govStr.trim().isEmpty()) {
-            return parseRuleGovernance(ruleId, govStr);
+            return ConfigValueParser.parseRuleGovernance(ruleId, govStr);
         }
         return mode == GovernanceMode.BASELINE ? RuleGovernance.BASELINE : RuleGovernance.ENFORCED;
     }
@@ -446,89 +379,6 @@ public final class RuleConfigLoader {
             params.put(k, e.getValue());
         }
         return params;
-    }
-
-    private static RuleGovernance parseRuleGovernance(String ruleId, String value) {
-        String name = value.trim().toLowerCase(Locale.ROOT);
-        if (RuleGovernance.BASELINE.name().equalsIgnoreCase(name)) {
-            return RuleGovernance.BASELINE;
-        }
-        if (RuleGovernance.ENFORCED.name().equalsIgnoreCase(name)) {
-            return RuleGovernance.ENFORCED;
-        }
-        throw new IllegalArgumentException("规则 " + ruleId + " governance 非法值: " + value
-                + "（支持 baseline/enforced）");
-    }
-
-    private static ViolationLevel parseLevel(String ruleId, String value) {
-        try {
-            return ViolationLevel.valueOf(value.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("规则 " + ruleId + " level 非法值: " + value, e);
-        }
-    }
-
-    private static boolean parseRuleBoolean(String ruleId, String prop, String value, boolean defaultValue) {
-        if (value == null || value.trim().isEmpty()) {
-            return defaultValue;
-        }
-        String v = value.trim();
-        if ("true".equalsIgnoreCase(v) || "false".equalsIgnoreCase(v)) {
-            return Boolean.parseBoolean(v);
-        }
-        throw new IllegalArgumentException("规则 " + ruleId + " " + prop + " 非法布尔值: " + value);
-    }
-
-    private static boolean parseBoolean(String key, Properties props, boolean defaultValue) {
-        String v = props.getProperty(key);
-        if (v == null || v.trim().isEmpty()) {
-            return defaultValue;
-        }
-        if ("true".equalsIgnoreCase(v.trim()) || "false".equalsIgnoreCase(v.trim())) {
-            return Boolean.parseBoolean(v.trim());
-        }
-        throw new IllegalArgumentException(key + " 非法布尔值: " + v);
-    }
-
-    private static DbType parseDbType(Properties props) {
-        String v = props.getProperty(KEY_DB_TYPE);
-        if (v == null || v.trim().isEmpty()) {
-            return DbType.mysql;
-        }
-        String name = v.trim().toLowerCase(Locale.ROOT);
-        if (!SUPPORTED_DB_TYPES.contains(name)) {
-            throw new IllegalArgumentException(KEY_DB_TYPE + " 非法值: " + v + "（支持 " + SUPPORTED_DB_TYPES + "）");
-        }
-        return DbType.valueOf(name);
-    }
-
-    private static int parsePositiveInt(String key, Properties props, int defaultValue) {
-        String v = props.getProperty(key);
-        if (v == null || v.trim().isEmpty()) {
-            return defaultValue;
-        }
-        int value;
-        try {
-            value = Integer.parseInt(v.trim());
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(key + " 非法整数值: " + v, e);
-        }
-        if (value <= 0) {
-            throw new IllegalArgumentException(key + " 必须为正整数: " + v);
-        }
-        return value;
-    }
-
-    private static AuditConfig.ParseFailAction parseFailAction(Properties props) {
-        String v = props.getProperty(KEY_PARSE_FAIL_ACTION);
-        if (v == null || v.trim().isEmpty()) {
-            return AuditConfig.ParseFailAction.ALLOW;
-        }
-        try {
-            return AuditConfig.ParseFailAction.valueOf(v.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(KEY_PARSE_FAIL_ACTION + " 非法值: " + v, e);
-        }
     }
 
     /** 一次成功加载的不可变结果：全局配置 + 规则配置表 */

@@ -17,11 +17,18 @@ package io.github.boyingliu01.whaleaudit.sql;
  * <ul>
  *   <li>出现「分号后还有非空白内容」的未加引号分号（多语句）→ 返回 null 放弃：截断会丢语句</li>
  *   <li>括号深度 {@code > 0} 处的 RETURNING（子查询内）→ 不剥，只剥顶层</li>
- *   <li>引号（{@code ' " `}`）、行/块注释、PG dollar-quote（{@code $$ / $tag$}）
+ *   <li>引号（{@code ' " `}）、行/块注释、PG dollar-quote（{@code $$ / $tag$}）
  *       内的 RETURNING 字样 → 跳过，不当关键字</li>
  * </ul>
+ *
+ * <p><b>分工</b>：「哪些区间不参与结构判定」由 {@link SqlLexicalSkipper} 负责；
+ * 本类只负责「怎么推进状态机、遇到顶层 RETURNING 怎么截断」。两者的变更理由
+ * （SQL 词法 vs. RETURNING 策略）不同，因此不放在同一个类里。</p>
  */
 public final class ReturningStripper {
+
+    /** 目标关键字（小写，比较时大小写不敏感）。 */
+    private static final String KEYWORD = "returning";
 
     private ReturningStripper() {
     }
@@ -39,7 +46,7 @@ public final class ReturningStripper {
         Scan scan = new Scan(sql);
         while (scan.i < scan.n) {
             // 先整体跳过不参与结构判定的片段（注释/引号串/美元引用）
-            int skipped = skipNonStructural(sql, scan.i, sql.charAt(scan.i));
+            int skipped = SqlLexicalSkipper.skipNonStructural(sql, scan.i);
             if (skipped >= 0) {
                 scan.i = skipped;
                 continue;
@@ -56,156 +63,21 @@ public final class ReturningStripper {
         return null;
     }
 
-
-
-    /**
-     * 跳过不参与结构判定的片段（注释、引号串、美元引用），返回跳过后的下标。
-     *
-     * <p>这些片段内部的括号/分号/RETURNING 关键字都不应影响结构判定，因此必须先整体跳过。
-     * 返回 -1 表示当前位置不是这类片段，由调用方继续按结构字符处理。</p>
-     */
-    private static int skipNonStructural(String sql, int i, char c) {
-        if (isLineCommentStart(sql, i, c)) {
-            return skipLineComment(sql, i);
+    /** 去掉尾部空白（保留前置空白的原样，避免改变偏移语义）。 */
+    private static String trimTrailingWhitespace(String s) {
+        int end = s.length();
+        while (end > 0 && Character.isWhitespace(s.charAt(end - 1))) {
+            end--;
         }
-        if (isBlockCommentStart(sql, i, c)) {
-            return skipBlockComment(sql, i);
-        }
-        if (isQuoteChar(c)) {
-            return skipQuoted(sql, i, c);
-        }
-        if (c == '$') {
-            return skipDollarQuoted(sql, i);
-        }
-        return -1;
-    }
-
-    /** 位置 i 是否为行注释起始（两个连字符）。 */
-    private static boolean isLineCommentStart(String sql, int i, char c) {
-        return c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-';
-    }
-
-    /** 位置 i 是否为块注释起始（斜杠加星号）。 */
-    private static boolean isBlockCommentStart(String sql, int i, char c) {
-        return c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*';
-    }
-
-    /** 是否为引号类字符（单引号串、双引号标识符、反引号标识符）。 */
-    private static boolean isQuoteChar(char c) {
-        return c == '\'' || c == '"' || c == '`';
-    }
-
-    /** from 起是否存在非空白字符。 */
-    private static boolean hasNonWhitespaceAfter(String sql, int from) {
-        for (int j = from; j < sql.length(); j++) {
-            if (!Character.isWhitespace(sql.charAt(j))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** from 起是否存在「分号后还有非空白内容」（即 RETURNING 之后还挂着其他语句）。 */
-    private static boolean hasMoreStatementsAfter(String sql, int from) {
-        for (int j = from; j < sql.length(); j++) {
-            if (sql.charAt(j) == ';' && hasNonWhitespaceAfter(sql, j + 1)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** 行注释 {@code -- ...}：跳到行尾（不含换行符，由主循环步进）。 */
-    private static int skipLineComment(String sql, int start) {
-        int i = start;
-        final int n = sql.length();
-        while (i < n && sql.charAt(i) != '\n' && sql.charAt(i) != '\r') {
-            i++;
-        }
-        return i;
+        return s.substring(0, end);
     }
 
     /**
-     * 块注释（slash-star 起、star-slash 止）：PG 支持<b>嵌套</b>块注释，按深度计数，
-     * 仅在深度归零时结束。未闭合则跳到末尾（由 Druid 解析器裁决）。
-     * 不计嵌套深度会导致 {@code DELETE ... /* /* *​/ RETURNING x *​/ WHERE id=1}
-     * 在首个 {@code *​/} 提前结束、误剥 RETURNING、对实际带 WHERE 的语句产生假阳性。
+     * 位置 i 是否为关键字 {@link #KEYWORD} 的词首匹配
+     * （大小写不敏感，且前后都不是标识符组成字符）。
      */
-    private static int skipBlockComment(String sql, int start) {
-        int i = start + 2;
-        final int n = sql.length();
-        int depth = 1;
-        while (i < n) {
-            if (sql.charAt(i) == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
-                depth++;
-                i += 2;
-            } else if (sql.charAt(i) == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
-                depth--;
-                i += 2;
-                if (depth == 0) {
-                    return i;
-                }
-            } else {
-                i++;
-            }
-        }
-        return n;
-    }
-
-    /**
-     * 引号段：单引号字符串（{@code ''} 双写转义）、双引号标识符（{@code ""} 双写转义）、
-     * 反引号标识符（MySQL，双写转义）。同时处理<b>反斜杠转义</b>（{@code \'} / {@code \"})
-     * ——覆盖 PG {@code E'...'} 字符串与通用转义写法，避免转义引号被误判为字符串结束、
-     * 进而把串内的 RETURNING 字样误当关键字剥离（假阳性）。未闭合跳到末尾。
-     */
-    private static int skipQuoted(String sql, int start, char quote) {
-        int i = start + 1;
-        final int n = sql.length();
-        while (i < n) {
-            char c = sql.charAt(i);
-            if (c == '\\') {
-                i += 2; // 反斜杠转义：跳过被转义的字符（不自作字符串结束）
-                continue;
-            }
-            if (c == quote) {
-                if (i + 1 < n && sql.charAt(i + 1) == quote) {
-                    i += 2; // 转义的双写引号
-                    continue;
-                }
-                return i + 1;
-            }
-            i++;
-        }
-        return n;
-    }
-
-    /**
-     * PG dollar-quote：{@code $$ ... $$} 或 {@code $tag$ ... $tag$}。
-     * 非 dollar-quote 形态的 {@code $}（如 JDBC 参数 {@code $1}）按普通字符步进。
-     */
-    private static int skipDollarQuoted(String sql, int start) {
-        int tagEnd = start + 1;
-        final int n = sql.length();
-        while (tagEnd < n && isTagChar(sql.charAt(tagEnd))) {
-            tagEnd++;
-        }
-        if (tagEnd >= n || sql.charAt(tagEnd) != '$') {
-            return start + 1; // 不是 dollar-quote 起始（如 $1）
-        }
-        String tag = sql.substring(start, tagEnd + 1); // 含两侧 $
-        int close = sql.indexOf(tag, tagEnd + 1);
-        return close < 0 ? n : close + tag.length();
-    }
-
-    private static boolean isTagChar(char c) {
-        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-    }
-
-    /**
-     * 位置 i 是否为关键字 keyword 的词首匹配（大小写不敏感，且前一个字符不是标识符组成）。
-     */
-    private static boolean isKeywordAt(String sql, int i, String keyword) {
-        final int kwLen = keyword.length();
+    private static boolean isKeywordAt(String sql, int i) {
+        final int kwLen = KEYWORD.length();
         if (i + kwLen > sql.length()) {
             return false;
         }
@@ -215,20 +87,12 @@ public final class ReturningStripper {
         if (i + kwLen < sql.length() && isWordChar(sql.charAt(i + kwLen))) {
             return false;
         }
-        return sql.regionMatches(true, i, keyword, 0, kwLen);
+        return sql.regionMatches(true, i, KEYWORD, 0, kwLen);
     }
 
     private static boolean isWordChar(char c) {
         return c == '_' || c == '$' || (c >= 'a' && c <= 'z')
                 || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-    }
-
-    private static String trimTrailingWhitespace(String s) {
-        int end = s.length();
-        while (end > 0 && Character.isWhitespace(s.charAt(end - 1))) {
-            end--;
-        }
-        return s.substring(0, end);
     }
 
     // ---------- 扫描状态机载体（置于类末尾以满足 InnerTypeLast；Java 前向引用无需前置声明） ----------
@@ -268,7 +132,7 @@ public final class ReturningStripper {
                 i++;
                 return Step.CONTINUE;
             }
-            if (depth == 0 && isKeywordAt(sql, i, "returning")) {
+            if (depth == 0 && isKeywordAt(sql, i)) {
                 return onTopLevelReturning();
             }
             i++;
@@ -280,7 +144,7 @@ public final class ReturningStripper {
          * 仅尾部终止分号（其后全空白）时放行并结束扫描。
          */
         private Step onSemicolon() {
-            if (hasNonWhitespaceAfter(sql, i + 1)) {
+            if (SqlLexicalSkipper.hasNonWhitespaceAfter(sql, i + 1)) {
                 return Step.BAIL_OUT;
             }
             i = n;
@@ -292,7 +156,7 @@ public final class ReturningStripper {
          * 否则记录截断位置。
          */
         private Step onTopLevelReturning() {
-            if (hasMoreStatementsAfter(sql, i + "returning".length())) {
+            if (SqlLexicalSkipper.hasMoreStatementsAfter(sql, i + KEYWORD.length())) {
                 return Step.BAIL_OUT;
             }
             return Step.foundAt(i);

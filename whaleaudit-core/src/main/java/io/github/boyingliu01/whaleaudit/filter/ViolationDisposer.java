@@ -1,0 +1,299 @@
+package io.github.boyingliu01.whaleaudit.filter;
+
+import io.github.boyingliu01.whaleaudit.api.RuleConfig;
+import io.github.boyingliu01.whaleaudit.api.Violation;
+import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import io.github.boyingliu01.whaleaudit.config.AuditConfig;
+import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
+import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
+import io.github.boyingliu01.whaleaudit.explain.PlanMetrics;
+import io.github.boyingliu01.whaleaudit.governance.GovernanceController;
+import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
+import io.github.boyingliu01.whaleaudit.rules.Whale006FunctionWrappedColumn;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.sql.SQLException;
+import java.util.List;
+
+/**
+ * 违规成果的<b>处置</b>：有效级别解析 → 计划佐证降级 → 计数 / 上报 / 阻断。
+ *
+ * <h3>一、为什么从 {@code WhaleAuditFilter} 里拆出来</h3>
+ * <p>{@code WhaleAuditFilter} 的职责本来是「把 Druid 回调接住」，而这里做的是
+ * 「拿到规则给出的 {@link Violation} 之后怎么定级、记在哪、报不报、阻不阻断」——
+ * 这是<b>审计结论的处置口径</b>，与「接哪个回调」毫无关系。混在一个类里有三个实际代价：
+ * </p>
+ * <ul>
+ *   <li>定级口径（REQ-G8 dispose 单点收口、REQ-E7 降级）散落在 1200 行的 Filter 里，
+ *       想审「什么情况会阻断」必须同时读完回调矩阵；</li>
+ *   <li>处置分支是唯一需要「先看治理封顶、再看计划佐证」的顺序敏感逻辑，
+ *       它被回调样板代码包围时极易在改动中被无意调换；</li>
+ *   <li>Filter 是 Druid 的扩展点，它的公开签名受第三方 API 约束；
+ *       本类不继承任何东西，可以自由演进。</li>
+ * </ul>
+ *
+ * <h3>二、顺序为什么必须固定</h3>
+ * <ol>
+ *   <li><b>先治理封顶</b>（{@link #effectiveLevel}）：这是全局治理模式的结论，
+ *       必须压过规则自身级别；</li>
+ *   <li><b>再计划佐证</b>（{@link #corroborateDown}）：只能在「已算出 WARN」时尝试，
+ *       且只对 WH006 开放——把它放到封顶之前，一个治理封顶为 OFF 的规则
+ *       仍会白跑一次 EXPLAIN 证据查询；</li>
+ *   <li><b>最后按有效级别处置</b>：计数、指纹补齐、上报/阻断全部使用同一个
+ *       {@code eff}，任一处用原始级别都会造成「日志说 INFO、指标记 WARN」的口径分裂。</li>
+ * </ol>
+ *
+ * <h3>三、依赖是可选的（null 容忍）</h3>
+ * <p>{@code governance}/{@code metrics}/{@code corroborator} 都允许为 null：
+ * 治理未装配、指标未装、旁路未启用都是合法运行态。但<b>null 不等于放行</b>——
+ * 每一处 null 都有明确的替代语义（回退违规自带级别、跳过计数、不降级），
+ * 这些语义写在各方法注释里。</p>
+ *
+ * <p><b>线程安全</b>：本类无可变字段，全部输入经构造器固定；调用方可以在多线程中
+ * 共享同一个实例。</p>
+ */
+final class ViolationDisposer {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ViolationDisposer.class);
+
+    private final ViolationReporter reporter;
+    private final AuditMetrics metrics;
+    private final GovernanceController governanceController;
+    private final PlanCorroborator corroborator;
+    private final PlanMetrics planMetrics;
+
+    /**
+     * 构造处置器。
+     *
+     * <p><b>为什么按调用时取值而不是被 Filter 长期持有</b>：这三个协作者
+     * （治理控制器 / 佐证器 / 计划指标）都会在 {@code reload()} 与 {@code destroy()}
+     * 中被重新赋值或置空。若处置器在 init 时一次捕获，就会持有已被回收的旧对象 ——
+     * 典型症状是热加载后降级仍走旧佐证、或 destroy 后仍向已注销的 MBean 计数。
+     * 每次处置时新建一个轻量对象（无锁、无分配压力：每条 SQL 一次）反而让
+     * 「处置看到的一定是当前装配」成为结构保证。</p>
+     *
+     * @param reporter             违规上报器，不可为 null
+     * @param metrics              审计指标，可为 null（未装配则跳过全部计数）
+     * @param governanceController 治理控制器，可为 null（回退违规自带级别）
+     * @param corroborator         WH006 计划佐证器，可为 null（不降级）
+     * @param planMetrics          计划采集指标，可为 null（跳过降级计数）
+     */
+    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
+                      GovernanceController governanceController,
+                      PlanCorroborator corroborator, PlanMetrics planMetrics) {
+        this.reporter = reporter;
+        this.metrics = metrics;
+        this.governanceController = governanceController;
+        this.corroborator = corroborator;
+        this.planMetrics = planMetrics;
+    }
+
+    /**
+     * 处置一批违规（本次 SQL 的全部结论）。
+     *
+     * <p>遇到第一个「真实生效的 ERROR」即构建阻断异常并<b>继续遍历</b>：
+     * 剩下的违规仍要计数与上报 —— 只阻断不记录会让运维只看到「被拦了」，
+     * 却不知道触发的是哪一条。</p>
+     *
+     * @param violations  规则给出的违规（不可为 null，可为空）
+     * @param loadedConfig 本 SQL 的规则配置快照
+     * @param auditConfig  全局审计配置
+     * @param fingerprint  本次 SQL 的参数化指纹
+     * @return 阻断异常（无真实生效 ERROR 时为 null）
+     */
+    SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig loadedConfig,
+                         AuditConfig auditConfig, String fingerprint) {
+        SQLException block = null;
+        for (Violation violation : violations) {
+            RuleConfig ruleConfig = loadedConfig.getRuleConfig(violation.getRuleId());
+            Corroboration corroboration = corroborateDown(violation,
+                    effectiveLevel(violation, ruleConfig, auditConfig), fingerprint);
+            ViolationLevel effective = corroboration.level;
+            if (metrics != null) {
+                metrics.incViolation(violation.getRuleId(), effective);
+            }
+            Violation enriched = withFingerprint(violation, fingerprint, effective, corroboration.evidence);
+            if (isReportable(effective)) {
+                reporter.report(enriched);
+            } else if (effective == ViolationLevel.ERROR && block == null) {
+                block = disposeError(violation, enriched, ruleConfig, auditConfig, fingerprint);
+            }
+        }
+        return block;
+    }
+
+    /**
+     * 该级别是否需要走「上报」通道（WARN 与降级后的 INFO 都算）。
+     *
+     * <p><b>INFO 必须上报</b>：降级的目标是让违规退出告警规则，不是让它消失；
+     * 若这里只放 WARN 通过，降级后的违规就会被计了数却永不输出，
+     * 等于悄悄丢掉了 REQ-E7 明确禁止的「删」。</p>
+     */
+    private static boolean isReportable(ViolationLevel level) {
+        return level == ViolationLevel.WARN || level == ViolationLevel.INFO;
+    }
+
+    /**
+     * 有效级别解析（REQ-G8 dispose 单点收口）：治理封顶取
+     * {@link GovernanceController#resolveEffectiveLevel}；控制器缺失或返回 null 时
+     * fail-open 回退违规自带级别，杜绝 {@code ruleId|null} 计数。
+     *
+     * @param violation 违规
+     * @param ruleConfig 该规则的配置（可为 null，治理层自行处理）
+     * @param auditConfig 全局审计配置
+     * @return 永不为 null 的级别
+     */
+    private ViolationLevel effectiveLevel(Violation violation, RuleConfig ruleConfig, AuditConfig auditConfig) {
+        if (governanceController == null) {
+            return violation.getLevel();
+        }
+        ViolationLevel effective = governanceController.resolveEffectiveLevel(ruleConfig, auditConfig);
+        return effective == null ? violation.getLevel() : effective;
+    }
+
+    /**
+     * WH006 计划佐证降级（REQ-E7）：WARN → INFO。
+     *
+     * <p>只在<b>已算出 WARN</b> 时尝试降级。理由：</p>
+     * <ul>
+     *   <li>{@code ERROR} 比 WARN 更严重，计划证据只能证明「索引被用上了」，
+     *       不足以把一个可阻断的错误降成提示 —— 那是另一类决策，不该顺手做；</li>
+     *   <li>{@code OFF} 表示规则被关闭，此时违规本就不该存在，降级无意义。</li>
+     * </ul>
+     *
+     * @param violation   违规
+     * @param effective   已算出的有效级别
+     * @param fingerprint SQL 指纹
+     * @return 佐证结果；不降级时 {@code level} 等于传入的 {@code effective}
+     */
+    private Corroboration corroborateDown(Violation violation, ViolationLevel effective, String fingerprint) {
+        if (corroborator == null || effective != ViolationLevel.WARN) {
+            return Corroboration.keep(effective);
+        }
+        if (!Whale006FunctionWrappedColumn.ID.equals(violation.getRuleId())) {
+            // 佐证只对 WH006 开放：别的规则的「索引失效」结论不来自这个 AST 判据
+            return Corroboration.keep(effective);
+        }
+        PlanCorroborator.Decision decision = corroborator.evaluate(fingerprint);
+        if (!decision.downgradable()) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit WH006 不降级: {}", decision.evidence());
+            }
+            return Corroboration.keep(effective);
+        }
+        if (planMetrics != null) {
+            planMetrics.planDowngraded(1L);
+        }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("whaleAudit WH006 降级为 INFO: {}", decision.evidence());
+        }
+        return new Corroboration(ViolationLevel.INFO, decision.evidence());
+    }
+
+    /**
+     * ERROR 级别处置：阻断真实生效时构建阻断异常；shadow / prod 强制观测只计数不阻断。
+     *
+     * @param violation   原始违规（用于异常消息里的规则 ID 与描述）
+     * @param enriched    已补齐指纹与级别的上报对象
+     * @param ruleConfig  该规则配置（null 视为不阻断：没有配置就没有阻断依据）
+     * @param auditConfig 全局审计配置
+     * @param fingerprint SQL 指纹
+     * @return 阻断异常；不需要阻断时为 null
+     */
+    private SQLException disposeError(Violation violation, Violation enriched, RuleConfig ruleConfig,
+                                     AuditConfig auditConfig, String fingerprint) {
+        boolean effective = auditConfig.isBlockingEffective() && ruleConfig != null && !ruleConfig.isShadow();
+        if (!effective) {
+            // shadow / prod 强制观测：只计数不阻断
+            if (metrics != null) {
+                metrics.incShadow();
+            }
+            reporter.report(enriched);
+            return null;
+        }
+        if (metrics != null) {
+            metrics.incBlocked();
+        }
+        reporter.report(enriched);
+        return new SQLException(
+                "whaleAudit 阻断 | ruleId=" + violation.getRuleId()
+                        + " | fingerprint=\"" + fingerprint + "\""
+                        + " | desc=\"" + violation.getViolationDesc() + "\""
+                        + "（SQLState=" + WhaleAuditFilter.BLOCK_SQLSTATE
+                        + ", vendorCode=" + WhaleAuditFilter.BLOCK_VENDOR_CODE
+                        + "，应用可据此区分审计阻断与真实数据库故障）",
+                WhaleAuditFilter.BLOCK_SQLSTATE, WhaleAuditFilter.BLOCK_VENDOR_CODE);
+    }
+
+    /**
+     * 补齐指纹，并把<b>有效级别与降级依据</b>落到最终上报的违规对象上。
+     *
+     * <h3>为什么不能"已有 fingerprint 就直接返回原对象"（这里有过一个真 bug）</h3>
+     * <p>原实现对「规则自己已设置 fingerprint」的违规直接 {@code return v}，
+     * 于是 {@code effLevel} 根本没被写进去。加上降级能力之后，这条短路会让
+     * <b>降级静默失效</b>：佐证已经判定降级、计数也按 INFO 记了，
+     * 但真正上报的对象仍然是 WARN —— 日志里看不出降级，排查时会以为佐证没生效。</p>
+     * <p>现在的判据是：只有<b>指纹无需补齐 且 级别无需改写 且 无证据要附</b>时才复用原对象，
+     * 避免无谓地重建（这条路径每条 SQL 都会走）。</p>
+     *
+     * @param violation   原始违规
+     * @param fingerprint SQL 指纹（可为 null）
+     * @param effective   最终有效级别
+     * @param planEvidence 降级依据（未降级为 null）
+     * @return 用于上报的违规
+     */
+    private static Violation withFingerprint(Violation violation, String fingerprint,
+                                             ViolationLevel effective, String planEvidence) {
+        if (reusableAsIs(violation, fingerprint, effective, planEvidence)) {
+            return violation;
+        }
+        return Violation.builder()
+                .ruleId(violation.getRuleId())
+                .level(effective)
+                .sqlFingerprint(pickFingerprint(violation, fingerprint))
+                .dbType(violation.getDbType())
+                .tables(violation.getTables())
+                .violationDesc(violation.getViolationDesc())
+                .timestamp(violation.getTimestamp())
+                .planEvidence(planEvidence)
+                .build();
+    }
+
+    /**
+     * 原违规对象能否直接复用（无需重建）。
+     *
+     * <p>三个条件同源 —— 任何一项需要改写，就必须重建对象：</p>
+     * <ul>
+     *   <li>指纹已就绪，或本次没有可补的指纹；</li>
+     *   <li>级别与有效级别一致；</li>
+     *   <li>没有需要附上的降级证据。</li>
+     * </ul>
+     */
+    private static boolean reusableAsIs(Violation violation, String fingerprint,
+                                        ViolationLevel effective, String planEvidence) {
+        boolean fingerprintReady = violation.getSqlFingerprint() != null || fingerprint == null;
+        return fingerprintReady && violation.getLevel() == effective && planEvidence == null;
+    }
+
+    /** 优先保留违规自带指纹，缺失时才用外部算出的指纹（null 保持 null）。 */
+    private static String pickFingerprint(Violation violation, String fingerprint) {
+        return violation.getSqlFingerprint() != null ? violation.getSqlFingerprint() : fingerprint;
+    }
+
+    /** 佐证结果：最终级别 + 降级依据（未降级时依据为 null）。 */
+    private static final class Corroboration {
+        private final ViolationLevel level;
+        private final String evidence;
+
+        private Corroboration(ViolationLevel level, String evidence) {
+            this.level = level;
+            this.evidence = evidence;
+        }
+
+        private static Corroboration keep(ViolationLevel level) {
+            return new Corroboration(level, null);
+        }
+    }
+}

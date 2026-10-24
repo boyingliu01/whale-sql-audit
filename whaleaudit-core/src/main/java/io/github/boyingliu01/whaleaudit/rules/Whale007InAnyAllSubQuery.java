@@ -2,7 +2,6 @@ package io.github.boyingliu01.whaleaudit.rules;
 
 import com.alibaba.druid.DbType;
 import com.alibaba.druid.sql.ast.SQLExpr;
-import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLAllExpr;
 import com.alibaba.druid.sql.ast.expr.SQLAnyExpr;
@@ -10,12 +9,10 @@ import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExpr;
 import com.alibaba.druid.sql.ast.expr.SQLInSubQueryExpr;
 import com.alibaba.druid.sql.ast.expr.SQLSomeExpr;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
-import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * WH007 IN/ANY/ALL 子查询。
@@ -27,19 +24,15 @@ import java.util.Set;
  * 在 Druid 中解析为普通函数调用（非子查询）自然不判；{@code IN (1,2,3)} 值列表
  * （SQLInListExpr）不判。</p>
  */
-public class Whale007InAnyAllSubQuery implements WhaleRule {
+public class Whale007InAnyAllSubQuery extends AbstractDmlRule {
 
     public static final String ID = "WH007";
 
     @Override
-    public String id() {
+    protected String ruleId() {
         return ID;
     }
 
-    @Override
-    public Set<Class<? extends SQLObject>> nodeTypes() {
-        return RuleSupport.allDmlStatementTypes();
-    }
 
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {

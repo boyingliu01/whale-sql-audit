@@ -33,22 +33,22 @@ class DispatchRegistryInvariantTest {
 
     @Test
     void statementRegistryAnchorsArePairwiseUnrelated() {
-        assertPairwiseUnrelated(RuleSupport.STATEMENT_DISPATCH.anchors());
+        assertPairwiseUnrelated(AstWalker.STATEMENT_DISPATCH.anchors());
     }
 
     @Test
     void queryRegistryAnchorsArePairwiseUnrelated() {
-        assertPairwiseUnrelated(RuleSupport.QUERY_DISPATCH.anchors());
+        assertPairwiseUnrelated(AstWalker.QUERY_DISPATCH.anchors());
     }
 
     @Test
     void tableSourceRegistryAnchorsArePairwiseUnrelated() {
-        assertPairwiseUnrelated(RuleSupport.TABLE_SOURCE_DISPATCH.anchors());
+        assertPairwiseUnrelated(AstWalker.TABLE_SOURCE_DISPATCH.anchors());
     }
 
     @Test
     void exprRegistryAnchorsArePairwiseUnrelated() {
-        assertPairwiseUnrelated(RuleSupport.EXPR_DISPATCH.anchors());
+        assertPairwiseUnrelated(AstWalker.EXPR_DISPATCH.anchors());
     }
 
     @Test
@@ -57,7 +57,7 @@ class DispatchRegistryInvariantTest {
         // 豁免说明：仅 EXPR_DISPATCH 参与本断言——else 守卫（isKnownLeaf）只存在于
         // expr 分发路径，statement/queryNode/tableSource 的类型域与叶子白名单（均为
         // SQLExpr 层级）天然不相交，交叉检查无判定意义。
-        List<Class<? extends SQLExpr>> anchors = RuleSupport.EXPR_DISPATCH.anchors();
+        List<Class<? extends SQLExpr>> anchors = AstWalker.EXPR_DISPATCH.anchors();
         for (Class<? extends SQLExpr> anchor : anchors) {
             for (Class<? extends SQLObject> leaf : RuleSupport.KNOWN_LEAF_TYPES) {
                 assertThat(anchor.isAssignableFrom(leaf) || leaf.isAssignableFrom(anchor))
@@ -72,10 +72,10 @@ class DispatchRegistryInvariantTest {
     @Test
     void noCatchAllEntryInAnyRegistry() {
         // 反 catch-all（需求 C6）：覆盖全表的锚点必然 isAssignableFrom(元素根类型) 为真
-        assertNoCatchAll(RuleSupport.STATEMENT_DISPATCH.anchors(), SQLStatement.class);
-        assertNoCatchAll(RuleSupport.QUERY_DISPATCH.anchors(), SQLSelectQuery.class);
-        assertNoCatchAll(RuleSupport.TABLE_SOURCE_DISPATCH.anchors(), SQLTableSource.class);
-        assertNoCatchAll(RuleSupport.EXPR_DISPATCH.anchors(), SQLExpr.class);
+        assertNoCatchAll(AstWalker.STATEMENT_DISPATCH.anchors(), SQLStatement.class);
+        assertNoCatchAll(AstWalker.QUERY_DISPATCH.anchors(), SQLSelectQuery.class);
+        assertNoCatchAll(AstWalker.TABLE_SOURCE_DISPATCH.anchors(), SQLTableSource.class);
+        assertNoCatchAll(AstWalker.EXPR_DISPATCH.anchors(), SQLExpr.class);
     }
 
     private static <T> void assertPairwiseUnrelated(List<Class<? extends T>> anchors) {

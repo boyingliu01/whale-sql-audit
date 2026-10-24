@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.boyingliu01</groupId>
         <artifactId>whaleaudit-parent</artifactId>
-        <version>0.4.0</version>
+        <version>0.4.1</version>
     </parent>
 
     <artifactId>whaleaudit-demo</artifactId>
@@ -18,6 +18,12 @@
 
     <properties>
         <spring-boot.version>2.7.18</spring-boot.version>
+        <!--
+          覆盖率棘轮：demo 是「可重放的说明书」，harness 的断言分支必须真被执行到。
+          取值按实测基线（见 CHANGELOG 0.4.1.0）向下留余量，语义是「不许倒退」。
+        -->
+        <coverage.line.minimum>0.80</coverage.line.minimum>
+        <coverage.branch.minimum>0.60</coverage.branch.minimum>
     </properties>
 
     <dependencyManagement>
@@ -79,6 +85,11 @@
 
     <build>
         <plugins>
+            <!-- 覆盖率：此前 demo 完全没有 jacoco，Gate 5 对 demo 恒为「无数据」 -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

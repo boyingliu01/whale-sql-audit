@@ -1,0 +1,34 @@
+{
+  "minLines": 10,
+  "minTokens": 70,
+  "maxLines": 1000,
+  "maxSize": "200kb",
+  "absolute": true,
+  "gitignore": true,
+  "reporters": ["console", "json"],
+  "output": "target/jscpd",
+  "ignore": [
+    "**/node_modules/**",
+    "**/target/**",
+    "**/.git/**",
+    "**/*.min.js",
+    "**/*.log",
+    "**/*.txt",
+    "**/*.properties",
+    "**/*.yaml",
+    "**/*.yml",
+    "**/*.json",
+    "**/*.md",
+    "**/*.xml",
+    "**/*.html",
+    "**/*.css"
+  ],
+  "threshold": 5,
+  "formatsExts": {
+    "java": ["java"],
+    "javascript": ["js", "jsx", "mjs", "cjs"],
+    "typescript": ["ts", "tsx", "mts", "cts"],
+    "shell": ["sh", "bash"],
+    "yaml": ["yml", "yaml"]
+  }
+}

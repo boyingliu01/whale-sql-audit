@@ -98,105 +98,19 @@ public final class ExplainConfig {
         if (props == null) {
             return b.build();
         }
-        b.enabled(readBoolean(props, KEY_ENABLED, false));
-        b.corroborate(readBoolean(props, KEY_CORROBORATE, false));
-        b.dialect(readDialect(props));
-        b.sampleThreshold(readPositiveInt(props, KEY_SAMPLE_THRESHOLD, DEFAULT_SAMPLE_THRESHOLD));
-        b.rateLimitPerSecond(readPositiveInt(props, KEY_RATE_LIMIT, DEFAULT_RATE_LIMIT_PER_SECOND));
-        b.queueSize(readPositiveInt(props, KEY_QUEUE_SIZE, DEFAULT_QUEUE_SIZE));
-        b.cacheTtlSeconds(readPositiveLong(props, KEY_CACHE_TTL_SECONDS, DEFAULT_CACHE_TTL_SECONDS));
-        b.cacheMaxEntries(readPositiveInt(props, KEY_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRIES));
-        b.negativeMemoryTtlSeconds(readPositiveLong(props, KEY_NEGATIVE_MEMORY_TTL_SECONDS,
+        b.enabled(ExplainConfigValues.readBoolean(props, KEY_ENABLED, false));
+        b.corroborate(ExplainConfigValues.readBoolean(props, KEY_CORROBORATE, false));
+        b.dialect(ExplainConfigValues.readDialect(props, KEY_DIALECT, DEFAULT_DIALECT));
+        b.sampleThreshold(ExplainConfigValues.readPositiveInt(props, KEY_SAMPLE_THRESHOLD, DEFAULT_SAMPLE_THRESHOLD));
+        b.rateLimitPerSecond(ExplainConfigValues.readPositiveInt(props, KEY_RATE_LIMIT, DEFAULT_RATE_LIMIT_PER_SECOND));
+        b.queueSize(ExplainConfigValues.readPositiveInt(props, KEY_QUEUE_SIZE, DEFAULT_QUEUE_SIZE));
+        b.cacheTtlSeconds(ExplainConfigValues.readPositiveLong(props, KEY_CACHE_TTL_SECONDS, DEFAULT_CACHE_TTL_SECONDS));
+        b.cacheMaxEntries(ExplainConfigValues.readPositiveInt(props, KEY_CACHE_MAX_ENTRIES, DEFAULT_CACHE_MAX_ENTRIES));
+        b.negativeMemoryTtlSeconds(ExplainConfigValues.readPositiveLong(props, KEY_NEGATIVE_MEMORY_TTL_SECONDS,
                 DEFAULT_NEGATIVE_MEMORY_TTL_SECONDS));
-        b.maxTrackedFingerprints(readPositiveInt(props, KEY_MAX_TRACKED_FINGERPRINTS,
+        b.maxTrackedFingerprints(ExplainConfigValues.readPositiveInt(props, KEY_MAX_TRACKED_FINGERPRINTS,
                 DEFAULT_MAX_TRACKED_FINGERPRINTS));
         return b.build();
-    }
-
-    /**
-     * 取原始值：键名大小写不敏感 + trim；空白视为未配置（返回 null）。
-     * 单独成方法是为了让「缺失」与「非法」在内层解析里共用同一条默认值出口。
-     */
-    private static String raw(Properties props, String key) {
-        String value = lookupIgnoreCase(props, key);
-        if (value == null) {
-            return null;
-        }
-        String trimmed = value.trim();
-        return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    /**
-     * 键名大小写不敏感的查找。
-     *
-     * <p>为什么需要：{@link Properties} 的键通常大小写敏感，但运维书写
-     * （YAML 转 properties、环境变量回灌）常混用大小写，直接 {@code getProperty}
-     * 会静默取不到值 —— 而「取不到」在这里意味着配置被无视，属难以发现的故障。</p>
-     */
-    private static String lookupIgnoreCase(Properties props, String key) {
-        String value = props.getProperty(key);
-        if (value != null) {
-            return value;
-        }
-        for (String name : props.stringPropertyNames()) {
-            if (key.equalsIgnoreCase(name)) {
-                return props.getProperty(name);
-            }
-        }
-        return null;
-    }
-
-    /** 布尔：仅接受 true/false（大小写不敏感）；其他写法一律回落默认（fail-safe）。 */
-    private static boolean readBoolean(Properties props, String key, boolean defaultValue) {
-        String value = raw(props, key);
-        if (value == null) {
-            return defaultValue;
-        }
-        if ("true".equalsIgnoreCase(value)) {
-            return true;
-        }
-        if ("false".equalsIgnoreCase(value)) {
-            return false;
-        }
-        return defaultValue;
-    }
-
-    /** 正整数：非数字、<=0 一律回落默认（0 会让令牌桶/队列失去意义，属非法而非「禁用」）。 */
-    private static int readPositiveInt(Properties props, String key, int defaultValue) {
-        String value = raw(props, key);
-        if (value == null) {
-            return defaultValue;
-        }
-        try {
-            int parsed = Integer.parseInt(value);
-            return parsed > 0 ? parsed : defaultValue;
-        } catch (NumberFormatException e) {
-            return defaultValue;
-        }
-    }
-
-    private static long readPositiveLong(Properties props, String key, long defaultValue) {
-        String value = raw(props, key);
-        if (value == null) {
-            return defaultValue;
-        }
-        try {
-            long parsed = Long.parseLong(value);
-            return parsed > 0 ? parsed : defaultValue;
-        } catch (NumberFormatException e) {
-            return defaultValue;
-        }
-    }
-
-    /**
-     * 方言规范化：trim + 小写（{@code MySQL} 与 {@code mysql} 等价）。
-     * 本期<b>不在此处做「仅支持 mysql」的校验</b>：不支持的方言必须在采集侧
-     * 显式计 {@code planUnsupportedDialect} 并一次性 WARN（HC-4「不得静默降级」），
-     * 若在这里静默回落到 mysql，反而会把 PG/Oracle 的库当 MySQL 去解析，得到错误的「无计划」。
-     */
-    private static String readDialect(Properties props) {
-        String value = raw(props, KEY_DIALECT);
-        return value == null ? DEFAULT_DIALECT : value.toLowerCase(Locale.ROOT);
     }
 
     /** 总开关；默认 false（AC-1：关闭时与 v0.3.4 行为完全一致）。 */

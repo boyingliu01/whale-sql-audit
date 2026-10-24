@@ -1,7 +1,5 @@
 package io.github.boyingliu01.whaleaudit.explain;
 
-import java.util.Map;
-
 /**
  * 计划采集指标 JMX 只读视图（设计 §5.2）。
  *
@@ -14,77 +12,21 @@ import java.util.Map;
  * <p>返回的 {@code Map} 一律是新快照（不是内部容器）：JMX 客户端拿到后可能在别的
  * 线程里遍历，直接暴露内部 {@code ConcurrentMap} 虽不抛异常，但会让「快照」语义
  * 变得含糊（读的过程中仍在变）。</p>
+ *
+ * <h3>为什么这里只剩继承、没有自己的属性</h3>
+ * <p>属性按「运维会问的问题」分成三组，各自成接口：</p>
+ * <ul>
+ *   <li>{@link PlanThroughputMXBean} —— 采集有没有在跑，漏斗在哪一层掉量；</li>
+ *   <li>{@link PlanCacheMXBean} —— 缓存记住了什么、指纹表忘了什么；</li>
+ *   <li>{@link PlanDiagnosticsMXBean} —— 为什么没采、慢不慢、有没有把告警静音。</li>
+ * </ul>
+ * <p>三段合成一个 MBean 注册，{@code ObjectName} 与全部属性名保持不变 ——
+ * 拆分只改变「谁会看到哪些属性」的组织方式，不改变运维面。</p>
+ *
+ * <p><b>保留本接口</b>的意义不只是历史兼容：它是 JMX 注册与
+ * {@link PlanMetrics} 之间的<b>单一类型锚点</b>。若哪天要加第四个属性组，
+ * 只需让它再继承一个接口，注册点与调用方都不必改。</p>
  */
-public interface PlanMetricsMXBean {
-
-    /** 是否启用采集（{@code false} 时其余计数恒为 0）。 */
-    boolean isEnabled();
-
-    /** 提交到旁路的次数（不含因 SQL 无摘要而未入队的）。 */
-    long getSubmitted();
-
-    /** 因队列满被丢弃的提交数（<b>非零即说明旁路跟不上</b>，应调大队列或降低采样）。 */
-    long getDropped();
-
-    /** 达到采样阈值、进入资格判定的次数。 */
-    long getEligible();
-
-    /** 实际执行了 EXPLAIN 的次数。 */
-    long getSampled();
-
-    /** EXPLAIN 成功次数。 */
-    long getSucceeded();
-
-    /** EXPLAIN 失败总次数（含权限拒绝、连接失败、方言不支持）。 */
-    long getFailed();
-
-    /** 按失败分类的计数（键 = {@link PlanCollector.FailureKind} 名字）。 */
-    Map<String, Long> getFailedByKind();
-
-    /** 命中计划缓存的次数（命中则不重复 EXPLAIN）。 */
-    long getCacheHits();
-
-    /** 未命中计划缓存的次数。 */
-    long getCacheMisses();
-
-    /** 因熔断打开而跳过采集的次数。 */
-    long getCircuitOpen();
-
-    /** 因每秒限额被跳过的次数。 */
-    long getRateLimited();
-
-    /** 方言不支持而跳过的次数（区别于「没启用」）。 */
-    long getUnsupportedDialect();
-
-    /** 非 SELECT 语句被跳过的次数（只对 SELECT 采集计划）。 */
-    long getNonSelectSkipped();
-
-    /** SQL 取不到摘要（{@code sqlDigest} 为空）的次数。 */
-    long getSqlUnavailable();
-
-    /** 指纹表换表（超上限淘汰）的次数。 */
-    long getFingerprintTableEvicted();
-
-    /** 指纹表换表时丢弃的计数量（用于判断阈值判定是否在「遗忘」）。 */
-    long getFingerprintCountsDiscarded();
-
-    /** EXPLAIN 执行耗时的样本数。 */
-    long getCollectLatencyCount();
-
-    /** 最近一次 EXPLAIN 耗时（毫秒）。 */
-    long getLastCollectLatencyMillis();
-
-    /** EXPLAIN 耗时的均值（毫秒，无样本时为 0）。 */
-    double getAverageCollectLatencyMillis();
-
-    /** EXPLAIN 耗时的 P95 近似值（毫秒，基于有界直方图）。 */
-    long getP95CollectLatencyMillis();
-
-    /**
-     * WH006 因执行计划佐证而降级为 INFO 的次数（REQ-E7）。
-     *
-     * <p>护栏用途：该值异常升高说明降级面失控（WH006 正被大面积静音），
-     * 应人工复核采样与解析是否正常。</p>
-     */
-    long getDowngraded();
+public interface PlanMetricsMXBean
+        extends PlanThroughputMXBean, PlanCacheMXBean, PlanDiagnosticsMXBean {
 }

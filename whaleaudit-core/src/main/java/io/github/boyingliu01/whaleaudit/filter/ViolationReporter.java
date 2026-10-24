@@ -32,6 +32,12 @@ import java.util.function.LongSupplier;
  */
 public class ViolationReporter {
 
+    /** LRU 缓存的初始容量：写出常量而非字面量 16，表明显式选择而非随手抄默认值。 */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /** 负载因子：0.75 是 JDK 默认值，显式写出便于与容量一起审视。 */
+    private static final float LOAD_FACTOR = 0.75f;
+
     /** 限流窗口：5 分钟 */
     public static final long WINDOW_MILLIS = 300_000L;
 
@@ -59,7 +65,7 @@ public class ViolationReporter {
      * 超上限时先惰性清理已过期窗口，仍超则淘汰最旧（最久未访问）窗口。
      */
     private final Map<String, Window> windows =
-            new LinkedHashMap<String, Window>(16, 0.75f, true);
+            new LinkedHashMap<String, Window>(INITIAL_CAPACITY, LOAD_FACTOR, true);
     private final int maxWindows;
     private final LongSupplier clock;
 

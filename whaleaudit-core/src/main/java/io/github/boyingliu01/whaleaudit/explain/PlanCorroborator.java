@@ -35,6 +35,8 @@ package io.github.boyingliu01.whaleaudit.explain;
  * </ol>
  */
 public final class PlanCorroborator {
+    /** 佐证报告 StringBuilder 的初始容量：一轮佐证通常拼 1–2KB，64 起步避免频繁扩容。 */
+    private static final int REPORT_INITIAL_CAPACITY = 64;
 
     /** 是否启用佐证（{@code explain.corroborate}，默认 false）。 */
     private final boolean enabled;
@@ -127,7 +129,7 @@ public final class PlanCorroborator {
      * 通常只有 {@code Using where} 之类，但不值得赌）。</p>
      */
     private static String describe(PlanResult plan, PlanEvidence evidence, String conclusion) {
-        StringBuilder sb = new StringBuilder(64);
+        StringBuilder sb = new StringBuilder(REPORT_INITIAL_CAPACITY);
         sb.append(conclusion)
                 .append("：type=").append(plan.accessType().name())
                 .append(", indexUsage=").append(plan.indexUsage().name());

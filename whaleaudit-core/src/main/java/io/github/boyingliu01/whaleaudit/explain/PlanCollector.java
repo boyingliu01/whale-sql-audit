@@ -1,11 +1,7 @@
 package io.github.boyingliu01.whaleaudit.explain;
 
-import com.alibaba.druid.DbType;
-import com.alibaba.druid.sql.ast.SQLStatement;
-import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
 
 import io.github.boyingliu01.whaleaudit.probe.InternalSqlMarker;
-import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,7 +12,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
@@ -115,11 +110,12 @@ public final class PlanCollector {
     private final NanoClock clock;
     private final PlanMetricsSink metrics;
 
-    /** 一次性 WARN 标志：非 MySQL 方言（HC-4「一次性 WARN」）。 */
-    private final AtomicBoolean unsupportedDialectWarned = new AtomicBoolean(false);
+    /** 采集准入（方言 / SQL 可用性 / 全 SELECT 判定与计数）。 */
+    private final PlanAdmission admission;
 
     /** 一次性 WARN 标志：权限拒绝（设计 §3.3「首次 WARN，不刷屏」）。 */
-    private final AtomicBoolean permissionWarned = new AtomicBoolean(false);
+    /** 失败诊断出口（分类 / 日志 / 一次性 WARN 标志统一在此，避免两处各记一份）。 */
+    private final PlanFailureDiagnostics diagnostics = new PlanFailureDiagnostics();
 
     /**
      * 常规构造器（五项协作对象 + 时钟 + 指标）。
@@ -160,6 +156,7 @@ public final class PlanCollector {
         this.circuitBreaker = circuitBreaker;
         this.clock = clock;
         this.metrics = metrics == null ? PlanMetricsSink.noop() : metrics;
+        this.admission = new PlanAdmission(this.metrics, diagnostics);
     }
 
     private static void requireNonNull(Object value, String name) {
@@ -244,7 +241,7 @@ public final class PlanCollector {
      * 同时让「哪些步骤共用一个 try」在代码上可见）。
      */
     private void collectSafely(PlanRequest request) {
-        if (!admit(request)) {
+        if (!admission.admit(request, config.getDialect())) {
             return;
         }
         String planKey = request.planKey();
@@ -261,87 +258,7 @@ public final class PlanCollector {
         reportOutcome(outcome);
     }
 
-    /**
-     * 准入 + 计数（<b>所有「不采集」的出口都在这里计数</b>）。
-     *
-     * <p>为什么计数必须在准入方法里而不是在 {@link #collectSafely}：准入有三条失败路径
-     * （方言 / SQL 不可用 / 非 SELECT），每条要计的指标不同。若把计数写在外层，
-     * 外层就必须再判一次「是哪条失败」，等于把判定逻辑复制成两份 ——
-     * 副本一旦与判定漂移，指标就会系统性偏差（例如方言不支持时被算成「非 SELECT」）。</p>
-     *
-     * @return true=可以继续采集
-     */
-    private boolean admit(PlanRequest request) {
-        if (!isSupportedDialect()) {
-            metrics.planUnsupportedDialect(1L);
-            return false;
-        }
-        if (!hasUsableSql(request)) {
-            metrics.planSqlUnavailable(1L);
-            return false;
-        }
-        if (!allStatementsAreSelect(request.sql())) {
-            metrics.planNonSelectSkipped(1L);
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * 是否只含 SELECT 语句（HC-7）。
-     *
-     * <p>用 Druid AST 判定而不是字符串前缀匹配：{@code /* c *}{@code / SELECT ...}、
-     * {@code WITH ... SELECT ...}、{@code (SELECT ...) UNION (SELECT ...)} 的文本千变万化，
-     * 而 AST 的顶层类型是确定的。多语句时要求<b>每一条</b>都是 SELECT
-     * （{@code SELECT 1; DROP TABLE t} 这种拼接不应被当成 SELECT）。
-     * 解析失败时返回 false（保守：采不了就不采）。</p>
-     */
-    private static boolean allStatementsAreSelect(String sql) {
-        try {
-            for (SQLStatement statement : SqlParser.parseStatements(sql, DbType.mysql)) {
-                if (!(statement instanceof SQLSelectStatement)) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (Exception e) {
-            // 解析失败 = 无法判定语句类型。保守方向是「不采集」：对 DML 发 EXPLAIN 只会换来 1142。
-            // 不在这里单独计数：「SQL 无法解析」的正确归口是 filter 层的 parseFail，
-            // 该 SQL 根本走不到采集；这里只让它落入 planNonSelectSkipped 的合并口径。
-            return false;
-        }
-    }
-
-    /**
-     * SQL 是否可用于 EXPLAIN（有摘要、有原文）——<b>纯判定，不计数</b>
-     * （计数由 {@link #admit} 统一负责，避免同一指标两处记账）。
-     */
-    private static boolean hasUsableSql(PlanRequest request) {
-        if (request.sqlDigest() == null) {
-            return false;
-        }
-        return request.sql() != null && !request.sql().trim().isEmpty();
-    }
-
-    /**
-     * 方言是否受支持（{@code mysql} / {@code mariadb}）。
-     *
-     * <p>不支持时打<b>一次性</b> WARN 并返回 false。一次性由
-     * {@link AtomicBoolean#compareAndSet} 保证并发安全（采样线程只有一个，
-     * 但本方法也可能被 S6 的初始化自检调用）。</p>
-     */
-    private boolean isSupportedDialect() {
-        String dialect = config.getDialect();
-        if (DIALECT_MYSQL.equals(dialect) || "mariadb".equals(dialect)) {
-            return true;
-        }
-        if (unsupportedDialectWarned.compareAndSet(false, true) && LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 计划采集不支持方言 dialect='{}'（仅支持 mysql/mariadb），"
-                    + "采集不会发生；这不等于「计划显示没有问题」", sanitizeForLog(dialect));
-        }
-        return false;
-    }
-
+    // 采集准入与纯判定已移至 PlanAdmission（划分原因见该类注释）。
     // ------------------------------------------------------------------
     // 实际采集
     // ------------------------------------------------------------------
@@ -395,7 +312,7 @@ public final class PlanCollector {
                 return CollectionOutcome.succeeded(plan, planKey, request, elapsedMillis(startNanos));
             }
         } catch (SQLException e) {
-            logSqlFailure(e);
+            diagnostics.logSqlFailure(e);
             return CollectionOutcome.failed(classify(e), e, elapsedMillis(startNanos));
         } finally {
             InternalSqlMarker.clear();
@@ -444,32 +361,6 @@ public final class PlanCollector {
         return FailureKind.COLLECT_ERROR;
     }
 
-    /**
-     * SQLException 发生时的日志口径（<b>计数由 {@link #reportFailure} 统一完成</b>，
-     * 本方法只负责「打不打日志、打哪一级」）。
-     *
-     * <p>为什么把日志与计数分开：若日志方法顺手也计数，就会出现「记账在两处」，
-     * 而失败路径有 4 条出口，极易漏记或重记（本类初稿就在借连接失败分支重记过一次）。
-     * 现在计数只有 {@link #reportFailure} 一处。</p>
-     */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
-            justification = "CRLF_INJECTION_LOGS 日志实参为采集器自身的错误码/失败分类/驱动消息，"
-                    + "内部生成且不含 SQL 原文与口令，无日志注入面")
-    private void logSqlFailure(SQLException e) {
-        FailureKind kind = classify(e);
-        if (kind != FailureKind.PERMISSION_DENIED) {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit 计划采集失败 errorCode={} sqlState={} kind={}: {}",
-                        e.getErrorCode(), sanitizeForLog(e.getSQLState()), kind,
-                        sanitizeForLog(e.getMessage()));
-            }
-            return;
-        }
-        if (permissionWarned.compareAndSet(false, true) && LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 计划采集权限不足 errorCode={}（仅首次提示）：采集账号需要原语句的 SELECT 权限；"
-                    + "建议使用只读账号，DML 语句不会发起 EXPLAIN", e.getErrorCode());
-        }
-    }
 
     /** 成功结果的落库与计数（写缓存 + 写负向记忆 + 回报熔断器）。 */
     private void reportOutcome(CollectionOutcome outcome) {
@@ -540,7 +431,7 @@ public final class PlanCollector {
      * CLOSED 且再无请求被处理，表面上「一切正常」，实际采集已停摆。</p>
      */
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
-            justification = "CRLF_INJECTION_LOGS 日志实参为失败分类与异常简单类名，内部生成，无日志注入面")
+            justification = "日志实参为失败分类与异常简单类名，内部生成，无日志注入面")
     private void onUnexpected(Throwable t) {
         // 同上：分类入口已含总数累加，不再补 planFailed(1L)
         metrics.planFailed(FailureKind.UNEXPECTED, 1L);
@@ -609,12 +500,12 @@ public final class PlanCollector {
 
     /** 是否已就「方言不支持」打过那唯一一条 WARN（可观测性断言用）。 */
     public boolean isUnsupportedDialectWarned() {
-        return unsupportedDialectWarned.get();
+        return admission.isUnsupportedDialectWarned();
     }
 
     /** 是否已就「权限拒绝」打过那唯一一条 WARN（可观测性断言用）。 */
     public boolean isPermissionWarned() {
-        return permissionWarned.get();
+        return diagnostics.isPermissionWarned();
     }
 
     /** 小写化的方言名（诊断用，不含任何凭据）。 */

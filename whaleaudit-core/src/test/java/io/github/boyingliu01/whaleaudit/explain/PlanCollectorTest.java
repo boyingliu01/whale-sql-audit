@@ -66,14 +66,17 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
 
     @AfterEach
     void tearDown() {
-        ((Logger) LoggerFactory.getLogger(PlanCollector.class)).detachAppender(logAppender);
+        ((Logger) LoggerFactory.getLogger(PlanFailureDiagnostics.class)).detachAppender(logAppender);
         // 标记是 ThreadLocal：任何一条用例把它弄脏都会污染后续用例，
         // 这里兜底清一次让失败原因更聚焦（若采集器忘了 clear，专用用例仍会准确报红）
         InternalSqlMarker.clear();
     }
 
     private static ListAppender<ILoggingEvent> attach() {
-        Logger logger = (Logger) LoggerFactory.getLogger(PlanCollector.class);
+        // 采集侧的日志口径已收敛到 PlanFailureDiagnostics（分类与日志同处一处，
+        // 见该类类注释）——挂在这里而不是 PlanCollector 上，否则捕获到的是空列表，
+        // 断言会以「expected 1 but was 0」的形式失败而不是报出真正的缺陷。
+        Logger logger = (Logger) LoggerFactory.getLogger(PlanFailureDiagnostics.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
         appender.start();
         logger.addAppender(appender);

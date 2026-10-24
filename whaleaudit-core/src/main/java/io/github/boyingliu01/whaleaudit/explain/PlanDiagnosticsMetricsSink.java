@@ -1,0 +1,47 @@
+package io.github.boyingliu01.whaleaudit.explain;
+
+/**
+ * 计划采集的<b>诊断</b>指标：跳过原因、耗时、降级护栏。
+ *
+ * <h3>为什么这三类在一起</h3>
+ * <p>它们都是「<b>不是成功、也不是失败</b>」的第三类事实：</p>
+ * <ul>
+ *   <li><b>跳过</b>（熔断/限流/方言/非 SELECT/无摘要）—— 采集没发生，但这是<b>正确行为</b>，
+ *       不能计成失败（失败会让熔断器误判），也不能不留痕（那就变成静默降级，HC-4 禁止）；</li>
+ *   <li><b>耗时</b>—— 判断旁路是否拖慢业务（HC-1）；</li>
+ *   <li><b>降级</b>—— 采集的结果反过来影响了审计结论（WH006 被静音），是本包里
+ *       唯一一个「采集影响了审计」的指标，因此最需要护栏。</li>
+ * </ul>
+ *
+ * <p>与 {@link PlanFunnelMetricsSink} 的分界很清晰：漏斗记「跑了多少次」，
+ * 这里记「没跑的原因、跑得多慢、以及跑出来的东西被用来做了什么」。</p>
+ */
+public interface PlanDiagnosticsMetricsSink {
+
+    /** 因熔断器 OPEN 而跳过采样的次数（设计 §3.3.1 的 {@code planCircuitOpen}）。 */
+    void planCircuitOpen(long delta);
+
+    /** 因令牌限流而跳过采样的次数（NFR-2 的负载护栏）。 */
+    void planRateLimited(long delta);
+
+    /** 方言不支持导致的跳过次数（HC-4：不得静默降级为「无计划」）。 */
+    void planUnsupportedDialect(long delta);
+
+    /** 非 SELECT 语句导致的跳过次数（HC-7）。 */
+    void planNonSelectSkipped(long delta);
+
+    /** SQL 文本缺失/无法摘要导致的跳过次数。 */
+    void planSqlUnavailable(long delta);
+
+    /** 单个请求的采集耗时（毫秒）；S5 用它维护固定桶直方图（P50/P95/P99/max）。 */
+    void planCollectLatency(long millis);
+
+    /**
+     * WH006 因计划佐证而降级为 INFO 的次数（REQ-E7 指标护栏）。
+     *
+     * <p>为什么需要这个指标：降级会削弱告警。若某次发版后这个数字突然从 0 涨到
+     * 每条 SQL 都降级，说明降级面过大（计划缓存里几乎是 EFFECTIVE），
+     * 需要人工复核是不是采样/解析出了问题 —— 否则 WH006 会静悄悄地失效。</p>
+     */
+    void planDowngraded(long delta);
+}

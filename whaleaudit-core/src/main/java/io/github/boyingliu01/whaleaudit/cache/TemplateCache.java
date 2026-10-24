@@ -19,6 +19,12 @@ import java.util.Map;
  */
 public final class TemplateCache {
 
+    /** LRU 缓存的初始容量：写出常量而非字面量 16，表明这是有意的容量选择而非随手抄的默认值。 */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /** 负载因子：0.75 是 JDK 默认值，显式写出便于与容量一起审视。 */
+    private static final float LOAD_FACTOR = 0.75f;
+
     private final int maxEntries;
     private final Map<String, List<Violation>> map;
 
@@ -32,7 +38,7 @@ public final class TemplateCache {
             throw new IllegalArgumentException("maxEntries 必须为正整数: " + maxEntries);
         }
         this.maxEntries = maxEntries;
-        this.map = new LinkedHashMap<String, List<Violation>>(16, 0.75f, true) {
+        this.map = new LinkedHashMap<String, List<Violation>>(INITIAL_CAPACITY, LOAD_FACTOR, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, List<Violation>> eldest) {
                 boolean evict = TemplateCache.this.size() > maxEntries;

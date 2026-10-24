@@ -45,6 +45,12 @@ import java.util.Map;
  */
 public final class NegativePlanMemory {
 
+    /** LRU 缓存的初始容量：写出常量而非字面量 16，表明这是有意的容量选择而非随手抄的默认值。 */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /** 负载因子：0.75 是 JDK 默认值，显式写出便于与容量一起审视。 */
+    private static final float LOAD_FACTOR = 0.75f;
+
     /**
      * 淘汰后保留的比例（90%）。写成分母/分子常量而不是魔法数 {@code 0.9}：
      * 整除语义必须是「向下取整」，用浮点乘法在容量很大时会出现 +/-1 的边界漂移。
@@ -56,7 +62,7 @@ public final class NegativePlanMemory {
     private final int maxEntries;
     private final int retainEntries;
     private final NanoClock clock;
-    private final Map<String, Entry> entries;
+    private final Map<String, NegativePlanEntry> entries;
 
     private long negativeRecords;
     private long positiveRecords;
@@ -94,7 +100,7 @@ public final class NegativePlanMemory {
         this.maxEntries = config.getMaxTrackedFingerprints();
         this.retainEntries = retainLevel(maxEntries);
         this.clock = clock;
-        this.entries = new LinkedHashMap<String, Entry>(16, 0.75f, true);
+        this.entries = new LinkedHashMap<String, NegativePlanEntry>(INITIAL_CAPACITY, LOAD_FACTOR, true);
     }
 
     /**
@@ -177,10 +183,10 @@ public final class NegativePlanMemory {
             return;
         }
         negativeRecords++;
-        Entry existing = entries.get(sqlDigest);
+        NegativePlanEntry existing = entries.get(sqlDigest);
         if (existing == null) {
             makeRoomForNewEntry();
-            entries.put(sqlDigest, new Entry(clock.nanoTime(), true, 1));
+            entries.put(sqlDigest, new NegativePlanEntry(clock.nanoTime(), true, 1));
             return;
         }
         // 已存在：保持首次观测时间与「曾被抑制」这一事实，只累加观测次数
@@ -206,10 +212,10 @@ public final class NegativePlanMemory {
             return;
         }
         positiveRecords++;
-        Entry existing = entries.get(sqlDigest);
+        NegativePlanEntry existing = entries.get(sqlDigest);
         if (existing == null) {
             makeRoomForNewEntry();
-            entries.put(sqlDigest, new Entry(clock.nanoTime(), false, 1));
+            entries.put(sqlDigest, new NegativePlanEntry(clock.nanoTime(), false, 1));
             return;
         }
         entries.put(sqlDigest, existing.markSampled());
@@ -246,7 +252,7 @@ public final class NegativePlanMemory {
         if (sqlDigest == null) {
             return;
         }
-        Entry existing = entries.get(sqlDigest);
+        NegativePlanEntry existing = entries.get(sqlDigest);
         if (existing == null || !existing.everFailed()) {
             // 不存在 或 从未坏过：不创建、不刷新。只有「真坏过」的记忆才有资格被延长
             return;
@@ -272,7 +278,7 @@ public final class NegativePlanMemory {
         if (sqlDigest == null) {
             return false;
         }
-        Entry entry = entries.get(sqlDigest);
+        NegativePlanEntry entry = entries.get(sqlDigest);
         if (entry == null) {
             return false;
         }
@@ -369,8 +375,8 @@ public final class NegativePlanMemory {
     // ------------------------------------------------------------------
 
     /** 过期判定：单调时间差，不做绝对时刻比较（见类注释「三」）。 */
-    private boolean isExpired(Entry entry) {
-        return clock.nanoTime() - entry.recordedAtNanos > ttlNanos;
+    private boolean isExpired(NegativePlanEntry entry) {
+        return clock.nanoTime() - entry.recordedAtNanos() > ttlNanos;
     }
 
     /**
@@ -401,47 +407,4 @@ public final class NegativePlanMemory {
         }
     }
 
-    /**
-     * 单个指纹的记忆条目（不可变；每次更新都产生新实例，避免共享可变状态）。
-     *
-     * <p>放在类的最后：Checkstyle {@code InnerTypeLast} 要求内部类型声明在所有成员之后。</p>
-     */
-    private static final class Entry {
-
-        private final long recordedAtNanos;
-        private final boolean everFailed;
-        private final int observations;
-
-        private Entry(long recordedAtNanos, boolean everFailed, int observations) {
-            this.recordedAtNanos = recordedAtNanos;
-            this.everFailed = everFailed;
-            this.observations = observations;
-        }
-
-        /** 已存在的条目再次观测到「不走索引」：事实保持为真，时间戳不动。 */
-        private Entry markNegative() {
-            return new Entry(recordedAtNanos, true, observations + 1);
-        }
-
-        /** 已存在的条目再次被采样（无论结果如何）：只累加观测次数，不改变事实与时间戳。 */
-        private Entry markSampled() {
-            return new Entry(recordedAtNanos, everFailed, observations + 1);
-        }
-
-        /**
-         * 计划写入缓存：把时间戳对齐到「缓存写入」时刻（见 {@code touch} 的说明）。
-         *
-         * <p>只搬时间戳，「坏过」的事实与观测次数不变。</p>
-         *
-         * @param nowNanos 当前单调时钟
-         * @return 时间戳刷新后的条目
-         */
-        private Entry touchAt(long nowNanos) {
-            return new Entry(nowNanos, everFailed, observations);
-        }
-
-        private boolean everFailed() {
-            return everFailed;
-        }
-    }
 }

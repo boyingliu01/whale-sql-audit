@@ -70,8 +70,24 @@ class ReturningStripperCharacterizationTest {
      */
     private static List<String> buildCorpus() {
         List<String> out = new ArrayList<>();
+        addBaseForms(out);
+        addSemicolonVariants(out);
+        addQuotedRegions(out);
+        addBackslashEscapes(out);
+        addComments(out);
+        addDollarQuotes(out);
+        addSubqueriesAndWordBoundaries(out);
+        addInterleavedCombos(out);
+        addEdgeCases(out);
+        return out;
+    }
 
-        // 1) 基础形态与大小写
+    // 语料按「考察哪一类词法边界」分组：每一组各自成方法，而不是一个 109 行的巨型方法。
+    // 分组边界与 ReturningStripper 的实现结构一一对应（引号 / 注释 / dollar-quote / 括号 / 词边界），
+    // 这样当剥离器新增一种词法形态时，需要补的语料位置是显然的。
+
+    /** 1) 基础形态与大小写。 */
+    private static void addBaseForms(List<String> out) {
         String[] bases = {
             "DELETE FROM t RETURNING id",
             "DELETE FROM t RETURNING *",
@@ -84,8 +100,10 @@ class ReturningStripperCharacterizationTest {
         for (String b : bases) {
             out.add(b);
         }
+    }
 
-        // 2) 终止分号的各种位置
+    /** 2) 终止分号的各种位置。 */
+    private static void addSemicolonVariants(List<String> out) {
         out.add("DELETE FROM t RETURNING id;");
         out.add("DELETE FROM t RETURNING id ;   ");
         out.add("DELETE FROM t RETURNING id;\t\n ");
@@ -93,8 +111,10 @@ class ReturningStripperCharacterizationTest {
         out.add("DELETE FROM t; ");
         out.add("DELETE FROM t; SELECT 1");
         out.add("DELETE FROM t RETURNING id; SELECT 1");
+    }
 
-        // 3) 引号包裹内的 RETURNING（不应被剥离）
+    /** 3) 引号包裹内的 RETURNING（不应被剥离）。 */
+    private static void addQuotedRegions(List<String> out) {
         String[] quotes = {"'", "\"", "`"};
         for (String q : quotes) {
             out.add("DELETE FROM t WHERE c = " + q + "RETURNING x" + q);
@@ -102,14 +122,18 @@ class ReturningStripperCharacterizationTest {
             out.add("DELETE FROM t WHERE c = " + q + "a" + q + q + "RETURNING" + q);
             out.add("UPDATE t SET c = " + q + "unclosed RETURNING x");
         }
+    }
 
-        // 4) 反斜杠转义
+    /** 4) 反斜杠转义。 */
+    private static void addBackslashEscapes(List<String> out) {
         out.add("UPDATE t SET note = E'a\\' RETURNING x' WHERE id = 1");
         out.add("UPDATE t SET note = \"a\\\" RETURNING x\" WHERE id = 1");
         out.add("UPDATE t SET note = 'a\\");
         out.add("UPDATE t SET note = '\\\\' RETURNING id");
+    }
 
-        // 5) 注释
+    /** 5) 注释（行注释 / 块注释 / 嵌套 / 未闭合）。 */
+    private static void addComments(List<String> out) {
         out.add("DELETE FROM t -- RETURNING x\nRETURNING id");
         out.add("DELETE FROM t -- RETURNING x");
         out.add("DELETE FROM t /* RETURNING x */ RETURNING id");
@@ -117,8 +141,10 @@ class ReturningStripperCharacterizationTest {
         out.add("DELETE FROM t /* unclosed RETURNING x");
         out.add("DELETE FROM t /*/ RETURNING id");
         out.add("DELETE FROM t /**/ RETURNING id");
+    }
 
-        // 6) dollar-quote
+    /** 6) dollar-quote。 */
+    private static void addDollarQuotes(List<String> out) {
         out.add("DELETE FROM t WHERE c = $$RETURNING x$$");
         out.add("DELETE FROM t WHERE c = $tag$RETURNING x$tag$");
         out.add("DELETE FROM t WHERE c = $$unclosed RETURNING x");
@@ -126,22 +152,26 @@ class ReturningStripperCharacterizationTest {
         out.add("DELETE FROM t RETURNING $$x$$");
         out.add("DELETE FROM t WHERE c = $__t$a b$__t$ RETURNING id");
         out.add("DELETE FROM t WHERE c = $t1$x$t1$");
+    }
 
-        // 7) 子查询：括号内的 RETURNING 不剥，括号外的剥
+    /** 7) 子查询括号内外 + 8) 词边界（两者都是「RETURNING 是否位于顶层」的判定）。 */
+    private static void addSubqueriesAndWordBoundaries(List<String> out) {
+        // 子查询：括号内的 RETURNING 不剥，括号外的剥
         out.add("DELETE FROM t WHERE id IN (SELECT id FROM u RETURNING id)");
         out.add("DELETE FROM t WHERE id IN (SELECT id FROM u RETURNING id) RETURNING id");
         out.add("DELETE FROM t WHERE (RETURNING) RETURNING id");
         out.add("DELETE FROM t WHERE a = (1 RETURNING id");
         out.add("DELETE FROM t WHERE a = 1) RETURNING id");
-
-        // 8) 词边界
+        // 词边界
         out.add("DELETE FROM t WHERE returning_col = 1");
         out.add("DELETE FROM t WHERE xreturning = 1");
         out.add("DELETE FROM t WHERE a = 1 RETURNING_ID");
         out.add("DELETE FROM t RETURNING(id)");
         out.add("DELETE FROM t WHERE note = 'x' RETURNING");
+    }
 
-        // 9) 组合：引号 + 注释 + 括号 + 分号交织
+    /** 9) 组合：引号 + 注释 + 括号 + 分号交织。 */
+    private static void addInterleavedCombos(List<String> out) {
         out.add("DELETE FROM t /* c */ WHERE a = 'x;y' RETURNING id");
         out.add("DELETE FROM t /* c */ WHERE a = 'x;y' RETURNING id; SELECT 1");
         out.add("DELETE FROM t WHERE a = $$;$$ RETURNING id");
@@ -149,8 +179,10 @@ class ReturningStripperCharacterizationTest {
         out.add("DELETE FROM t WHERE f(a, 'b', \"c\") RETURNING id");
         out.add("DELETE FROM t WHERE f((a)) RETURNING id");
         out.add("DELETE FROM t /* a */ -- b\n WHERE c = 1 RETURNING id");
+    }
 
-        // 10) 边界：null / 空 / 纯空白 / 只有关键字 / 畸形
+    /** 10) 边界：null / 空 / 纯空白 / 只有关键字 / 畸形。 */
+    private static void addEdgeCases(List<String> out) {
         out.add(null);
         out.add("");
         out.add(" ");
@@ -174,8 +206,6 @@ class ReturningStripperCharacterizationTest {
         out.add("RETURNING RETURNING id");
         out.add("DELETE RETURNING");
         out.add("DELETE FROM t RETURNING;");
-
-        return out;
     }
 
     /** 把不可见字符转成可读转义，保证快照文件是纯 ASCII、diff 可读。 */

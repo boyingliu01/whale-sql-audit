@@ -6,7 +6,7 @@
 
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-parent</artifactId>
-    <version>0.4.0</version>
+    <version>0.4.1</version>
     <packaging>pom</packaging>
 
     <name>whaleaudit-parent</name>
@@ -31,6 +31,9 @@
         <mockito.version>4.11.0</mockito.version>
         <h2.version>2.2.224</h2.version>
         <logback.version>1.2.13</logback.version>
+        <!-- 覆盖率棘轮（jacoco-check）的默认水位；各模块可按实测基线覆盖 -->
+        <coverage.line.minimum>0.85</coverage.line.minimum>
+        <coverage.branch.minimum>0.70</coverage.branch.minimum>
         <maven-surefire-plugin.version>3.2.5</maven-surefire-plugin.version>
         <!-- 0.8.12：支持 JDK21 运行时 + 编译 target 8 字节码 -->
         <jacoco-maven-plugin.version>0.8.12</jacoco-maven-plugin.version>
@@ -143,7 +146,21 @@
                                 <goal>report</goal>
                             </goals>
                         </execution>
-                        <!-- 不设硬阈值：check 绑定 verify，BUNDLE 规则无 limit（恒通过，仅产出覆盖率核对入口） -->
+                        <!--
+                          覆盖率棘轮（对应 XP-Gate Gate 5 的 80% 行覆盖阈值）。
+
+                          此前这里是「无 limit 的 BUNDLE 规则」——jacoco 恒通过，
+                          Gate 5 拿不到任何覆盖率数字，报告里长期写 `coverage: N/A`。
+                          那等于把「覆盖率达标」伪装成「覆盖率不适用」：门禁绿了，
+                          但没有任何东西阻止覆盖率下跌。
+
+                          现改为 BUNDLE 级硬阈值，CPU 无要求：
+                            - 行覆盖 >= 85%（实测 core 89.6% / demo 见模块 pom）
+                            - 分支覆盖 >= 70%
+                          阈值取实测值下方留余量，语义是「不许明显倒退」，
+                          而不是「刚好卡在现状上让任何新代码都红」。
+                          确需下调时必须与 CHANGELOG 同 PR 说明理由。
+                        -->
                         <execution>
                             <id>jacoco-check</id>
                             <phase>verify</phase>
@@ -154,6 +171,18 @@
                                 <rules>
                                     <rule>
                                         <element>BUNDLE</element>
+                                        <limits>
+                                            <limit>
+                                                <counter>LINE</counter>
+                                                <value>COVEREDRATIO</value>
+                                                <minimum>${coverage.line.minimum}</minimum>
+                                            </limit>
+                                            <limit>
+                                                <counter>BRANCH</counter>
+                                                <value>COVEREDRATIO</value>
+                                                <minimum>${coverage.branch.minimum}</minimum>
+                                            </limit>
+                                        </limits>
                                     </rule>
                                 </rules>
                             </configuration>

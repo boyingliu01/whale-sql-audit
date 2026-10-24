@@ -9,8 +9,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
@@ -21,8 +19,16 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * 避免多数据源注册冲突）；注册失败（如 ObjectName 冲突）降级为仅周期日志，不阻断。
  * 周期汇总日志：单线程 ScheduledExecutor（daemon），5 分钟一次，可关闭。</p>
  *
- * <p>计数器全部 {@link AtomicLong} / {@link ConcurrentHashMap}——回调线程并发读写，
- * 读取为最终一致快照（观测口径，无需强一致）。</p>
+ * <h3>计数器为什么分成三组值对象</h3>
+ * <p>本类原先直接铺着 13 个 {@code AtomicLong} + 2 个 {@code ConcurrentMap}，共 54 个成员。
+ * 计数语义因此看不到边界，而边界恰恰是这个类最需要表达的东西 ——
+ * 「有违规」（{@link AuditVerdictCounters}）、「解析/缓存表现」
+ * （{@link AuditParseCacheCounters}）、「没看到的盲区」（{@link AuditCoverageCounters}）
+ * 三者的<b>好坏方向相反</b>，混在一张字段表里极易读反。</p>
+ * <p>现在本类只剩「组合 + 生命周期 + JMX 投影」：计数逻辑各归其组，
+ * 本类负责把它们拼成一个可注册的 MXBean。并发口径不变 ——
+ * 底层仍是 {@link AtomicLong} / {@link ConcurrentHashMap}，读取为最终一致快照
+ * （观测口径，无需强一致）。</p>
  */
 public class AuditMetrics implements AuditMetricsMXBean {
 
@@ -37,25 +43,12 @@ public class AuditMetrics implements AuditMetricsMXBean {
     private final String dataSourceId;
     private final ObjectName objectName;
 
-    private final AtomicLong totalEvaluations = new AtomicLong();
-    private final AtomicLong shadowCount = new AtomicLong();
-    private final AtomicLong blockedCount = new AtomicLong();
-    private final AtomicLong parseFailCount = new AtomicLong();
-    /** RETURNING 剥离恢复次数（issue #12：直接解析失败、剥离顶层 RETURNING 后重试成功） */
-    private final AtomicLong parseRecoveredCount = new AtomicLong();
-    private final AtomicLong callbackCoverageGapCount = new AtomicLong();
-    private final AtomicLong negativeCacheHits = new AtomicLong();
-    private final AtomicLong cacheHits = new AtomicLong();
-    private final AtomicLong cacheMisses = new AtomicLong();
-    private final AtomicLong cacheEvictions = new AtomicLong();
-    private final AtomicLong internalErrorCount = new AtomicLong();
-    /** dbType 探测不匹配（首连校验发现配置方言与真实库不符） */
-    private final AtomicLong probeMismatchCount = new AtomicLong();
+    private final AuditVerdictCounters verdict = new AuditVerdictCounters();
+    private final AuditParseCacheCounters parseCache = new AuditParseCacheCounters();
+    private final AuditCoverageCounters coverage = new AuditCoverageCounters();
 
-    /** 违规量：键 = ruleId|level（如 WH002|WARN） */
+    /** 违规量：键 = ruleId|level（如 WH002|WARN）。跨 ruleId 聚合，故不属三组之一。 */
     private final ConcurrentMap<String, AtomicLong> violationCounts = new ConcurrentHashMap<String, AtomicLong>();
-    /** 未知 AST 节点计数（G4）：键 = 节点简单类名 */
-    private final ConcurrentMap<String, AtomicLong> unknownNodeCounts = new ConcurrentHashMap<String, AtomicLong>();
 
     private volatile ScheduledExecutorService scheduler;
 
@@ -75,7 +68,7 @@ public class AuditMetrics implements AuditMetricsMXBean {
     // ---------- 计数入口（filter 层调用） ----------
 
     public void incTotalEvaluations() {
-        totalEvaluations.incrementAndGet();
+        verdict.incTotalEvaluations();
     }
 
     public void incViolation(String ruleId, io.github.boyingliu01.whaleaudit.api.ViolationLevel level) {
@@ -88,110 +81,112 @@ public class AuditMetrics implements AuditMetricsMXBean {
     }
 
     public void incShadow() {
-        shadowCount.incrementAndGet();
+        verdict.incShadow();
     }
 
     public void incBlocked() {
-        blockedCount.incrementAndGet();
+        verdict.incBlocked();
     }
 
     public void incParseFail() {
-        parseFailCount.incrementAndGet();
+        parseCache.incParseFail();
     }
 
     /** RETURNING 剥离恢复计数（issue #12 恢复路径命中，非 fail-open） */
     public void incParseRecovered() {
-        parseRecoveredCount.incrementAndGet();
+        parseCache.incParseRecovered();
     }
 
     /** 回调覆盖审计计数：取不到 SQL 的回调调用（盲区信号） */
     public void incCallbackCoverageGap() {
-        callbackCoverageGapCount.incrementAndGet();
+        coverage.incCallbackCoverageGap();
     }
 
     public void incNegativeCacheHit() {
-        negativeCacheHits.incrementAndGet();
+        parseCache.incNegativeCacheHit();
     }
 
     public void incCacheHit() {
-        cacheHits.incrementAndGet();
+        parseCache.incCacheHit();
     }
 
     public void incCacheMiss() {
-        cacheMisses.incrementAndGet();
+        parseCache.incCacheMiss();
     }
 
     public void incCacheEviction() {
-        cacheEvictions.incrementAndGet();
+        parseCache.incCacheEviction(1L);
     }
 
     /** 按差值增量计数（filter 层依据 TemplateCache LRU 淘汰计数同步） */
     public void incCacheEviction(long delta) {
-        if (delta > 0) {
-            cacheEvictions.addAndGet(delta);
-        }
+        parseCache.incCacheEviction(delta);
     }
 
     /** 审计器内部异常（fail-open 时同步计数） */
     public void incInternalError() {
-        internalErrorCount.incrementAndGet();
+        coverage.incInternalError();
     }
 
     /** dbType 探测不匹配计数（首连校验告警，不阻断） */
     public void incProbeMismatch() {
-        probeMismatchCount.incrementAndGet();
+        coverage.incProbeMismatch();
     }
 
     /** 未知 AST 节点计数（G4，经 RuleAuditHook 注入） */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void onUnknownNode(String nodeType) {
-        String key = nodeType == null ? "null" : nodeType;
-        AtomicLong c = unknownNodeCounts.get(key);
-        if (c == null) {
-            c = unknownNodeCounts.computeIfAbsent(key, k -> new AtomicLong());
-        }
-        c.incrementAndGet();
+        coverage.onUnknownNode(nodeType == null ? "null" : nodeType);
     }
 
     // ---------- JMX ----------
 
     /** 注册到 platform MBeanServer；成功 true；失败（含冲突）false 降级为仅周期日志 */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean register() {
         if (objectName == null) {
-            LOG.warn("whaleAudit 指标 ObjectName 构建失败，降级为仅周期日志: ds={}", dataSourceId);
             return false;
         }
         try {
-            MBeanServer mbs = ManagementFactory.getPlatformMBeanServer();
-            if (mbs.isRegistered(objectName)) {
-                LOG.warn("whaleAudit 指标 ObjectName 已被占用，降级为仅周期日志: {}", objectName);
+            MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+            if (server.isRegistered(objectName)) {
+                warnAlreadyRegistered();
                 return false;
             }
-            mbs.registerMBean(this, objectName);
+            server.registerMBean(this, objectName);
             return true;
         } catch (Exception e) {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit 指标 JMX 注册失败，降级为仅周期日志: {} ({})", objectName, e.getMessage());
-            }
+            warnRegisterFailed(e);
             return false;
         }
     }
 
-    /** 注销 MBean；未注册/重复调用安全 */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    /** ObjectName 冲突（多为同一 JVM 内二次初始化）：降级为仅周期日志。 */
+    private void warnAlreadyRegistered() {
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit metrics MBean 已注册（ObjectName 冲突），降级为仅周期日志: {}", objectName);
+        }
+    }
+
+    /** JMX 注册异常（权限 / 实现类不合规等）：降级为仅周期日志，不影响审计主流程。 */
+    private void warnRegisterFailed(Exception e) {
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit metrics JMX 注册失败，降级为仅周期日志: {}", e.toString());
+        }
+    }
+
+    /** 注销（幂等）；destroy / 初始化失败路径调用 */
     public synchronized void unregister() {
         if (objectName == null) {
             return;
         }
         try {
-            MBeanServer mbs = ManagementFactory.getPlatformMBeanServer();
-            if (mbs.isRegistered(objectName)) {
-                mbs.unregisterMBean(objectName);
+            MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+            if (server.isRegistered(objectName)) {
+                server.unregisterMBean(objectName);
             }
         } catch (Exception e) {
             if (LOG.isDebugEnabled()) {
-                LOG.debug("whaleAudit 指标 JMX 注销失败: {}", e.getMessage());
+                LOG.debug("whaleAudit metrics JMX 注销失败（已忽略）: {}", e.toString());
             }
         }
     }
@@ -202,39 +197,33 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     // ---------- 周期汇总日志 ----------
 
-    /** 启动 5 分钟周期汇总日志（daemon 单线程）；重复调用幂等 */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    /** 启动周期汇总日志；重复调用无副作用 */
     public synchronized void startSummaryLog() {
         if (scheduler != null) {
             return;
         }
-        scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread t = new Thread(r, "whale-audit-metrics-" + dataSourceId);
-                t.setDaemon(true);
-                return t;
-            }
-        });
-        scheduler.scheduleWithFixedDelay(new Runnable() {
-            @Override
-            @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
-                    justification = "日志实参为异常消息，非外部不可信输入，无日志注入面")
-            public void run() {
-                try {
-                    logSummary();
-                } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：汇总日志异常不影响调度线程
-                    if (LOG.isDebugEnabled()) {
-                        LOG.debug("whaleAudit 指标汇总日志异常: {}", t.getMessage());
+        scheduler = Executors.newSingleThreadScheduledExecutor(
+                SummaryLogSupport.daemonThreadFactory("whale-audit-metrics-summary"));
+        scheduler.scheduleWithFixedDelay(
+                SummaryLogSupport.failOpenPeriodicTask(new Runnable() {
+                    @Override
+                    public void run() {
+                        logSummary();
                     }
-                }
-            }
-        }, SUMMARY_PERIOD_MINUTES, SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
+                }, "metrics"),
+                SummaryLogSupport.periodMinutes(), SummaryLogSupport.periodMinutes(),
+                SummaryLogSupport.periodUnit());
     }
 
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    /**
+     * 停止周期汇总（幂等）；destroy 阶段调用。
+     *
+     * <p>本方法就是该 {@link ScheduledExecutorService} 的关闭点（{@code shutdownNow}）；
+     * PMD 的 CloseResource 只看「是否在创建处或 try-with-resources 内关闭」，
+     * 认不出「成对的生命周期方法」，故在此行标记豁免。</p>
+     */
     public synchronized void stopSummaryLog() {
-        ScheduledExecutorService s = this.scheduler; // NOPMD CloseResource 生命周期对象，stopSummaryLog 中统一关闭
+        ScheduledExecutorService s = this.scheduler; // NOPMD CloseResource 关闭点在本方法内（s.shutdownNow），生命周期由 init/destroy 成对管理
         this.scheduler = null;
         if (s != null) {
             s.shutdownNow();
@@ -245,32 +234,32 @@ public class AuditMetrics implements AuditMetricsMXBean {
     @Override
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public void logSummary() {
-        long total = totalEvaluations.get();
-        double rate = total == 0 ? 0.0 : (double) parseFailCount.get() / total;
+        long total = verdict.totalEvaluations();
+        double rate = parseCache.parseFailRate(total);
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
                             + "parseFail={}({}), parseRecovered={}, negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
                             + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
-                    dataSourceId, total, violationCounts, shadowCount.get(), blockedCount.get(),
-                    parseFailCount.get(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
-                    parseRecoveredCount.get(),
-                    negativeCacheHits.get(), cacheHits.get(), cacheMisses.get(), cacheEvictions.get(),
-                    callbackCoverageGapCount.get(), internalErrorCount.get(), probeMismatchCount.get(), unknownNodeCounts);
+                    dataSourceId, total, violationCounts, verdict.shadowCount(), verdict.blockedCount(),
+                    parseCache.parseFailCount(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
+                    parseCache.parseRecoveredCount(),
+                    parseCache.negativeCacheHits(), parseCache.cacheHits(), parseCache.cacheMisses(),
+                    parseCache.cacheEvictions(),
+                    coverage.callbackCoverageGapCount(), coverage.internalErrorCount(),
+                    coverage.probeMismatchCount(), coverage.unknownNodeCountsSnapshot());
         }
-        if (rate > PARSE_FAIL_RATE_WARN_THRESHOLD) {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit parse-fail 率 {} 超过 {} 阈值（审计覆盖率塌缩信号，检查方言配置与未支持语法）",
-                        String.format(Locale.ROOT, "%.1f%%", rate * 100),
-                        String.format(Locale.ROOT, "%.0f%%", PARSE_FAIL_RATE_WARN_THRESHOLD * 100));
-            }
+        if (rate > PARSE_FAIL_RATE_WARN_THRESHOLD && LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit parse-fail 率 {} 超过 {} 阈值（审计覆盖率塌缩信号，检查方言配置与未支持语法）",
+                    String.format(Locale.ROOT, "%.1f%%", rate * 100),
+                    String.format(Locale.ROOT, "%.0f%%", PARSE_FAIL_RATE_WARN_THRESHOLD * 100));
         }
     }
 
-    // ---------- MXBean 只读视图 ----------
+    // ---------- MXBean 只读视图（全部委派给三组计数器） ----------
 
     @Override
     public long getTotalEvaluations() {
-        return totalEvaluations.get();
+        return verdict.totalEvaluations();
     }
 
     @Override
@@ -284,76 +273,74 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     @Override
     public long getShadowCount() {
-        return shadowCount.get();
+        return verdict.shadowCount();
     }
 
     @Override
     public long getBlockedCount() {
-        return blockedCount.get();
+        return verdict.blockedCount();
     }
 
     @Override
     public long getParseFailCount() {
-        return parseFailCount.get();
+        return parseCache.parseFailCount();
     }
 
     /** RETURNING 剥离恢复次数（issue #12：方言盲区兜底命中，非 fail-open） */
     @Override
     public long getParseRecoveredCount() {
-        return parseRecoveredCount.get();
+        return parseCache.parseRecoveredCount();
     }
 
     @Override
     public double getParseFailRate() {
-        long total = totalEvaluations.get();
-        return total == 0 ? 0.0 : (double) parseFailCount.get() / total;
+        return parseCache.parseFailRate(verdict.totalEvaluations());
     }
 
     @Override
     public long getCallbackCoverageGapCount() {
-        return callbackCoverageGapCount.get();
+        return coverage.callbackCoverageGapCount();
     }
 
     @Override
     public long getNegativeCacheHits() {
-        return negativeCacheHits.get();
+        return parseCache.negativeCacheHits();
     }
 
     @Override
     public long getCacheHits() {
-        return cacheHits.get();
+        return parseCache.cacheHits();
     }
 
     @Override
     public long getCacheMisses() {
-        return cacheMisses.get();
+        return parseCache.cacheMisses();
     }
 
     @Override
     public long getCacheEvictions() {
-        return cacheEvictions.get();
+        return parseCache.cacheEvictions();
     }
 
     @Override
     public long getInternalErrorCount() {
-        return internalErrorCount.get();
+        return coverage.internalErrorCount();
     }
 
     @Override
     public long getProbeMismatchCount() {
-        return probeMismatchCount.get();
+        return coverage.probeMismatchCount();
     }
 
     @Override
     public Map<String, Long> getUnknownNodeCounts() {
-        ConcurrentMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
-        for (Map.Entry<String, AtomicLong> e : unknownNodeCounts.entrySet()) {
-            snapshot.put(e.getKey(), e.getValue().get());
-        }
-        return snapshot;
+        return coverage.unknownNodeCountsSnapshot();
     }
 
+    /** 数据源标识（非 MXBean 属性：getter 无 {@code get} 前缀以外的 JMX 语义，仅内部/测试使用） */
     public String getDataSourceId() {
         return dataSourceId;
     }
+
+    /** 汇总线程工厂：daemon，不阻止 JVM 退出。 */
 }

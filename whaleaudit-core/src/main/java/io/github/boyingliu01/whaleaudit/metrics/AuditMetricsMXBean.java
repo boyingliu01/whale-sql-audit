@@ -1,54 +1,31 @@
 package io.github.boyingliu01.whaleaudit.metrics;
 
-import java.util.Map;
-
 /**
  * 审计指标 JMX MXBean（ObjectName=whale.audit:type=Metrics,ds=&lt;dataSourceId&gt;）。
+ *
+ * <h3>为什么按「运维会问的问题」拆成三段</h3>
+ * <p>原先是一个 16 个方法的扁平接口。属性数不算多，但它们分属三类互不相关的
+ * 排查场景，混在一起时最容易犯的错是<b>把相反方向的信号读成同一个方向</b>：</p>
+ * <ul>
+ *   <li>{@link AuditVerdictMXBean} —— 审计<b>看到了什么</b>：评了多少、命中什么、拦了什么；</li>
+ *   <li>{@link AuditParseCacheMXBean} —— <b>解析与缓存</b>表现如何；</li>
+ *   <li>{@link AuditCoverageMXBean} —— 审计<b>没看到什么</b>（盲区与自检）。</li>
+ * </ul>
+ * <p>共同点是「非零」的含义相反：违规数为 0 是好消息，覆盖盲区为 0 才是好消息。
+ * 分段之后，看板与告警可以分别挂在三组上，不会把两者混在一个阈值里。</p>
+ *
+ * <h3>兼容性</h3>
+ * <p>三段合成一个 MBean 注册，{@code ObjectName} 与全部属性名保持不变。
+ * 接口拆分只改变组织方式，不改变运维面 —— 这是拆分的前提，
+ * 否则 Dashboard 里引用的 {@code getParseFailRate} 等属性名会一起失效。</p>
+ *
+ * <p>{@code logSummary()} 留在本接口：它是<b>唯一带副作用</b>的成员
+ * （立即输出一次周期汇总日志），放在三个只读视图里的任何一个都不合适。
+ * 保留在顶层接口也让「MXBean 只读、操作可写」这条界线仍然清晰可辨。</p>
  */
-public interface AuditMetricsMXBean {
+public interface AuditMetricsMXBean
+        extends AuditVerdictMXBean, AuditParseCacheMXBean, AuditCoverageMXBean {
 
-    /** 评估总量（kill switch/内部标记跳过的不计） */
-    long getTotalEvaluations();
-
-    /** 违规量：键 = ruleId|level（如 WH002|WARN） */
-    Map<String, Long> getViolationCounts();
-
-    /** shadow 计数（error 级未真实阻断的观测计数） */
-    long getShadowCount();
-
-    /** 阻断量（真实抛 SQLException 的次数） */
-    long getBlockedCount();
-
-    /** 解析失败次数（含负缓存命中路径） */
-    long getParseFailCount();
-
-    /** RETURNING 剥离恢复次数（issue #12：直接解析失败、剥离顶层 RETURNING 后重试成功） */
-    long getParseRecoveredCount();
-
-    /** parse-fail 占比 = parseFail / totalEvaluations */
-    double getParseFailRate();
-
-    /** 回调覆盖审计计数：取不到 SQL 的回调调用（盲区信号） */
-    long getCallbackCoverageGapCount();
-
-    /** 负缓存命中数 */
-    long getNegativeCacheHits();
-
-    long getCacheHits();
-
-    long getCacheMisses();
-
-    long getCacheEvictions();
-
-    /** 审计器内部异常次数（fail-open 计数） */
-    long getInternalErrorCount();
-
-    /** 未知 AST 节点计数（G4）：键 = 节点简单类名 */
-    Map<String, Long> getUnknownNodeCounts();
-
-    /** dbType 探测不匹配次数（配置 dbType 与真实库产品不符，仅告警不阻断） */
-    long getProbeMismatchCount();
-
-    /** 立即输出一次周期汇总日志 */
+    /** 立即输出一次周期汇总日志。 */
     void logSummary();
 }

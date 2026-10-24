@@ -1,0 +1,172 @@
+package io.github.boyingliu01.whaleaudit.sql;
+
+/**
+ * SQL 文本片段的跳过器：注释、引号串、PG dollar-quote。
+ *
+ * <h3>为什么单独成类</h3>
+ * <p>{@link ReturningStripper} 只关心「结构字符」（分号、括号、顶层 RETURNING）；
+ * 而「哪些区间根本不参与结构判定」是一份独立的、与 RETURNING 无关的 SQL 词法知识。
+ * 两者混在一个类里，读代码的人必须在每一行判断「这是 SQL 词法还是 RETURNING 策略」。
+ * 拆开之后，{@link ReturningStripper} 的主循环退化成「跳过装饰 → 推进一格 → 看结果」，
+ * 而本类可以独立被其他需要「跳过字符串字面量」的场景复用与单独测试。</p>
+ *
+ * <h3>为什么全部是静态纯函数</h3>
+ * <p>这些判定不持有任何状态：输入是「原串 + 下标」，输出是「下一个待检查下标」。
+ * 做成实例方法只会诱使调用方缓存可变游标，从而让「同一次扫描内 SQL 被改过」
+ * 这类缺陷成为可能。纯函数版天然可测、线程安全。</p>
+ *
+ * <h3>为什么「跳到末尾」是合法答案</h3>
+ * <p>未闭合的注释 / 引号串一律返回 {@code length()}。这不是"猜一个值"：未闭合
+ * 意味着后面的文本语义未定，交给 Druid 解析器裁决比在这里自创语义安全得多 ——
+ * 本类只负责「不要在这些区间里误判关键字」。</p>
+ */
+final class SqlLexicalSkipper {
+
+    private SqlLexicalSkipper() {
+    }
+
+    /**
+     * 跳过不参与结构判定的片段（注释、引号串、美元引用），返回跳过后的下标。
+     *
+     * @param sql 原 SQL 文本
+     * @param i   当前位置
+     * @return 跳过后的下标；{@code -1} 表示当前位置不是这类片段，由调用方按结构字符处理
+     */
+    static int skipNonStructural(String sql, int i) {
+        char c = sql.charAt(i);
+        if (isLineCommentStart(sql, i, c)) {
+            return skipLineComment(sql, i);
+        }
+        if (isBlockCommentStart(sql, i, c)) {
+            return skipBlockComment(sql, i);
+        }
+        if (isQuoteChar(c)) {
+            return skipQuoted(sql, i, c);
+        }
+        if (c == '$') {
+            return skipDollarQuoted(sql, i);
+        }
+        return -1;
+    }
+
+    /** from 起是否存在非空白字符。 */
+    static boolean hasNonWhitespaceAfter(String sql, int from) {
+        for (int j = from; j < sql.length(); j++) {
+            if (!Character.isWhitespace(sql.charAt(j))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** from 起是否存在「分号后还有非空白内容」（即后面还挂着其他语句）。 */
+    static boolean hasMoreStatementsAfter(String sql, int from) {
+        for (int j = from; j < sql.length(); j++) {
+            if (sql.charAt(j) == ';' && hasNonWhitespaceAfter(sql, j + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 位置 i 是否为行注释起始（两个连字符）。 */
+    private static boolean isLineCommentStart(String sql, int i, char c) {
+        return c == '-' && i + 1 < sql.length() && sql.charAt(i + 1) == '-';
+    }
+
+    /** 位置 i 是否为块注释起始（斜杠加星号）。 */
+    private static boolean isBlockCommentStart(String sql, int i, char c) {
+        return c == '/' && i + 1 < sql.length() && sql.charAt(i + 1) == '*';
+    }
+
+    /** 是否为引号类字符（单引号串、双引号标识符、反引号标识符）。 */
+    private static boolean isQuoteChar(char c) {
+        return c == '\'' || c == '"' || c == '`';
+    }
+
+    /** 行注释 {@code -- ...}：跳到行尾（不含换行符，由主循环步进）。 */
+    private static int skipLineComment(String sql, int start) {
+        int i = start;
+        final int n = sql.length();
+        while (i < n && sql.charAt(i) != '\n' && sql.charAt(i) != '\r') {
+            i++;
+        }
+        return i;
+    }
+
+    /**
+     * 块注释（slash-star 起、star-slash 止）：PG 支持<b>嵌套</b>块注释，按深度计数，
+     * 仅在深度归零时结束。未闭合则跳到末尾（由 Druid 解析器裁决）。
+     * 不计嵌套深度会导致 {@code DELETE ... /* /* *}{@code / RETURNING x *}{@code / WHERE id=1}
+     * 在首个闭合符提前结束、误剥 RETURNING、对实际带 WHERE 的语句产生假阳性。
+     */
+    private static int skipBlockComment(String sql, int start) {
+        int i = start + 2;
+        final int n = sql.length();
+        int depth = 1;
+        while (i < n) {
+            if (sql.charAt(i) == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                depth++;
+                i += 2;
+            } else if (sql.charAt(i) == '*' && i + 1 < n && sql.charAt(i + 1) == '/') {
+                depth--;
+                i += 2;
+                if (depth == 0) {
+                    return i;
+                }
+            } else {
+                i++;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * 引号段：单引号字符串（{@code ''} 双写转义）、双引号标识符（{@code ""} 双写转义）、
+     * 反引号标识符（MySQL，双写转义）。同时处理<b>反斜杠转义</b>（{@code \'} / {@code \"}）
+     * ——覆盖 PG {@code E'...'} 字符串与通用转义写法，避免转义引号被误判为字符串结束、
+     * 进而把串内的 RETURNING 字样误当关键字剥离（假阳性）。未闭合跳到末尾。
+     */
+    private static int skipQuoted(String sql, int start, char quote) {
+        int i = start + 1;
+        final int n = sql.length();
+        while (i < n) {
+            char c = sql.charAt(i);
+            if (c == '\\') {
+                i += 2; // 反斜杠转义：跳过被转义的字符（不自作字符串结束）
+                continue;
+            }
+            if (c == quote) {
+                if (i + 1 < n && sql.charAt(i + 1) == quote) {
+                    i += 2; // 转义的双写引号
+                    continue;
+                }
+                return i + 1;
+            }
+            i++;
+        }
+        return n;
+    }
+
+    /**
+     * PG dollar-quote：{@code $$ ... $$} 或 {@code $tag$ ... $tag$}。
+     * 非 dollar-quote 形态的 {@code $}（如 JDBC 参数 {@code $1}）按普通字符步进。
+     */
+    private static int skipDollarQuoted(String sql, int start) {
+        int tagEnd = start + 1;
+        final int n = sql.length();
+        while (tagEnd < n && isTagChar(sql.charAt(tagEnd))) {
+            tagEnd++;
+        }
+        if (tagEnd >= n || sql.charAt(tagEnd) != '$') {
+            return start + 1; // 不是 dollar-quote 起始（如 $1）
+        }
+        String tag = sql.substring(start, tagEnd + 1); // 含两侧 $
+        int close = sql.indexOf(tag, tagEnd + 1);
+        return close < 0 ? n : close + tag.length();
+    }
+
+    private static boolean isTagChar(char c) {
+        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    }
+}

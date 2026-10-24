@@ -16,6 +16,8 @@ import java.security.NoSuchAlgorithmException;
  * 负缓存键 = SHA-256(原始 SQL) 截断 64 hex。</p>
  */
 public final class SqlFingerprints {
+    /** 指纹取前 64 个十六进制字符（256 bit）：碰撞概率可忽略，同时不至于太长而不便人工比对。 */
+    private static final int FINGERPRINT_HEX_LEN = 64;
 
     private SqlFingerprints() {
     }
@@ -49,7 +51,7 @@ public final class SqlFingerprints {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(sql.getBytes(StandardCharsets.UTF_8));
-            return toHex(hash).substring(0, 64);
+            return toHex(hash).substring(0, FINGERPRINT_HEX_LEN);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("JVM 缺少 SHA-256 支持", e);
         }
