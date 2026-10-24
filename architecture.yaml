@@ -28,9 +28,18 @@ layers:
     #   - 依赖 config（读 dbType 与 explain.* 开关）、api（Violation/SPI 契约）
     #   - 禁止依赖 rules：规则层必须保持「纯 AST + 零 DB 依赖」，否则会诱导规则反向依赖数据库；
     #     计划佐证（WH006 保守降级）由 filter 层做结论后处理，不进 rules。
-    #   - 禁止依赖 filter / metrics / governance（避免反向依赖与环）。
+    #   - 禁止依赖 filter / governance（避免反向依赖与环）。
+    #
+    # 2026-10-24 由 ArchitectureConstraintTest 实测发现并修正（该测试为本层新增的执行者）：
+    # 本层实际还有两个**叶子级共享工具**依赖，此前声明漏记。漏记期间没有任何门禁能发现，
+    # 因为 Gate 6 archlint 对 Java 空转（见 docs/xp-gate-defect-report-2026-10-22.md）：
+    #   - probe：PlanCollector 用 InternalSqlMarker 判定「这条 SQL 是否审计工具自身发出的」，
+    #     是纯字符串判定；probe 层不 import 任何内部层（叶子），故不构成环。
+    #   - metrics：PlanMetrics 用 SummaryLogSupport 构造 daemon 线程与 fail-open 周期任务；
+    #     该工具自 v0.4.1.0 起由 AuditMetrics 与 PlanMetrics 共用，metrics 不反向 import explain。
+    # 放宽后仍然禁止 explain -> rules / filter / governance。
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/**"]
-    allowed_imports: [api, config, cache, sql]
+    allowed_imports: [api, config, cache, sql, probe, metrics]
   - name: probe        # dbType 探测降级链
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/**"]
     allowed_imports: [api]
