@@ -83,9 +83,48 @@ class ViolationReporterTest {
         assertThat(msg).contains("t");
     }
 
+    // ==================================================================
+    // S8：「只降不删」—— INFO 级仍要上报，但日志级别必须降为 INFO
+    // ==================================================================
+
     @Test
-    void subsequentSameTemplateSuppressedWithinWindow() {
-        assertThat(reporter.report(violation("WH002"))).isTrue();
+    void infoLevelViolationIsLoggedAtInfoNotWarn() {
+        Violation downgraded = Violation.builder()
+                .ruleId("WH006")
+                .level(ViolationLevel.INFO)
+                .sqlFingerprint("SELECT * FROM t WHERE DATE(created_at) = ?")
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("WHERE 条件中列被函数 DATE() 包裹")
+                .planEvidence("计划确认索引有效：type=RANGE, indexUsage=EFFECTIVE, key=idx_created")
+                .build();
+
+        boolean logged = reporter.report(downgraded);
+
+        assertThat(logged).as("「只降不删」：降级后仍然上报，绝不静默丢弃").isTrue();
+        assertThat(violationAppender.list).hasSize(1);
+        ILoggingEvent event = violationAppender.list.get(0);
+        assertThat(event.getLevel())
+                .as("降级违规必须用 INFO 级日志。若仍是 WARN，应用侧 WARN 告警照旧触发，"
+                        + "降级就形同虚设")
+                .isEqualTo(Level.INFO);
+        assertThat(event.getFormattedMessage())
+                .contains("WH006")
+                .contains("INFO")
+                .contains("planEvidence=")
+                .contains("idx_created");
+    }
+
+    @Test
+    void warnLevelViolationStaysWarn() {
+        // 对照：未降级的 WARN 违规不受影响
+        reporter.report(violation("WH006"));
+
+        assertThat(violationAppender.list.get(0).getLevel()).isEqualTo(Level.WARN);
+    }
+
+    @Test
+    void subsequentSameTemplateSuppressedWithinWindow() {        assertThat(reporter.report(violation("WH002"))).isTrue();
         // 同模板 5 分钟窗口内重复命中：限流不输出，只计数
         for (int i = 0; i < 9; i++) {
             assertThat(reporter.report(violation("WH002"))).isFalse();

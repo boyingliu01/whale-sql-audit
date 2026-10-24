@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.boyingliu01</groupId>
         <artifactId>whaleaudit-parent</artifactId>
-        <version>0.3.4</version>
+        <version>0.4.0</version>
     </parent>
 
     <artifactId>whaleaudit-core</artifactId>
@@ -72,4 +72,36 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+          EXPLAIN spike 探针的「真实库模式」。
+          默认构建不激活：ExplainSpikeProbeTest 走 H2 MODE=MySQL 离线断言（CI 可跑）。
+          需要验证真实 MySQL/MariaDB 优化器行为时显式开启，例如：
+
+            mvn -pl whaleaudit-core test -Pexplain-real-db \
+                -Dtest=ExplainSpikeProbeTest \
+                -Dwhale.spike.mysql.url=jdbc:mysql://127.0.0.1:3306/yourdb \
+                -Dwhale.spike.mysql.user=readonly -Dwhale.spike.mysql.password=...
+
+          JDBC 驱动不写进 pom：真实库模式属本地/离线预研，驱动版本由使用者按目标库提供，
+          避免把已停止维护的驱动变成产品依赖。
+        -->
+        <profile>
+            <id>explain-real-db</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <additionalClasspathElements>
+                                <additionalClasspathElement>${whale.spike.jdbc.driver.jar}</additionalClasspathElement>
+                            </additionalClasspathElements>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

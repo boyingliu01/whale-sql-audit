@@ -1,0 +1,10 @@
+# archlint 扫描排除（xp-gate Gate 6）
+#
+# scripts/ccn-report.cjs 是 xp-gate 的 CCN ratchet 校验器（从 `xp-gate` 包复制，
+# 用于 Gate 3 的 span-verified 复杂度核算）。它是**工具脚本**，不是本项目源码，
+# 不参与本项目的架构分层判定。若不排除，archlint 会把它当业务代码扫描并报 8 个
+# 分层/依赖 finding，使架构评分从 10.0 掉到 0.0 —— 那不是本项目架构真的退化了。
+ignore:
+  - '**/scripts/**'
+  - '**/githooks/**'
+  - '**/.xp-gate/**'

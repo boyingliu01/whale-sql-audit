@@ -20,6 +20,17 @@ layers:
   - name: rules        # 企业 SQL 规范 AST 规则（每规则一类，互不依赖）
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/**"]
     allowed_imports: [api]
+  - name: explain      # 执行计划采集/解析/缓存（旁路异步，fail-open）
+    # 2026-10-22 新特性（v0.4.0）声明：EXPLAIN 慢 SQL 审计。
+    # 依据 docs/技术债收敛评估-2026-10-21.md §3.1-A 的教训「别让一个层存在但没声明」。
+    # 依赖方向刻意收紧：
+    #   - 依赖 sql（复用 AST 入口生成 SQL 摘要）、cache（计划缓存，与 AST 结论缓存键空间隔离）
+    #   - 依赖 config（读 dbType 与 explain.* 开关）、api（Violation/SPI 契约）
+    #   - 禁止依赖 rules：规则层必须保持「纯 AST + 零 DB 依赖」，否则会诱导规则反向依赖数据库；
+    #     计划佐证（WH006 保守降级）由 filter 层做结论后处理，不进 rules。
+    #   - 禁止依赖 filter / metrics / governance（避免反向依赖与环）。
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/**"]
+    allowed_imports: [api, config, cache, sql]
   - name: probe        # dbType 探测降级链
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/**"]
     allowed_imports: [api]
@@ -31,7 +42,7 @@ layers:
     allowed_imports: [api, config, metrics]
   - name: filter       # Druid Filter 入口编排（唯一允许依赖所有层的层）
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/**"]
-    allowed_imports: [api, config, cache, sql, rules, probe, metrics, governance]
+    allowed_imports: [api, config, cache, sql, rules, probe, metrics, governance, explain]
 
 forbidden:
   - "whaleaudit-core 任何层禁止依赖 org.springframework.*（demo 除外）"
