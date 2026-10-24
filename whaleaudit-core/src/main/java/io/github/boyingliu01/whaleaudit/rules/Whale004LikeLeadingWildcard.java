@@ -12,18 +12,15 @@ package io.github.boyingliu01.whaleaudit.rules;
  */
 
 import com.alibaba.druid.DbType;
-import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOpExpr;
 import com.alibaba.druid.sql.ast.expr.SQLBinaryOperator;
 import com.alibaba.druid.sql.ast.expr.SQLTextLiteralExpr;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
-import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * WH004 LIKE 前置通配符。
@@ -33,19 +30,15 @@ import java.util.Set;
  * {@code ?} 占位符开头（绑定变量）不判——绑定变量值不参与检查（见类头部形态门禁声明）。
  * RLIKE（正则语义，% 不是通配符）不判。</p>
  */
-public class Whale004LikeLeadingWildcard implements WhaleRule {
+public class Whale004LikeLeadingWildcard extends AbstractDmlRule {
 
     public static final String ID = "WH004";
 
     @Override
-    public String id() {
+    protected String ruleId() {
         return ID;
     }
 
-    @Override
-    public Set<Class<? extends SQLObject>> nodeTypes() {
-        return RuleSupport.allDmlStatementTypes();
-    }
 
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {

@@ -43,6 +43,12 @@ import java.util.Map;
  */
 public final class PlanCache {
 
+    /** LRU 缓存的初始容量：写出常量而非字面量 16，表明这是有意的容量选择而非随手抄的默认值。 */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /** 负载因子：0.75 是 JDK 默认值，显式写出便于与容量一起审视。 */
+    private static final float LOAD_FACTOR = 0.75f;
+
     /** {@code planKey} 的四段分隔符（REQ-E3：拼接规则确定可测）。 */
     static final char KEY_DELIMITER = '|';
 
@@ -54,12 +60,8 @@ public final class PlanCache {
     private final NanoClock clock;
     private final Map<String, PlanEvidence> map;
 
-    private long hits;
-    private long misses;
-    private long puts;
-    private long refreshes;
-    private long evictions;
-    private long expirations;
+    /** 命中/写入/淘汰/过期统计（自持锁，与缓存锁解耦）。 */
+    private final PlanCacheStats counters = new PlanCacheStats();
 
     /**
      * 用配置构造（TTL 与容量均取自 {@link ExplainConfig}），时钟为系统单调时钟。
@@ -99,7 +101,7 @@ public final class PlanCache {
         this.ttlNanos = PlanEvidence.toNanos(config.getCacheTtlSeconds());
         this.maxEntries = config.getCacheMaxEntries();
         this.clock = clock;
-        this.map = new LinkedHashMap<String, PlanEvidence>(16, 0.75f, true);
+        this.map = new LinkedHashMap<String, PlanEvidence>(INITIAL_CAPACITY, LOAD_FACTOR, true);
     }
 
     // ------------------------------------------------------------------
@@ -158,21 +160,21 @@ public final class PlanCache {
      */
     public synchronized PlanEvidence get(String planKey) {
         if (planKey == null) {
-            misses++;
+            counters.incMisses();
             return null;
         }
         PlanEvidence evidence = map.get(planKey);
         if (evidence == null) {
-            misses++;
+            counters.incMisses();
             return null;
         }
         if (isExpired(evidence)) {
             map.remove(planKey);
-            expirations++;
-            misses++;
+            counters.incExpirations();
+            counters.incMisses();
             return null;
         }
-        hits++;
+        counters.incHits();
         return evidence;
     }
 
@@ -267,9 +269,10 @@ public final class PlanCache {
             return;
         }
         if (map.put(planKey, evidence) != null) {
-            refreshes++;
+            counters.incPuts(true);
+            return;
         }
-        puts++;
+        counters.incPuts(false);
         evictOverflow();
     }
 
@@ -307,32 +310,32 @@ public final class PlanCache {
 
     /** 命中次数。 */
     public synchronized long getHits() {
-        return hits;
+        return counters.hits();
     }
 
     /** 未命中次数（含过期导致的未命中）。 */
     public synchronized long getMisses() {
-        return misses;
+        return counters.misses();
     }
 
     /** 写入次数（含同键覆盖）。 */
     public synchronized long getPuts() {
-        return puts;
+        return counters.puts();
     }
 
     /** 同键覆盖写入的次数（= puts - 新键数）。 */
     public synchronized long getRefreshes() {
-        return refreshes;
+        return counters.refreshes();
     }
 
     /** 容量淘汰次数（与 TTL 过期分开统计）。 */
     public synchronized long getEvictions() {
-        return evictions;
+        return counters.evictions();
     }
 
     /** TTL 过期导致的移除次数。 */
     public synchronized long getExpirations() {
-        return expirations;
+        return counters.expirations();
     }
 
     /**
@@ -363,7 +366,7 @@ public final class PlanCache {
             }
             it.next();
             it.remove();
-            evictions++;
+            counters.incEvictions();
         }
     }
 }

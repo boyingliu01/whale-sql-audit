@@ -7,11 +7,6 @@ import com.alibaba.druid.filter.FilterChain;
 import com.alibaba.druid.proxy.jdbc.ConnectionProxy;
 import com.alibaba.druid.proxy.jdbc.DataSourceProxy;
 import com.alibaba.druid.proxy.jdbc.StatementProxy;
-import com.alibaba.druid.sql.ast.SQLStatement;
-import io.github.boyingliu01.whaleaudit.api.RuleConfig;
-import io.github.boyingliu01.whaleaudit.api.Violation;
-import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
-import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.cache.TemplateCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
@@ -22,23 +17,17 @@ import io.github.boyingliu01.whaleaudit.explain.PlanCollectorFactory;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
 import io.github.boyingliu01.whaleaudit.explain.PlanEvidence;
 import io.github.boyingliu01.whaleaudit.explain.PlanMetrics;
-import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
 import io.github.boyingliu01.whaleaudit.governance.GovernanceController;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import io.github.boyingliu01.whaleaudit.probe.DbTypeProbe;
 import io.github.boyingliu01.whaleaudit.probe.InternalSqlMarker;
 import io.github.boyingliu01.whaleaudit.rules.RuleAuditHook;
-import io.github.boyingliu01.whaleaudit.rules.Whale006FunctionWrappedColumn;
-import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
-import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
-import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
@@ -206,19 +195,8 @@ public class WhaleAuditFilter extends FilterAdapter {
         }, RELOAD_CHECK_SECONDS, RELOAD_CHECK_SECONDS, TimeUnit.SECONDS);
         // F5：汇总日志受 summaryLogEnabled 开关控制（默认 true），false 不调度
         if (ac.isSummaryLogEnabled()) {
-            scheduler.scheduleWithFixedDelay(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        AuditMetrics mm = metrics;
-                        if (mm != null) {
-                            mm.logSummary();
-                        }
-                    } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：汇总日志异常不影响调度线程
-                        LOG.warn("whaleAudit 指标汇总异常（fail-open，不影响调度线程）", t);
-                    }
-                }
-            }, AuditMetrics.SUMMARY_PERIOD_MINUTES, AuditMetrics.SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
+            scheduler.scheduleWithFixedDelay(new SummaryLogTask(), AuditMetrics.SUMMARY_PERIOD_MINUTES,
+                    AuditMetrics.SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
             this.summaryLogScheduled = true;
         }
     }
@@ -664,20 +642,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     @Override
     public int[] statement_executeBatch(FilterChain chain, StatementProxy statement) throws SQLException {
         try {
-            List<String> batchSqls = statement.getBatchSqlList();
-            if (batchSqls == null || batchSqls.isEmpty()) {
-                AuditMetrics m = metrics;
-                if (m != null) {
-                    m.incCallbackCoverageGap();
-                }
-            } else {
-                for (String sql : batchSqls) {
-                    SQLException block = audit(sql);
-                    if (block != null) {
-                        throw block;
-                    }
-                }
-            }
+            auditBatchSqls(statement.getBatchSqlList());
         } catch (SQLException rethrow) {
             throw rethrow;
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：批处理审计异常不外溢
@@ -686,16 +651,52 @@ public class WhaleAuditFilter extends FilterAdapter {
         return chain.statement_executeBatch(statement);
     }
 
+    /**
+     * 逐条审计批处理 SQL。
+     *
+     * <p>抽出来只为压下 {@code statement_executeBatch} 的嵌套深度（原先是
+     * try → if/else → for → if 四层）。语义完全不变，包括两点刻意设计：</p>
+     * <ul>
+     *   <li><b>空/缺失的批列表要计覆盖盲区</b>：{@code getBatchSqlList()} 返回 null 或空时，
+     *       说明这条批处理调用拿不到 SQL 文本，属于「审计覆盖不到」而非「审计通过」，
+     *       必须显式计数，否则覆盖率会虚高；</li>
+     *   <li><b>任一语句阻断立即抛出，后续语句不再审计</b>：与单语句行为一致，
+     *       避免「前三条已阻断、第四条又被放过」的半执行语义。</li>
+     * </ul>
+     *
+     * @param batchSqls 批处理 SQL 列表，可为 null
+     * @return 正常返回表示全部放行
+     * @throws SQLException 任一语句被阻断
+     */
+    private void auditBatchSqls(List<String> batchSqls) throws SQLException {
+        if (batchSqls == null || batchSqls.isEmpty()) {
+            incCoverageGap();
+            return;
+        }
+        for (String sql : batchSqls) {
+            SQLException block = audit(sql);
+            if (block != null) {
+                throw block;
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // 审计主流程
     // ------------------------------------------------------------------
 
     /**
      * 审计一条 SQL。返回 null=放行；返回 SQLException=阻断（由回调抛给调用方）。
-     * 本方法自身绝不抛异常（全量 fail-open）。
+     *
+     * <p>本方法自身绝不抛异常（全量 fail-open）。它只做「取配置 → 跳闸判断 →
+     * 转交解析阶段 → 转交评估阶段」，具体分支逻辑分别在 {@link SqlParseStage}
+     * 与 {@link StatementEvaluator} 里，这样 Filter 本身只保留装配与适配职责。</p>
+     *
+     * @param sql 待审计 SQL
+     * @return null=放行；非 null=阻断（由调用方抛出）
      */
     private SQLException audit(String sql) {
-        if (isMissingSql(sql)) {
+        if (sql == null || sql.trim().isEmpty()) {
             // 取不到 SQL 的调用：覆盖盲区计数，不静默（设计 §3.1）
             incCoverageGap();
             return null;
@@ -703,49 +704,38 @@ public class WhaleAuditFilter extends FilterAdapter {
         try {
             RuleConfigLoader.LoadedConfig lc = loader.current();
             AuditConfig ac = lc.getAuditConfig();
-            if (auditSkipped(ac)) {
+            if (!ac.isEnabled() || InternalSqlMarker.isInternalSql()) {
                 return null; // kill switch 关闭 / 本组件探测 SQL：直接放行（短路顺序与原判定一致）
             }
             AuditMetrics m = metrics;
             if (m != null) {
                 m.incTotalEvaluations();
             }
-
-            // ① 负缓存：解析失败结论命中则不重复解析（fail-open 结论为 null 也直接放行，绝不继续解析）
-            String negKey = NegativeCache.keyOf(sql);
-            if (negativeCache.get(negKey)) {
-                negativeCacheHit(sql, m);
-                return parseFailResult(ac, sql);
+            SqlParseStage.ParseOutcome parsed = parseStage(m).parse(sql, ac);
+            if (!parsed.isParsed()) {
+                return parsed.block();
             }
-
-            // ② 解析（多语句返回列表逐条处理）。解析失败走 RETURNING 剥离恢复
-            //    （issue #12：Druid 1.2.25 PG 方言不支持 DELETE...RETURNING，
-            //    Prisma/Hibernate delete 全形态；恢复成功继续正常评估，不写负缓存）
-            List<SQLStatement> statements;
-            try {
-                SqlParser.ParseResult pr = SqlParser.parse(sql, ac.getDbType());
-                statements = pr.getStatements();
-                if (pr.isRecovered()) {
-                    onReturningRecovered(sql, m);
-                }
-            } catch (Exception e) {
-                return parseFailureResult(sql, ac, negKey, m, rootMessage(e), true);
-            }
-            if (statements == null || statements.isEmpty()) {
-                return parseFailureResult(sql, ac, negKey, m, "empty-statement-list", false);
-            }
-
-            // ③ 逐语句评估
-            return evaluateStatements(sql, statements, ac.getDbType(), lc, ac);
+            return evaluator(m).evaluate(sql, parsed.statements(), ac.getDbType(), lc, ac);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：审计主流程绝不抛异常
             failOpen(t);
             return null;
         }
     }
 
-    /** SQL 缺失或空白：无法审计的回调覆盖盲区 */
-    private static boolean isMissingSql(String sql) {
-        return sql == null || sql.trim().isEmpty();
+    /** 按当前装配构造解析阶段（每次新建：负缓存/上报器/指标都可能在 reload 中被替换）。 */
+    private SqlParseStage parseStage(AuditMetrics m) {
+        return new SqlParseStage(negativeCache, reporter, returningRecoveryLogged, m);
+    }
+
+    /** 按当前装配构造评估阶段（每次新建，理由同上；处置器再按调用时装配新建）。 */
+    private StatementEvaluator evaluator(AuditMetrics m) {
+        return new StatementEvaluator(templateCache, m, druidVersion,
+                new StatementEvaluator.DisposerFactory() {
+                    @Override
+                    public ViolationDisposer create() {
+                        return disposer();
+                    }
+                });
     }
 
     /** 覆盖盲区计数（fail-open 判空守卫） */
@@ -756,369 +746,15 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
     }
 
-    /** 审计跳过判定：kill switch 关闭优先于内部 SQL 标记（短路顺序不变） */
-    private static boolean auditSkipped(AuditConfig ac) {
-        return !ac.isEnabled() || InternalSqlMarker.isInternalSql();
-    }
-
-    /** 负缓存命中：计数 + 上报（返回值由调用方统一走 parseFailResult，fail-open 时为 null 也直接放行） */
-    private void negativeCacheHit(String sql, AuditMetrics m) {
-        if (m != null) {
-            m.incNegativeCacheHit();
-            m.incParseFail();
-        }
-        reporter.reportParseFailure(sql, "negative-cache-hit");
-    }
-
     /**
-     * 解析失败处置：按需写负缓存 + 计数 + 上报 + 配置化处置结果。
-     * 仅解析异常路径写负缓存（putNegativeCache=true）；空语句列表不写。
-     */
-    private SQLException parseFailureResult(String sql, AuditConfig ac, String negKey, AuditMetrics m,
-                                            String reason, boolean putNegativeCache) {
-        if (putNegativeCache) {
-            negativeCache.put(negKey);
-        }
-        if (m != null) {
-            m.incParseFail();
-        }
-        reporter.reportParseFailure(sql, reason);
-        return parseFailResult(ac, sql);
-    }
-
-    /**
-     * RETURNING 剥离恢复命中（issue #12）：计数 + 每 Filter 实例仅一次 WARN。
-     * 高频 ORM delete 路径按次 WARN 会刷屏，持续性观测由 parseRecovered 指标
-     * （JMX + 5 分钟汇总日志）承担；单次 WARN 保证方言盲区兜底首次可见。
-     */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
-    private void onReturningRecovered(String sql, AuditMetrics m) {
-        if (m != null) {
-            m.incParseRecovered();
-        }
-        if (returningRecoveryLogged.compareAndSet(false, true) && LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 解析恢复：直接解析失败，剥离顶层 RETURNING 后重试成功"
-                    + "（Druid 方言盲区兜底，issue #12；该提示每数据源仅打印一次，"
-                    + "持续计数见 parseRecovered 指标）| sample=\"{}\"", truncate(sql));
-        }
-    }
-
-    /** 逐语句评估：任一语句返回阻断即短路返回 */
-    private SQLException evaluateStatements(String sql, List<SQLStatement> statements, DbType dbType,
-                                            RuleConfigLoader.LoadedConfig lc, AuditConfig ac) {
-        for (SQLStatement st : statements) {
-            SQLException block = evaluateStatement(sql, st, dbType, lc, ac);
-            if (block != null) {
-                return block;
-            }
-        }
-        return null;
-    }
-
-    /** 单条语句：缓存查询 → 规则评估 → 处置 */
-    private SQLException evaluateStatement(String rawSql, SQLStatement st, DbType dbType,
-                                           RuleConfigLoader.LoadedConfig lc, AuditConfig ac) {
-        String fingerprint = SqlFingerprints.parameterize(st, dbType);
-        List<Violation> violations;
-        if (fingerprint == null) {
-            // 参数化失败（罕见）：不缓存，直接实判
-            violations = runRules(st, dbType, lc, false, new ArrayList<Violation>());
-            return dispose(violations, lc, ac, truncate(rawSql));
-        }
-        String key = TemplateCache.buildKey(dbType, druidVersion, ac.getConfigVersion(), fingerprint);
-        List<Violation> cached = templateCache.get(key);
-        AuditMetrics m = metrics;
-        if (cached != null) {
-            // 缓存命中：按缓存结论处置 + 值敏感规则（WH005）每次实判
-            if (m != null) {
-                m.incCacheHit();
-            }
-            List<Violation> all = new ArrayList<Violation>(cached);
-            all.addAll(runRules(st, dbType, lc, true, null));
-            return dispose(all, lc, ac, fingerprint);
-        }
-        if (m != null) {
-            m.incCacheMiss();
-        }
-        List<Violation> cacheableOut = new ArrayList<Violation>();
-        violations = runRules(st, dbType, lc, false, cacheableOut);
-        // 解析成功的语句写正缓存（仅可缓存规则的结论）；LRU 淘汰按差值同步到指标
-        long evictionsBefore = templateCache.getEvictions();
-        templateCache.put(key, cacheableOut);
-        if (m != null) {
-            m.incCacheEviction(templateCache.getEvictions() - evictionsBefore);
-        }
-        return dispose(violations, lc, ac, fingerprint);
-    }
-
-    /**
-     * 规则评估：预过滤（enabled/level/nodeTypes）→ check（每规则独立 try-catch fail-open）。
+     * 按<b>当前</b>装配构造一个处置器。
      *
-     * @param onlyUncacheable true=只跑值敏感规则（缓存命中路径，WH005 每次实判）
-     * @param cacheableOut    收集可缓存规则的结论（null=不收集）
+     * <p>每次处置都新建（见 {@link ViolationDisposer} 构造器注释）：治理控制器 /
+     * 佐证器 / 计划指标这三个字段都会在 {@code reload()} 与 {@code destroy()} 中被
+     * 重新赋值或置空，长期持有会让处置看到已回收的旧对象。</p>
      */
-    private List<Violation> runRules(SQLStatement st, DbType dbType, RuleConfigLoader.LoadedConfig lc,
-                                     boolean onlyUncacheable, List<Violation> cacheableOut) {
-        List<Violation> result = new ArrayList<Violation>();
-        for (WhaleRule rule : WhaleRules.defaults()) {
-            RuleConfig rc = lc.getRuleConfig(rule.id());
-            if (ruleSkipped(rule, rc, st, onlyUncacheable)) {
-                continue;
-            }
-            List<Violation> vs = checkRuleSafely(rule, st, dbType, rc);
-            if (vs == null || vs.isEmpty()) {
-                continue;
-            }
-            result.addAll(vs);
-            if (cacheableOut != null && rule.cacheable()) {
-                cacheableOut.addAll(vs);
-            }
-        }
-        return result;
-    }
-
-    /**
-     * 规则预过滤：未配置/关闭/级别 OFF、缓存命中路径的值敏感规则、节点类型不匹配 → 跳过。
-     * cacheable() 为常量标记，判定顺序（配置 → 缓存路径 → nodeTypes）与原实现一致。
-     */
-    private static boolean ruleSkipped(WhaleRule rule, RuleConfig rc, SQLStatement st, boolean onlyUncacheable) {
-        if (rc == null || !rc.isEnabled() || rc.getLevel() == ViolationLevel.OFF) {
-            return true;
-        }
-        if (onlyUncacheable && rule.cacheable()) {
-            return true;
-        }
-        return !appliesTo(rule, st);
-    }
-
-    /** 单规则执行：独立 try-catch fail-open，异常返回 null（放行该规则） */
-    private List<Violation> checkRuleSafely(WhaleRule rule, SQLStatement st, DbType dbType, RuleConfig rc) {
-        try {
-            return rule.check(st, dbType, rc);
-        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：单规则异常不影响其他规则
-            // 每规则独立 fail-open：放行 + 计数 + 日志
-            failOpen(t);
-            return null;
-        }
-    }
-
-    /** nodeTypes 预过滤：规则自声明关心的语句根类型 */
-    private static boolean appliesTo(WhaleRule rule, SQLStatement st) {
-        Set<Class<? extends com.alibaba.druid.sql.ast.SQLObject>> types = rule.nodeTypes();
-        if (types == null || types.isEmpty()) {
-            return true;
-        }
-        for (Class<?> t : types) {
-            if (t.isInstance(st)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 处置：按<b>有效级别</b>（治理封顶后，REQ-G8 dispose 单点收口）+ 全局
-     * shadow/isBlockingEffective 决定 warn 日志 / shadow 计数 / error 阻断。
-     * 指标计数、指纹补齐、上报分支全部使用同一有效级别，保证口径一致。
-     */
-    private SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig lc,
-                                 AuditConfig ac, String fingerprint) {
-        SQLException block = null;
-        AuditMetrics m = metrics;
-        GovernanceController gc = this.governanceController;
-        for (Violation v : violations) {
-            RuleConfig rc = lc.getRuleConfig(v.getRuleId());
-            Corroboration corroboration = corroborateDown(v, effectiveLevel(v, rc, ac, gc), fingerprint);
-            ViolationLevel eff = corroboration.level;
-            if (m != null) {
-                m.incViolation(v.getRuleId(), eff);
-            }
-            Violation enriched = withFingerprint(v, fingerprint, eff, corroboration.evidence);
-            if (isReportable(eff)) {
-                reporter.report(enriched);
-            } else if (eff == ViolationLevel.ERROR && block == null) {
-                block = disposeError(v, enriched, rc, ac, m, fingerprint);
-            }
-        }
-        return block;
-    }
-
-    /**
-     * 该级别是否需要走「上报」通道（WARN 与降级后的 INFO 都算）。
-     *
-     * <p>抽成方法有两个理由：一是 {@link #dispose} 里多一个 {@code ||} 就会把它的
-     * CCN 抬过 Gate 3 的 ratchet 基线；二是这条语义值得单独说明 ——
-     * <b>INFO 必须上报</b>。降级的目标是让违规退出告警规则，不是让它消失；
-     * 若这里只放 WARN 通过，降级后的违规就会被计了数却永不输出，
-     * 等于悄悄丢掉了 REQ-E7 明确禁止的「删」。</p>
-     */
-    private static boolean isReportable(ViolationLevel level) {
-        return level == ViolationLevel.WARN || level == ViolationLevel.INFO;
-    }
-
-
-    /**
-     * WH006 计划佐证降级（REQ-E7）：WARN → INFO。
-     *
-     * <p>只在<b>已算出 WARN</b> 时尝试降级。理由：</p>
-     * <ul>
-     *   <li>{@code ERROR} 比 WARN 更严重，计划证据只能证明「索引被用上了」，
-     *       不足以把一个可阻断的错误降成提示 —— 那是另一类决策，不该顺手做；</li>
-     *   <li>{@code OFF} 表示规则被关闭，此时违规本就不该存在，降级无意义。</li>
-     * </ul>
-     *
-     * @param v           违规
-     * @param eff         已算出的有效级别
-     * @param fingerprint SQL 指纹
-     * @return 佐证结果；不降级时 {@code level} 等于传入的 {@code eff}
-     */
-    private Corroboration corroborateDown(Violation v, ViolationLevel eff, String fingerprint) {
-        PlanCorroborator c = this.corroborator;
-        if (c == null || eff != ViolationLevel.WARN) {
-            return Corroboration.keep(eff);
-        }
-        if (!Whale006FunctionWrappedColumn.ID.equals(v.getRuleId())) {
-            // 佐证只对 WH006 开放：别的规则的「索引失效」结论不来自这个 AST 判据
-            return Corroboration.keep(eff);
-        }
-        PlanCorroborator.Decision decision = c.evaluate(fingerprint);
-        if (!decision.downgradable()) {
-            if (LOG.isDebugEnabled()) {
-                LOG.debug("whaleAudit WH006 不降级: {}", decision.evidence());
-            }
-            return Corroboration.keep(eff);
-        }
-        PlanMetrics pm = this.planMetrics;
-        if (pm != null) {
-            pm.planDowngraded(1L);
-        }
-        if (LOG.isDebugEnabled()) {
-            LOG.debug("whaleAudit WH006 降级为 INFO: {}", decision.evidence());
-        }
-        return new Corroboration(ViolationLevel.INFO, decision.evidence());
-    }
-
-    /**
-     * 有效级别解析（REQ-G8 dispose 单点收口）：治理封顶取 resolveEffectiveLevel，
-     * gc 缺失或解析结果为 null（rc 未知，理论不可达）时 fail-open 回退违规自带级别，
-     * 杜绝 ruleId|null 计数。判定顺序与原实现一致。
-     */
-    private static ViolationLevel effectiveLevel(Violation v, RuleConfig rc, AuditConfig ac,
-                                                 GovernanceController gc) {
-        if (gc == null) {
-            return v.getLevel();
-        }
-        ViolationLevel eff = gc.resolveEffectiveLevel(rc, ac);
-        return eff == null ? v.getLevel() : eff;
-    }
-
-    /** ERROR 级别处置：阻断真实生效时构建阻断异常；shadow / prod 强制观测只计数不阻断 */
-    private SQLException disposeError(Violation v, Violation enriched, RuleConfig rc, AuditConfig ac,
-                                      AuditMetrics m, String fingerprint) {
-        boolean effective = ac.isBlockingEffective() && rc != null && !rc.isShadow();
-        if (!effective) {
-            // shadow / prod 强制观测：只计数不阻断
-            if (m != null) {
-                m.incShadow();
-            }
-            reporter.report(enriched);
-            return null;
-        }
-        if (m != null) {
-            m.incBlocked();
-        }
-        reporter.report(enriched);
-        return new SQLException(
-                "whaleAudit 阻断 | ruleId=" + v.getRuleId()
-                        + " | fingerprint=\"" + fingerprint + "\""
-                        + " | desc=\"" + v.getViolationDesc() + "\""
-                        + "（SQLState=" + BLOCK_SQLSTATE + ", vendorCode=" + BLOCK_VENDOR_CODE
-                        + "，应用可据此区分审计阻断与真实数据库故障）",
-                BLOCK_SQLSTATE, BLOCK_VENDOR_CODE);
-    }
-
-    /**
-     * 规则层未填 sqlFingerprint 时（参数化输出属 filter 层职责），用本次评估的
-     * 参数化指纹补齐，保证违规日志结构化字段完整（设计 §3.2）；
-     * 级别写入治理封顶后的有效级别（REQ-G8）。
-     */
-
-    /**
-     * 补齐指纹，并把<b>有效级别与降级依据</b>落到最终上报的违规对象上。
-     *
-     * <h3>为什么不能"已有 fingerprint 就直接返回原对象"（这里有过一个真 bug）</h3>
-     * <p>原实现对「规则自己已设置 fingerprint」的违规直接 {@code return v}，
-     * 于是 {@code effLevel} 根本没被写进去。加上降级能力之后，这条短路会让
-     * <b>降级静默失效</b>：佐证已经判定降级、计数也按 INFO 记了，
-     * 但真正上报的对象仍然是 WARN —— 日志里看不出降级，排查时会以为佐证没生效。</p>
-     * <p>现在的判据是：只有<b>指纹无需补齐 且 级别无需改写 且 无证据要附</b>时才复用原对象，
-     * 避免无谓地重建（这条路径每条 SQL 都会走）。</p>
-     *
-     * @param v           原始违规
-     * @param fingerprint SQL 指纹（可为 null）
-     * @param effLevel    最终有效级别
-     * @param planEvidence 降级依据（未降级为 null）
-     * @return 用于上报的违规
-     */
-    private static Violation withFingerprint(Violation v, String fingerprint, ViolationLevel effLevel,
-                                             String planEvidence) {
-        if (reusableAsIs(v, fingerprint, effLevel, planEvidence)) {
-            return v;
-        }
-        return Violation.builder()
-                .ruleId(v.getRuleId())
-                .level(effLevel)
-                .sqlFingerprint(pickFingerprint(v, fingerprint))
-                .dbType(v.getDbType())
-                .tables(v.getTables())
-                .violationDesc(v.getViolationDesc())
-                .timestamp(v.getTimestamp())
-                .planEvidence(planEvidence)
-                .build();
-    }
-
-    /**
-     * 原违规对象能否直接复用（无需重建）。
-     *
-     * <p>拆成方法是为了让 {@link #withFingerprint} 的判定保持单层分支：把三个条件
-     * 挤在一个 {@code if} 里会让它的 CCN 越过 Gate 3 的 ratchet 基线。
-     * 这三个条件本身同源 —— 任何一项需要改写，就必须重建对象。</p>
-     */
-    private static boolean reusableAsIs(Violation v, String fingerprint, ViolationLevel effLevel,
-                                        String planEvidence) {
-        boolean fingerprintReady = v.getSqlFingerprint() != null || fingerprint == null;
-        return fingerprintReady && v.getLevel() == effLevel && planEvidence == null;
-    }
-
-    /** 优先保留违规自带指纹，缺失时才用外部算出的指纹（null 保持 null）。 */
-    private static String pickFingerprint(Violation v, String fingerprint) {
-        return v.getSqlFingerprint() != null ? v.getSqlFingerprint() : fingerprint;
-    }
-
-    /**
-     * 解析失败处置：默认 ALLOW；配置 BLOCK 且阻断真实生效（isBlockingEffective）时
-     * 阻断（同 93001/WA001 语义）。prod/shadow 强制观测（G1）时降级：不阻断，
-     * warn 记录 + shadow 计数（与违规 error 处置同口径）。
-     */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
-    private SQLException parseFailResult(AuditConfig ac, String sql) {
-        if (ac.getParseFailAction() == AuditConfig.ParseFailAction.BLOCK) {
-            if (ac.isBlockingEffective()) {
-                return new SQLException(
-                        "whaleAudit 阻断（解析失败，parseFailAction=BLOCK） | sample=\"" + truncate(sql) + "\"",
-                        BLOCK_SQLSTATE, BLOCK_VENDOR_CODE);
-            }
-            // prod 只观测不阻断（G1）：降级为 shadow 计数 + warn 日志
-            AuditMetrics m = metrics;
-            if (m != null) {
-                m.incShadow();
-            }
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit 解析失败配置 parseFailAction=BLOCK，但阻断未生效（prod/shadow 强制观测），"
-                        + "降级放行 | sample=\"{}\"", truncate(sql));
-            }
-        }
-        return null;
+    private ViolationDisposer disposer() {
+        return new ViolationDisposer(reporter, metrics, governanceController, corroborator, planMetrics);
     }
 
     /** fail-open 统一出口：放行 + 计数 + 日志，绝不让审计器自身故障影响业务 SQL */
@@ -1132,20 +768,6 @@ public class WhaleAuditFilter extends FilterAdapter {
             LOG.warn("whaleAudit 审计器内部异常，fail-open 放行: {}", t.toString());
         }
     }
-
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
-    private static String truncate(String s) {
-        if (s == null) {
-            return "null";
-        }
-        return s.length() > 200 ? s.substring(0, 200) + "..." : s;
-    }
-
-    private static String rootMessage(Throwable t) {
-        String msg = t.getMessage();
-        return msg == null || msg.isEmpty() ? t.getClass().getSimpleName() : msg;
-    }
-
     // ------------------------------------------------------------------
     // 观测入口（集成测试 / 运维）
     // ------------------------------------------------------------------
@@ -1208,27 +830,27 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /**
-     * 佐证结果：最终级别 + 降级依据（未降级时依据为 null）。
+     * 周期汇总日志任务：<b>命名类而非匿名类</b>，把 fail-open 兜底从 {@code initScheduler} 的
+     * 匿名体里提出来。
      *
-     * <p>用不可变小对象而不是「写成员字段再由调用方读」，是因为 dispose 可能被
-     * 多个业务线程并发调用（Filter 的回调天然是多线程的），共享可变字段会让
-     * A 线程的证据串到 B 线程的违规上 —— 这种串扰极难复现，且证据会误导排查。</p>
-     *
-     * <p>放在类的最后：Checkstyle {@code InnerTypeLast} 要求内部类型在所有成员之后。</p>
+     * <p>为什么值得单独成类：匿名 {@link Runnable} 让 {@code initScheduler()} 的缩进达到 6 层
+     * （被 Gate 4 的 {@code clean-code.deep-nesting} 判为过深）。更深一层的问题是，
+     * {@code scheduleWithFixedDelay} 有个反直觉的语义——任务抛一次异常，<b>后续所有执行都会被取消</b>，
+     * 且异常被吞进 {@code Future} 不留痕迹。所以这里的 try-catch 不是风格问题，
+     * 而是「汇总日志能不能持续出现」的唯一保障；写成命名类之后它可以被单独审阅，
+     * 也不会在下次改动 {@code initScheduler} 时被顺手删掉。</p>
      */
-    private static final class Corroboration {
-
-        private final ViolationLevel level;
-        private final String evidence;
-
-        private Corroboration(ViolationLevel level, String evidence) {
-            this.level = level;
-            this.evidence = evidence;
-        }
-
-        /** 未降级（绝大多数情况）。 */
-        private static Corroboration keep(ViolationLevel level) {
-            return new Corroboration(level, null);
+    private final class SummaryLogTask implements Runnable {
+        @Override
+        public void run() {
+            try {
+                AuditMetrics mm = metrics;
+                if (mm != null) {
+                    mm.logSummary();
+                }
+            } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：汇总日志异常不影响调度线程
+                LOG.warn("whaleAudit 指标汇总异常（fail-open，不影响调度线程）", t);
+            }
         }
     }
 }

@@ -2,19 +2,16 @@ package io.github.boyingliu01.whaleaudit.rules;
 
 import com.alibaba.druid.DbType;
 import com.alibaba.druid.sql.ast.SQLExpr;
-import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLAggregateExpr;
 import com.alibaba.druid.sql.ast.expr.SQLIdentifierExpr;
 import com.alibaba.druid.sql.ast.expr.SQLMethodInvokeExpr;
 import com.alibaba.druid.sql.ast.expr.SQLPropertyExpr;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
-import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * WH006 函数包裹 WHERE 列。
@@ -31,19 +28,15 @@ import java.util.Set;
  * CAST / PG {@code ::} 强转（形态为 cast 非函数调用）不判——隐式/显式类型转换问题
  * 延后（DR-003），本规则不越界。</p>
  */
-public class Whale006FunctionWrappedColumn implements WhaleRule {
+public class Whale006FunctionWrappedColumn extends AbstractDmlRule {
 
     public static final String ID = "WH006";
 
     @Override
-    public String id() {
+    protected String ruleId() {
         return ID;
     }
 
-    @Override
-    public Set<Class<? extends SQLObject>> nodeTypes() {
-        return RuleSupport.allDmlStatementTypes();
-    }
 
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {

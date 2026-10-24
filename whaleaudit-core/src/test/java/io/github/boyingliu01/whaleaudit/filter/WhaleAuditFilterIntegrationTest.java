@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.sql.DataSource;
 import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -569,31 +570,7 @@ class WhaleAuditFilterIntegrationTest {
         final AtomicInteger seq = new AtomicInteger();
 
         for (int i = 0; i < threads; i++) {
-            futures.add(pool.submit(new Callable<List<Long>>() {
-                @Override
-                public List<Long> call() throws Exception {
-                    startLatch.await();
-                    List<Long> latencies = new ArrayList<Long>(opsPerThread);
-                    Connection conn = h.ds.getConnection();
-                    try {
-                        try (Statement st = conn.createStatement()) {
-                            for (int op = 0; op < opsPerThread; op++) {
-                                String sql = (op % 10 == 0)
-                                        ? "SELECT id FROM t WHERE id = " + seq.incrementAndGet() // novel → 解析+规则
-                                        : "SELECT id FROM t WHERE id = 7";                       // 模板 → 缓存命中
-                                long begin = System.nanoTime();
-                                try (ResultSet ignored = st.executeQuery(sql)) {
-                                    // 执行查询计入延迟样本
-                                }
-                                latencies.add(System.nanoTime() - begin);
-                            }
-                        }
-                    } finally {
-                        conn.close();
-                    }
-                    return latencies;
-                }
-            }));
+            futures.add(pool.submit(new LatencyProbe(h.ds, startLatch, seq, opsPerThread)));
         }
 
         startLatch.countDown();
@@ -744,6 +721,63 @@ class WhaleAuditFilterIntegrationTest {
             this.configFile = configFile;
             this.filter = filter;
             this.metrics = filter.getMetrics();
+        }
+    }
+    /**
+     * p99 基线压测的单个工作线程：先等统一起跑信号，再跑 {@code opsPerThread} 条查询，
+     * 逐条记录「执行耗时」。
+     *
+     * <p>做成命名 {@link Callable} 而不是匿名类，只为把 {@code call()} 的缩进从 5 层
+     * （方法 → 匿名类 → 方法 → try → try）降下来；语义完全不变。</p>
+     *
+     * <p>两条关键口径必须保持：</p>
+     * <ul>
+     *   <li><b>每 10 条有 1 条是新 SQL</b>（{@code seq} 自增），其余重复同一句 ——
+     *       这样 90% 走模板缓存命中、10% 走完整解析 + 规则，混合负载才有意义；</li>
+     *   <li><b>计时段只包住 {@code executeQuery}</b>，不含建连与 {@code createStatement}：
+     *       目标是审计链路本身的增量开销，把连接开销算进来会淹没信号。</li>
+     * </ul>
+     */
+    private static final class LatencyProbe implements Callable<List<Long>> {
+
+        private final DataSource dataSource;
+        private final CountDownLatch startLatch;
+        private final AtomicInteger seq;
+        private final int opsPerThread;
+
+        LatencyProbe(DataSource dataSource, CountDownLatch startLatch, AtomicInteger seq, int opsPerThread) {
+            this.dataSource = dataSource;
+            this.startLatch = startLatch;
+            this.seq = seq;
+            this.opsPerThread = opsPerThread;
+        }
+
+        @Override
+        public List<Long> call() throws Exception {
+            startLatch.await();
+            List<Long> latencies = new ArrayList<Long>(opsPerThread);
+            Connection conn = dataSource.getConnection();
+            try {
+                runOps(conn, latencies);
+            } finally {
+                conn.close();
+            }
+            return latencies;
+        }
+
+        private void runOps(Connection conn, List<Long> latencies) throws SQLException {
+            try (Statement st = conn.createStatement()) {
+                for (int op = 0; op < opsPerThread; op++) {
+                    String sql = (op % 10 == 0)
+                            ? "SELECT id FROM t WHERE id = " + seq.incrementAndGet() // novel → 解析+规则
+                            : "SELECT id FROM t WHERE id = 7";                       // 模板 → 缓存命中
+                    long begin = System.nanoTime();
+                    try (ResultSet ignored = st.executeQuery(sql)) {
+                        // 执行查询计入延迟样本
+                    }
+                    latencies.add(System.nanoTime() - begin);
+                }
+            }
         }
     }
 }

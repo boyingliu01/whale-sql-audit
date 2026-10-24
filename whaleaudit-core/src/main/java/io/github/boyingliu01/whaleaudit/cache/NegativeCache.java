@@ -13,6 +13,12 @@ import java.util.Map;
  */
 public final class NegativeCache {
 
+    /** LRU 缓存的初始容量：写出常量而非字面量 16，表明这是有意的容量选择而非随手抄的默认值。 */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /** 负载因子：0.75 是 JDK 默认值，显式写出便于与容量一起审视。 */
+    private static final float LOAD_FACTOR = 0.75f;
+
     public static final int DEFAULT_MAX_ENTRIES = 1000;
     public static final long DEFAULT_TTL_MILLIS = 300_000L;
 
@@ -32,7 +38,7 @@ public final class NegativeCache {
             throw new IllegalArgumentException("ttlMillis 必须为正数: " + ttlMillis);
         }
         this.ttlMillis = ttlMillis;
-        this.map = new LinkedHashMap<String, Long>(16, 0.75f, true) {
+        this.map = new LinkedHashMap<String, Long>(INITIAL_CAPACITY, LOAD_FACTOR, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
                 boolean evict = NegativeCache.this.size() > maxEntries;

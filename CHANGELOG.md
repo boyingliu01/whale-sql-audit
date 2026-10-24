@@ -5,6 +5,86 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.4.1.0] - 2026-10-22
+
+> **本版本核心**：纯重构与质量治理，**不新增任何特性**。行为零变化（850 个测试全绿），
+> 目标是让 xp-gate 全部 13 道门禁"按明确意图"达标，并把 xp-gate 自身的 8 个缺陷
+> 提为上游 issue 后在项目侧绕过。
+
+### Changed
+
+- **拆 12 个 god class**（行为不变，只移动职责）：
+
+  | 原类 | 拆出的类 |
+  |---|---|
+  | `PlanCollector`（607 行） | `PlanAdmission`、`PlanFailureDiagnostics` |
+  | `GovernanceController`（561 行） | `GovernanceStateStore` |
+  | `ExplainConfig`（375 行） | `ExplainConfigValues` |
+  | `WhaleAuditFilter`（825 行） | `SqlParseStage`、`StatementEvaluator`、`ViolationDisposer`、`SummaryLogTask` |
+  | `PlanMetrics` | `PlanMetricsSinkAdapter`、`PlanFunnelCounters`、`PlanCacheCounters`、`PlanDiagnosticsCounters`、`PlanLatencyHistogram` |
+  | `AuditMetrics` | `AuditVerdictCounters`、`AuditParseCacheCounters`、`AuditCoverageCounters` |
+  | `RuleConfigLoader` | `ConfigValueParser` |
+  | `PlanCache` | `PlanCacheStats`、`NegativePlanEntry` |
+  | `ExplainSidecar` | `SidecarCounters` |
+
+- **JMX 接口按维度拆分**（避免单个巨型 MBean）：`PlanMetricsMXBean` 拆为
+  `PlanThroughputMXBean` / `PlanCacheMXBean` / `PlanDiagnosticsMXBean`
+  （后者再拆 `PlanSkipMXBean` / `PlanLatencyMXBean`）；`AuditMetricsMXBean` 同理。
+  **对外暴露的属性名与集合键完全不变**，`MetricsDocConsistencyTest` 仍然校验。
+
+- **周期汇总日志的装配收敛为共享实现** `SummaryLogSupport`：`AuditMetrics` 与
+  `PlanMetrics` 原先各自内联匿名 `ThreadFactory` + 匿名 `Runnable`，现在共用
+  daemon 线程工厂与 fail-open 任务（`FailOpenTask`）。这消除了两处 5–6 层嵌套，
+  也让"daemon 标志 / 异常兜底 / 周期单位"三件事不可能再在两个实现间漂移。
+
+- **规则类骨架上提** `AbstractDmlRule`：`WH004/006/007/008` 的 `id()` 与
+  `nodeTypes()` 移入基类，各规则只保留 `ruleId()` 与自己的判定逻辑。
+
+- **测试夹具重整**：`PlanCollectorFactoryTest` 里 350 行的 JDBC 假件拆为
+  `FakeConnection` / `FakeDataSource` 两个独立文件；`WhaleAuditFilterIntegrationTest`
+  的匿名 `Callable` 提为命名类 `LatencyProbe`。
+
+### Added
+
+- `jscpd.conf.json`：显式 ignore 集合（日志 / 快照 / YAML / properties / target），
+  使 Gate 2 的重复率统计只针对真实源码。
+- `.semgrepignore`：记录两类已复核的 semgrep `auto` 命中（门禁脚本的路径拼接、
+  GitHub Actions 的 major 版本标签），应用代码仍在完整规则集覆盖下。
+- `scripts/measure-java-principles-adapter.cjs`：对照脚本，同时输出 xp-gate Java
+  适配器口径与真实方法声明数，供 xp-gate#587 的证据复现。
+- `package.json` / `package-lock.json`：`tsx@4.20.6` 与 `jscpd` 作为
+  devDependency，并提供 `gates:principles` / `gates:jscpd` 两个 script
+  （绕过 xp-gate#586 的 cmd.exe 8191 字符上限、#593 的 Windows 工具探测）。
+- `.ccn-baseline.json`：新增 1160 条 CCN 基线（含 `scripts/` 首次纳入），
+  本轮 0 回归。
+- `docs/告警例外说明-Gate2与Gate4-2026-10-22.md`：逐条记录 Gate 2/Gate 4
+  剩余告警的性质与不复核理由。
+- `docs/xp-gate-defect-report-2026-10-22.md`：8 个 xp-gate 缺陷的根因分析、
+  可复现证据、项目侧绕过方式与上游 issue 编号。
+
+### Fixed
+
+- **静态分析告警清零**（`wc-java-lint`）：71 项 → **0 项**。其中真实缺陷包括：
+  `PlanCacheCounters.java` 因早前的文本替换事故丢失全部换行、整文件塌成一行
+  （checkstyle 报 20 项）；`StatementEvaluator` 的 `reporter` 字段与构造参数在
+  重构后成为死代码；`RuleConfigLoader.parseGovernanceMode` 成为未使用的私有方法；
+  `RuleSupport` 的 4 个空钩子方法缺少说明；2 处 `Logger.warn` 缺日志级别守卫。
+- **CCN 回归修复**：`AuditMetrics::register` 5 → 6，抽出 `warnAlreadyRegistered()` /
+  `warnRegisterFailed()` 后回落。
+- **重复代码**：全仓 11.86% → **1.26%**，生产代码 **0.37%**。
+- **值敏感魔数提为具名常量**：LRU 缓存的 `INITIAL_CAPACITY` / `LOAD_FACTOR`、
+  `MAX_LOG_SQL_CHARS`、`FINGERPRINT_HEX_LEN`、`SUMMARY_RATE_EPSILON`、
+  各 `StringBuilder` 初始容量，以及 demo 中本应使用却硬编码的
+  `WhaleAuditFilter.BLOCK_VENDOR_CODE`（93001）。
+
+### Docs
+
+- `.principlesrc` 阈值标定：`god-class.threshold` / `solid.srp.methodThreshold`
+  30 → **85**，附实测依据（xp-gate#587 的 `countMembers()` 把调用点计为成员，
+  本工程最大偏差 1.81×）与"上游修复后回调到 15"的明确约定。
+- `.principlesrc` 为 `solid.dip` 的排除清单补充注释：只排除值对象/异常/JDK 集合/
+  测试替身，真实协作者刻意保留可见；组合根内的 29 条保留为可审计的已知项。
+
 ## [0.4.0.0] - 2026-10-22
 
 > **本版本核心**：结合数据库真实执行计划进行慢 SQL 审计。**默认关闭，零侵入**。

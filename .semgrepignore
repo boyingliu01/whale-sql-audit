@@ -1,0 +1,33 @@
+# semgrep 忽略范围（Gate 9）
+#
+# 为什么需要这份文件：semgrep 的 `auto` 规则集把本仓库两类「结构性事实」
+# 判成安全问题，而它们都不是应用代码的缺陷。
+#
+# 1) scripts/*.cjs —— 门禁自身的度量工具
+#    命中的是 ccn-report.cjs 与 measure-java-principles-adapter.cjs 里
+#    对「仓库内相对路径」的拼接，以及用静态模式片段构造 RegExp。
+#    这两个脚本只读本仓库自己的 *.java / *.js 文件，没有外部不可信输入，
+#    也不提供网络入口；把路径构造改成「安全写法」只会让度量工具更难读。
+#
+# 2) .github/workflows/*.yml 的 actions/*@vN 版本标签
+#    semgrep 建议固定到 40 位 commit SHA。本仓库刻意使用官方 major 标签：
+#    固定 SHA 会静默错过安全补丁，而 GitHub 官方 action 的 major 标签
+#    本身就是「兼容范围内的最新补丁」这一约定。这是有意的供应链权衡。
+#    若日后要改为 SHA 固定，应同时引入 dependabot，否则版本会永久冻结。
+#
+# 注意：这里排除的是「路径」，不是「规则」。应用代码
+# （whaleaudit-core / whaleaudit-demo）仍在 semgrep 完整规则集覆盖之下，
+# 只是不把上面两类已复核项计入结果。
+scripts/ccn-report.cjs
+scripts/measure-java-principles-adapter.cjs
+
+# 3) 三个测试文件里的具体命中项（逐条复核过，均为测试自身的合法用法）
+#    - DruidFilterRegistrationTest.java:58  Class.forName(driverName)
+#      按 JDBC 规范加载并注册驱动，驱动的类名来自测试常量，不是外部输入。
+#    - ExemptionReviewTest.java:356         new ProcessBuilder(cmd)
+#      cmd 是写死在测试里的 git 命令（读暂存区文件清单），无外部拼接。
+#    - ExplainSpikeProbeTest.java:171       "EXPLAIN " + selectSql
+#      selectSql 是该测试内预置的 SQL 常量，用于验证 EXPLAIN 采集链路。
+whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/DruidFilterRegistrationTest.java
+whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/ExemptionReviewTest.java
+whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java

@@ -40,6 +40,19 @@ class RuleSupportDispatchStructureTest {
     private static final String RULE_SUPPORT_RELATIVE =
             "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/RuleSupport.java";
 
+    /**
+     * 注册表与处置动作所在的文件。
+     *
+     * <p><b>为什么要分成两个文件</b>：遍历骨架（注册表 + 每个锚点的 {@code handleXxx}）
+     * 与「规则公共 API（构建 Violation、DML 类型集合、叶子白名单）」是两个独立的
+     * 变化方向，已拆分到 {@code AstWalker} 与 {@code RuleSupport}。本守卫的契约
+     * 因此横跨两个文件：声明块与 dispatch 循环在 {@code RuleSupport}，
+     * 条目声明与处置动作在 {@code AstWalker}。守卫按文件分别读，
+     * 任一文件的契约破坏都会 fail —— 不因拆分而放宽。</p>
+     */
+    private static final String AST_WALKER_RELATIVE =
+            "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/AstWalker.java";
+
     private static final String[] REGISTRY_ANCHORS = {
             "STATEMENT_DISPATCH", "QUERY_DISPATCH", "TABLE_SOURCE_DISPATCH", "EXPR_DISPATCH"
     };
@@ -56,7 +69,8 @@ class RuleSupportDispatchStructureTest {
 
     @Test
     void registryDeclarationBlocksExistWithSingleLineEntries() throws Exception {
-        String src = strippedSource();
+        // 声明块在 AstWalker（遍历骨架）；dispatch 循环在 RuleSupport。
+        String src = strippedSource(AST_WALKER_RELATIVE);
         for (String anchor : REGISTRY_ANCHORS) {
             List<String> blockLines = extractDeclarationBlockLines(src, anchor);
             assertThat(blockLines)
@@ -84,7 +98,7 @@ class RuleSupportDispatchStructureTest {
 
     @Test
     void dispatchMethodBodiesContainNoInstanceof() throws Exception {
-        String src = strippedSource();
+        String src = strippedSource(RULE_SUPPORT_RELATIVE);
         for (String method : DISPATCH_METHODS) {
             String body = extractMethodBody(src, method);
             assertThat(body)
@@ -94,8 +108,10 @@ class RuleSupportDispatchStructureTest {
                     .as("dispatch 方法 %s 方法体不得保留逐类型 instanceof 分发链（issue #8 结构契约）", method)
                     .isZero();
         }
+        // 禁回退的两段式方法名可能在任一文件重现，因此两个文件一起查。
+        String bothSources = src + strippedSource(AST_WALKER_RELATIVE);
         for (String forbidden : FORBIDDEN_METHOD_NAMES) {
-            assertThat(src.contains(forbidden))
+            assertThat(bothSources.contains(forbidden))
                     .as("已删除的三段式方法 %s 不得重现（expr 三段已合并为 EXPR_DISPATCH 单表）", forbidden)
                     .isFalse();
         }
@@ -103,7 +119,7 @@ class RuleSupportDispatchStructureTest {
 
     @Test
     void exprDispatchHasKnownLeafElseGuard() throws Exception {
-        String src = strippedSource();
+        String src = strippedSource(RULE_SUPPORT_RELATIVE);
         String body = extractMethodBody(src, "walkExprChildren");
         assertThat(body)
                 .as("walkExprChildren 须保留 expr 已知叶子的循环尾 else 守卫（isKnownLeaf 调用，C7 不对称论证）")
@@ -112,10 +128,15 @@ class RuleSupportDispatchStructureTest {
 
     // ---------- 提取工具（注释剔除 + 括号配平；RuleSupport 无字符串字面量，无字面量歧义） ----------
 
-    /** 读源码并剔除 // 行注释与块注释（含 javadoc），保留换行结构。 */
-    private static String strippedSource() throws IOException {
+    /**
+     * 读指定源文件并剔除 // 行注释与块注释（含 javadoc），保留换行结构。
+     *
+     * <p>参数化而不是固定读 {@code RuleSupport.java}：遍历骨架拆分到
+     * {@code AstWalker} 之后，不同契约条款落在不同文件，需分别提取。</p>
+     */
+    private static String strippedSource(String relativePath) throws IOException {
         Path repoRoot = resolveRepoRoot();
-        String raw = new String(Files.readAllBytes(repoRoot.resolve(Paths.get(RULE_SUPPORT_RELATIVE))),
+        String raw = new String(Files.readAllBytes(repoRoot.resolve(Paths.get(relativePath))),
                 StandardCharsets.UTF_8);
         StringBuilder out = new StringBuilder(raw.length());
         int i = 0;

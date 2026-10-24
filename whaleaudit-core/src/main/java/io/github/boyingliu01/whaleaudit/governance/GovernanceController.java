@@ -13,12 +13,6 @@ import org.slf4j.LoggerFactory;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import java.lang.management.ManagementFactory;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -45,20 +39,21 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * <p>JMX：{@code whale.audit:type=Governance,ds=<dsId>}，注册失败降级仅内存。</p>
  */
 public class GovernanceController implements GovernanceControllerMXBean {
+    /** 治理 rollup 报告的 StringBuilder 初始容量：实测规则数上百时报告约 4–8KB。 */
+    private static final int ROLLUP_REPORT_CAPACITY = 512;
 
     private static final Logger LOG = LoggerFactory.getLogger(GovernanceController.class);
 
-    /** 状态文件路径系统属性；支持 {ds} 占位符（按 dataSourceId 展开）；未设置则纯内存 */
-    public static final String SYS_PROP_STATE_PATH = "whale.audit.governance.state.path";
-
-    private static final String LINE_OVERRIDE = "override.";
-    private static final String LINE_BASELINE = "baseline.";
-    private static final String LINE_CAPTURED = "baseline.captured";
+    /** 状态文件路径系统属性；支持 {ds} 占位符（按 dataSourceId 展开）；未设置则纯内存。 */
+    public static final String SYS_PROP_STATE_PATH = GovernanceStateStore.SYS_PROP_STATE_PATH;
 
     private final String dataSourceId;
     private final AuditMetrics metrics;
     private final RuleConfigLoader loader;
     private final ObjectName objectName;
+
+    /** 状态文件读写（REQ-G6 / S11；未配置路径时为纯内存空操作）。 */
+    private final GovernanceStateStore stateStore;
 
     /** 运行期 override（热操作写入，可 auto 清除），优先级最高 */
     private final ConcurrentMap<String, RuleGovernance> overrides =
@@ -68,7 +63,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
             new ConcurrentHashMap<String, Long>();
     private volatile boolean baselineCaptured;
 
-    @SuppressFBWarnings(value = {"CRLF_INJECTION_LOGS", "REC_CATCH_EXCEPTION"}, justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    @SuppressFBWarnings(value = {"CRLF_INJECTION_LOGS", "REC_CATCH_EXCEPTION"}, justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public GovernanceController(String dataSourceId, AuditMetrics metrics, RuleConfigLoader loader) {
         this.dataSourceId = dataSourceId == null || dataSourceId.isEmpty() ? "default" : dataSourceId;
         this.metrics = metrics;
@@ -81,13 +76,34 @@ public class GovernanceController implements GovernanceControllerMXBean {
             name = null;
         }
         this.objectName = name;
-        loadState();
+        this.stateStore = new GovernanceStateStore(this.dataSourceId);
+        loadPersistedState();
         if (baselineCaptured) {
             // REQ-G5：重启恢复 captured=true 后自动以当前计数重拍基线（刚启动=0）——仅内存生效，
             // 不回写状态文件，旧持久化基线值保留为审计留痕（盲评 M1 修复）。
             // 门控用 captured 而非 anyValid：仅含 override 的状态文件不触发重拍（走查 A minor）
             recaptureBaselineInMemory();
             LOG.info("whaleAudit 治理状态已从文件恢复，基线已自动重拍（仅内存，旧基线留痕）: ds={}", this.dataSourceId);
+        }
+    }
+
+    /**
+     * 从状态文件恢复 override / 基线 / captured 标志。
+     *
+     * <p>{@link GovernanceStateStore#load} 需要把 captured 写回本类的 volatile 字段，
+     * 因此这里用一个单元素 boolean 容器做转接：store 逐行解析时把 captured 写进容器，
+     * 解析结束后本方法再赋回字段。</p>
+     *
+     * <p>为什么用容器而不是「让 store 返回 captured」：{@code load} 是逐行应用的，
+     * captured 与 override/基线三者在<b>同一趟解析</b>里写入。若改成返回值，就要么
+     * 让 store 返回一个复合对象（把「怎么存」泄露给调用方），要么让 load 接受三份
+     * 输出参数（签名比容器更糟）。容器的生命周期不超过构造期，不存在共享风险。</p>
+     */
+    private void loadPersistedState() {
+        boolean[] capturedHolder = new boolean[] {baselineCaptured};
+        stateStore.load(overrides, baselines, capturedHolder);
+        if (capturedHolder[0] != baselineCaptured) {
+            baselineCaptured = capturedHolder[0];
         }
     }
 
@@ -215,7 +231,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
             }
         }
         baselineCaptured = true;
-        persistState();
+        stateStore.persist(overrides, baselines, baselineCaptured);
     }
 
     /** 重启恢复后的内存重拍：语义同 captureBaseline 但不落盘，保留旧基线值审计留痕 */
@@ -234,7 +250,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
     public void resetBaseline() {
         baselines.clear();
         baselineCaptured = false;
-        persistState();
+        stateStore.persist(overrides, baselines, baselineCaptured);
     }
 
     // ------------------------------------------------------------------
@@ -251,7 +267,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
         applyOverride(ruleId, p);
         // S10：未知 ruleId 容忍（孤儿无害），但提示可能的拼写错误（走查 C m3）
         warnIfUnknownRule(ruleId, p);
-        persistState();
+        stateStore.persist(overrides, baselines, baselineCaptured);
     }
 
     /** 解析并校验治理阶段入参，返回小写规范值 */
@@ -297,7 +313,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
     }
 
     /** 未知 ruleId 只提示、不阻断（孤儿无害） */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void warnIfUnknownRule(String ruleId, String phase) {
         RuleConfig rc = loader == null ? null : loader.current().getRuleConfig(ruleId);
         if (rc == null && !"auto".equals(phase)) {
@@ -342,7 +358,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
      * 而错误只有一行 WARN —— 运维看不到日志就会以为"JMX 操作没反应"是别的原因。
      * 故此处把后果直接写进日志，并在数据源清单里点出该怎么改。</p>
      */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized boolean register() {
         if (objectName == null) {
             return false;
@@ -366,7 +382,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
         }
     }
 
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     public synchronized void unregister() {
         if (objectName == null) {
             return;
@@ -399,7 +415,7 @@ public class GovernanceController implements GovernanceControllerMXBean {
     @Override
     public String getGovernanceRollupReport() {
         GovernanceRollup r = getRollup();
-        StringBuilder sb = new StringBuilder(512);
+        StringBuilder sb = new StringBuilder(ROLLUP_REPORT_CAPACITY);
         sb.append("=== whaleAudit 治理 rollup | ds=").append(dataSourceId)
                 .append(" | baselineCaptured=").append(r.isBaselineCaptured())
                 .append(" | totalWarn=").append(r.getTotalWarn())
@@ -412,150 +428,4 @@ public class GovernanceController implements GovernanceControllerMXBean {
         return sb.toString();
     }
 
-    // ------------------------------------------------------------------
-    // 状态文件持久化（REQ-G6 / S11 降级）
-    // ------------------------------------------------------------------
-
-    private Path statePath() {
-        String tpl = System.getProperty(SYS_PROP_STATE_PATH);
-        if (tpl == null || tpl.trim().isEmpty()) {
-            return null;
-        }
-        String trimmed = tpl.trim();
-        if (!trimmed.contains("{ds}")) {
-            // 多数据源共用固定路径会互相覆盖治理状态（走查 A minor：运行期提示）
-            LOG.warn("whaleAudit {} 路径未含 {{ds}} 占位符，同 JVM 多数据源将共用同一状态文件: {}",
-                    SYS_PROP_STATE_PATH, trimmed);
-        }
-        String expanded = trimmed.replace("{ds}", dataSourceId);
-        return Paths.get(expanded);
-    }
-
-    /** 加载状态文件；解析出至少一条有效记录才视为「恢复过状态」（返回 true） */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
-    private boolean loadState() {
-        Path path = statePath();
-        if (path == null || !Files.isRegularFile(path)) {
-            return false;
-        }
-        boolean anyValid = false;
-        try {
-            for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
-                if (applyStateLine(line)) {
-                    anyValid = true;
-                }
-            }
-        } catch (Exception e) {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit 治理状态文件读取失败，降级为仅内存: {}（{}）", path, e.toString());
-            }
-            return false;
-        }
-        return anyValid;
-    }
-
-    /** 单行状态应用（拆分自 loadState）：返回该行是否构成有效恢复记录；分发顺序 captured → override → baseline 不变 */
-    private boolean applyStateLine(String line) {
-        String t = line.trim();
-        if (t.isEmpty() || t.startsWith("#")) {
-            return false;
-        }
-        int eq = t.indexOf('=');
-        if (eq <= 0) {
-            return false;
-        }
-        String key = t.substring(0, eq);
-        String value = t.substring(eq + 1);
-        if (LINE_CAPTURED.equals(key)) {
-            return applyCapturedLine(value);
-        }
-        if (key.startsWith(LINE_OVERRIDE)) {
-            return applyOverrideLine(key.substring(LINE_OVERRIDE.length()), value);
-        }
-        if (key.startsWith(LINE_BASELINE)) {
-            return applyBaselineLine(key.substring(LINE_BASELINE.length()), value);
-        }
-        return false;
-    }
-
-    /** captured 行：仅 true 视为有效记录；false 行不触发重启自动重拍「复活」基线（盲评 m1 修复） */
-    private boolean applyCapturedLine(String value) {
-        if ("true".equalsIgnoreCase(value)) {
-            baselineCaptured = true;
-            return true;
-        }
-        return false;
-    }
-
-    private boolean applyOverrideLine(String ruleId, String value) {
-        RuleGovernance g = parsePhaseOrNull(value);
-        if (!ruleId.isEmpty() && g != null) {
-            overrides.put(ruleId, g);
-            return true;
-        }
-        return false;
-    }
-
-    /** 旧基线仅审计留痕：先恢复，构造器随后自动重拍覆盖 */
-    private boolean applyBaselineLine(String ruleId, String value) {
-        try {
-            long v = Long.parseLong(value.trim());
-            if (!ruleId.isEmpty() && v >= 0) {
-                baselines.put(ruleId, v);
-                return true;
-            }
-        } catch (NumberFormatException ignored) {
-            // 损坏行：忽略（S11 降级）
-        }
-        return false;
-    }
-
-    /**
-     * 持久化 override + 基线（临时文件 + 原子 move）；失败降级为仅内存 + WARN，不抛异常。
-     * synchronized：防多 JMX 线程并发写同一 tmp 文件交错（盲评 m2）。
-     */
-    @SuppressFBWarnings(value = {"CRLF_INJECTION_LOGS", "REC_CATCH_EXCEPTION"}, justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
-    private synchronized void persistState() {
-        Path path = statePath();
-        if (path == null) {
-            return;
-        }
-        try {
-            StringBuilder sb = new StringBuilder(128);
-            sb.append("# whaleAudit governance state | ds=").append(dataSourceId).append('\n');
-            for (Map.Entry<String, RuleGovernance> e : overrides.entrySet()) {
-                sb.append(LINE_OVERRIDE).append(e.getKey()).append('=').append(e.getValue().name()).append('\n');
-            }
-            sb.append(LINE_CAPTURED).append('=').append(baselineCaptured).append('\n');
-            if (baselineCaptured) {
-                for (Map.Entry<String, Long> e : baselines.entrySet()) {
-                    sb.append(LINE_BASELINE).append(e.getKey()).append('=').append(e.getValue()).append('\n');
-                }
-            }
-            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
-            Files.write(tmp, sb.toString().getBytes(StandardCharsets.UTF_8),
-                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE);
-            try {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.io.IOException atomicUnsupported) {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (Exception e) {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("whaleAudit 治理状态文件写入失败，仅内存生效: {}（{}）", path, e.toString());
-            }
-        }
-    }
-
-    private static RuleGovernance parsePhaseOrNull(String value) {
-        String v = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
-        if ("enforced".equals(v)) {
-            return RuleGovernance.ENFORCED;
-        }
-        if ("baseline".equals(v)) {
-            return RuleGovernance.BASELINE;
-        }
-        return null;
-    }
 }

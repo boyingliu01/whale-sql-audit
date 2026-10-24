@@ -285,7 +285,7 @@ class RuleSupportUnknownNodeTest {
         // 前提自检（走查 R1-A Major 修复）：演示节点「不在任何注册表锚点/已知叶子白名单内」
         // 是本用例的前提，绑定 Druid 1.2.25 类层级；显式断言使 Druid 升级改变层级时 fail-loud
         // 在前提处而非行为断言处暴露（契约演进时按需求 AC-7 注记处理，不得静默换样例）。
-        for (Class<? extends com.alibaba.druid.sql.ast.SQLExpr> anchor : RuleSupport.EXPR_DISPATCH.anchors()) {
+        for (Class<? extends com.alibaba.druid.sql.ast.SQLExpr> anchor : AstWalker.EXPR_DISPATCH.anchors()) {
             assertThat(anchor.isInstance(dummy))
                     .as("演示节点前提：SQLArrayExpr 不得命中任何 expr 注册条目锚点").isFalse();
         }

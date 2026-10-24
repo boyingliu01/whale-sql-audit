@@ -129,9 +129,7 @@ public class DialogSurveyE2EHarness {
     // ---------------------------------------------------------------
 
     public void runScenario() throws Exception {
-        StringBuilder report = new StringBuilder();
-        report.append("dialog-survey 真实 SQL 端到端验证报告（Druid filter 链，dbType=postgresql 外部覆盖）\n");
-        report.append("================================================================\n\n");
+        StringBuilder report = buildHeader();
 
         tolerated = 0; // 重放安全：runner（上下文加载）与测试方法可能各跑一遍
         initSchema();
@@ -149,23 +147,7 @@ public class DialogSurveyE2EHarness {
                 wall.setDbType(DbType.postgresql);
             }
 
-            int consistent = 0;
-            for (Case c : CASES) {
-                Set<String> fired = executeAndCollect(c);
-                boolean match = fired.equals(c.expectRules);
-                if (match) {
-                    consistent++;
-                }
-                report.append(String.format("[%s] %-5s | fired=%-18s | expect=%-18s | %s%n",
-                        match ? "MATCH" : "MISMATCH", c.id, fired, c.expectRules, c.desc));
-                assertThat(fired)
-                        .as("场景6 %s：链路触发规则应与引擎级 expectRules 一致（%s）", c.id, c.desc)
-                        .isEqualTo(c.expectRules);
-            }
-            report.append(String.format("%n汇总: 总计 %d | 一致 %d | 偏差 %d%n",
-                    CASES.size(), consistent, CASES.size() - consistent));
-            report.append(String.format("非审计执行异常容忍: %d 条（H2 PG 能力边界/wall 方言限制，审计判定不受影响）%n",
-                    tolerated));
+            int consistent = runAllCases(report);
 
             // ---- 附加断言 1：阻断语义（WH001=error + shadow=false）----
             assertBlocking(report);
@@ -183,7 +165,47 @@ public class DialogSurveyE2EHarness {
                 wall.setDbType(wallDbTypeBefore);
             }
             DemoHarnessSupport.clearConfig(filter);
-        }    }
+        }
+    }
+
+    /** 报告抬头（标题 + 分隔线）。 */
+    private static StringBuilder buildHeader() {
+        StringBuilder report = new StringBuilder();
+        report.append("dialog-survey 真实 SQL 端到端验证报告（Druid filter 链，dbType=postgresql 外部覆盖）\n");
+        report.append("================================================================\n\n");
+        return report;
+    }
+
+    /**
+     * 逐条重放语料并与引擎级期望比对，把每条的结论追加进报告。
+     *
+     * <p>抽出来是为了让 {@code runScenario} 只剩「配置 → 重放 → 断言 → 收尾」四步。
+     * 比对语义不变：{@code fired.equals(c.expectRules)} 精确集合相等（多触发与漏触发都是失败），
+     * 断言失败即抛出，不会「先记完报告再报错」。</p>
+     *
+     * @param report 报告累积
+     * @return 一致的语料条数
+     */
+    private int runAllCases(StringBuilder report) throws Exception {
+        int consistent = 0;
+        for (Case c : CASES) {
+            Set<String> fired = executeAndCollect(c);
+            boolean match = fired.equals(c.expectRules);
+            if (match) {
+                consistent++;
+            }
+            report.append(String.format("[%s] %-5s | fired=%-18s | expect=%-18s | %s%n",
+                    match ? "MATCH" : "MISMATCH", c.id, fired, c.expectRules, c.desc));
+            assertThat(fired)
+                    .as("场景6 %s：链路触发规则应与引擎级 expectRules 一致（%s）", c.id, c.desc)
+                    .isEqualTo(c.expectRules);
+        }
+        report.append(String.format("%n汇总: 总计 %d | 一致 %d | 偏差 %d%n",
+                CASES.size(), consistent, CASES.size() - consistent));
+        report.append(String.format("非审计执行异常容忍: %d 条（H2 PG 能力边界/wall 方言限制，审计判定不受影响）%n",
+                tolerated));
+        return consistent;
+    }
 
     /** 执行单条语料并用指标差量收集链路触发的规则（指标硬计数，不受日志限流影响）。
      *  violationCounts 键格式为 ruleId|LEVEL（如 WH002|WARN），归一化取 ruleId。 */
@@ -222,20 +244,44 @@ public class DialogSurveyE2EHarness {
     @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "demo 语料为预置 SQL 常量，无外部输入")
     private void executeTolerant(String sql) throws SQLException {
         try (Connection conn = dataSource.getConnection()) {
-            if (sql.indexOf(PLACEHOLDER) != NOT_FOUND) {
-                try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                    for (int i = 1; i <= countPlaceholders(sql); i++) {
-                        ps.setString(i, "e2e-probe");
-                    }
-                    ps.execute();
-                }
-            } else {
-                try (Statement st = conn.createStatement()) {
-                    st.execute(sql);
-                }
-            }
+            executeOn(conn, sql);
         } catch (SQLException e) {
             tolerate(e, sql);
+        }
+    }
+
+    /**
+     * 在给定连接上执行一条探针 SQL：含 {@code ?} 占位符时走 PreparedStatement 并逐个绑定，
+     * 否则走普通 Statement。
+     *
+     * <p>抽出来只为压下 {@code executeTolerant} 的嵌套深度（原本是
+     * try → if/else → try → for）。语义不变：占位符判定与绑定值都不变，
+     * 异常仍向上抛给 {@code executeTolerant} 的 catch 交给 {@code tolerate()} 决定
+     * 是「预期内的审计阻断」还是「链路异常」。</p>
+     *
+     * @param conn 连接
+     * @param sql  探针 SQL
+     * @throws SQLException 执行失败
+     */
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC", justification = "demo 语料为预置 SQL 常量，无外部输入")
+    private static void executeOn(Connection conn, String sql) throws SQLException {
+        if (sql.indexOf(PLACEHOLDER) != NOT_FOUND) {
+            executePrepared(conn, sql);
+            return;
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute(sql);
+        }
+    }
+
+    /** 占位符路径：逐个绑定探针值后执行。 */
+    @SuppressFBWarnings(value = {"SQL_INJECTION_JDBC", "SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"}, justification = "demo 语料为预置 SQL 常量，无外部输入")
+    private static void executePrepared(Connection conn, String sql) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 1; i <= countPlaceholders(sql); i++) {
+                ps.setString(i, "e2e-probe");
+            }
+            ps.execute();
         }
     }
 
@@ -279,7 +325,7 @@ public class DialogSurveyE2EHarness {
                     throw new AssertionError("场景6 阻断断言：WH001=error 应阻断无 WHERE 的 DELETE");
                 } catch (SQLException expected) {
                     assertThat(AuditBlockClassifier.isAuditBlock(expected)).isTrue();
-                    assertThat(expected.getErrorCode()).isEqualTo(93001);
+                    assertThat(expected.getErrorCode()).isEqualTo(WhaleAuditFilter.BLOCK_VENDOR_CODE);
                     assertThat(expected.getSQLState()).isEqualTo("WA001");
                     assertThat(expected.getMessage()).contains("WH001");
                 }

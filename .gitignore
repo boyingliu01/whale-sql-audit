@@ -33,3 +33,4 @@ replay_pid*.log
 # （见 docs/ 下的构建说明）；缺失时 Gate 3 会 fail-closed 报 BLOCKED，不会静默放过。
 scripts/ccn-report.cjs
 githooks/lib/ccn-ratchet.sh
+node_modules/

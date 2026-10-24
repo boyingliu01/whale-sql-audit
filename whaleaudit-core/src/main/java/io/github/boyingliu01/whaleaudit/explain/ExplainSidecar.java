@@ -14,7 +14,6 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 计划采集旁路：<b>单线程 daemon + 有界队列 + 阈值采样 + 限流</b>
@@ -97,14 +96,8 @@ public final class ExplainSidecar {
     private final AtomicBoolean started = new AtomicBoolean(false);
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    /** 因队列满被丢弃的提交数（独立计数，便于无指标实现时也能观测）。 */
-    private final AtomicLong droppedCount = new AtomicLong();
-
-    /** 实际执行 EXPLAIN 的次数。 */
-    private final AtomicLong sampledCount = new AtomicLong();
-
-    /** 达到阈值但被限流/熔断跳过的次数。 */
-    private final AtomicLong skippedCount = new AtomicLong();
+    /** 旁路自身的计数（丢弃/采样/跳过）：独立于指标存在，便于无指标实现时也能观测。 */
+    private final SidecarCounters counters = new SidecarCounters();
 
     /**
      * 上次已上报给指标的指纹表淘汰快照（<b>只在采样线程里访问</b>，故用普通 long）。
@@ -179,7 +172,7 @@ public final class ExplainSidecar {
         if (queue.offer(request)) {
             return;
         }
-        droppedCount.incrementAndGet();
+        counters.incDropped();
         metrics.planDropped(1L);
     }
 
@@ -262,7 +255,7 @@ public final class ExplainSidecar {
         awaitTerminationQuietly(pool);
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit 计划采集旁路已停止 sampled={} skipped={} dropped={}",
-                    sampledCount.get(), skippedCount.get(), droppedCount.get());
+                    counters.sampledCount(), counters.skippedCount(), counters.droppedCount());
         }
     }
 
@@ -334,11 +327,11 @@ public final class ExplainSidecar {
         }
         metrics.planEligible(1L);
         if (!rateLimiter.tryAcquire()) {
-            skippedCount.incrementAndGet();
+            counters.incSkipped();
             metrics.planRateLimited(1L);
             return;
         }
-        sampledCount.incrementAndGet();
+        counters.incSampled();
         metrics.planSampled(1L);
         collector.collect(request);
     }
@@ -399,17 +392,17 @@ public final class ExplainSidecar {
 
     /** 因队列满被丢弃的提交数。 */
     public long getDroppedCount() {
-        return droppedCount.get();
+        return counters.droppedCount();
     }
 
     /** 实际执行 EXPLAIN 的次数。 */
     public long getSampledCount() {
-        return sampledCount.get();
+        return counters.sampledCount();
     }
 
     /** 达到阈值但被限流/熔断跳过的次数。 */
     public long getSkippedCount() {
-        return skippedCount.get();
+        return counters.skippedCount();
     }
 
     /**

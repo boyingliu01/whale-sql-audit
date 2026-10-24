@@ -1,6 +1,7 @@
 package io.github.boyingliu01.whaleaudit.explain;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import io.github.boyingliu01.whaleaudit.metrics.SummaryLogSupport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -9,13 +10,8 @@ import javax.management.ObjectName;
 import java.lang.management.ManagementFactory;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 计划采集指标（设计 §5.2）：{@link PlanMetricsSink} 的落地实现，同时是 JMX MXBean。
@@ -34,60 +30,44 @@ import java.util.concurrent.atomic.AtomicLong;
  * <h3>三、为什么延迟用有界直方图而不是存全部样本</h3>
  * <p>EXPLAIN 是高频旁路动作，若把所有耗时都存进 {@code List<Long>}，长期运行必然
  * 变成一个持续增长的泄漏点（而且它是「观测数据」，没有保留全部原值的必要）。
- * 这里用固定 20 个桶的直方图（对数刻度，见 {@link #LATENCY_BUCKET_BOUNDS}）近似 P95：
- * 内存恒定、无锁、误差界为「一个桶宽」，对「EXPLAIN 是否拖慢业务」这个判断完全够用。</p>
+ * 这里用固定 20 个桶的直方图（对数刻度，见 {@link PlanLatencyHistogram}）近似 P95：
+ * 内存恒定、无锁、误差界为「一个桶宽」，对「EXPLAIN 是否拖慢业务」这个判断完全够用。桶的
+ * 定义与 P95 的插值规则整体在 {@link PlanLatencyHistogram} 中，本类只暴露 MXBean 属性。</p>
+ * <h3>四、为什么这个类的方法数看起来很多（54 个真实方法）</h3>
+ * <p>其中 39 个是<b>接口契约面</b>，不是自选逻辑：{@link PlanMetricsSink} 声明 19 个回调
+ * （采集侧注入这一个对象就必须实现），{@link PlanMetricsMXBean} 及其父接口声明 20 个只读属性
+ * （JMX 属性名就是方法名，无法合并）。这 39 个方法体全是单行委托，真正的决策逻辑
+ * 已经下沉到 {@link PlanFunnelCounters} / {@link PlanCacheCounters} /
+ * {@link PlanDiagnosticsCounters} / {@link PlanLatencyHistogram} /
+ * {@link PlanMetricsSinkAdapter}。剩余 15 个是本类自己的职责（构造、JMX 注册/注销、
+ * 周期摘要日志线程、开关）。</p>
+ * <p>换句话说：这里的「方法多」是<b>两个外部契约在一个实现上叠加</b>的结果，
+ * 不是职责发散。把它按接口再拆成两个类并不能减少总方法数，只会让调用方需要
+ * 同时持两个对象（而 JMX 侧要求它们共享同一份计数器）。</p>
  */
 public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
+    /** 比率展示的 epsilon：低于 0.1 视为 0，避免汇总日志里出现 0.03% 这类噪声精度。 */
+    private static final double SUMMARY_RATE_EPSILON = 0.1d;
 
     private static final Logger LOG = LoggerFactory.getLogger(PlanMetrics.class);
 
     /** 周期汇总日志间隔（分钟），与 {@code AuditMetrics} 保持一致。 */
     public static final long SUMMARY_PERIOD_MINUTES = 5;
 
-    /**
-     * 延迟直方图上界（毫秒，升序）。
-     *
-     * <p>刻度选择依据 spike 实测：EXPLAIN 热路径 0.33–0.85 ms，冷启动首次可能到几十毫秒。
-     * 因此 1ms 以下切得细（能看出是否有异常），1ms 以上逐步放宽（只关心数量级）。
-     * 超过最后一档（1s）的一律计入溢出桶 —— 那已经是「业务可感知」的级别，
-     * 具体秒数没有进一步区分价值。</p>
-     */
-    private static final long[] LATENCY_BUCKET_BOUNDS = {
-            1L, 2L, 3L, 5L, 8L, 13L, 21L, 34L, 55L, 89L,
-            144L, 233L, 377L, 610L, 987L, 1597L, 2584L, 4181L, 6765L, 1000L * 10
-    };
-
     private final String dataSourceId;
     private final boolean enabled;
     private final ObjectName objectName;
 
-    private final AtomicLong submitted = new AtomicLong();
-    private final AtomicLong dropped = new AtomicLong();
-    private final AtomicLong eligible = new AtomicLong();
-    private final AtomicLong sampled = new AtomicLong();
-    private final AtomicLong succeeded = new AtomicLong();
-    private final AtomicLong failed = new AtomicLong();
-    private final AtomicLong cacheHits = new AtomicLong();
-    private final AtomicLong cacheMisses = new AtomicLong();
-    private final AtomicLong circuitOpen = new AtomicLong();
-    private final AtomicLong rateLimited = new AtomicLong();
-    private final AtomicLong unsupportedDialect = new AtomicLong();
-    private final AtomicLong nonSelectSkipped = new AtomicLong();
-    private final AtomicLong sqlUnavailable = new AtomicLong();
-    private final AtomicLong fingerprintTableEvicted = new AtomicLong();
-    private final AtomicLong fingerprintCountsDiscarded = new AtomicLong();
-    /** WH006 降级为 INFO 的次数（REQ-E7）。 */
-    private final AtomicLong downgraded = new AtomicLong();
+    /** 全部标量计数与失败分类（并发语义集中于此）。 */
+    private final PlanFunnelCounters funnel = new PlanFunnelCounters();
+    private final PlanCacheCounters cache = new PlanCacheCounters();
+    private final PlanDiagnosticsCounters diagnostics = new PlanDiagnosticsCounters();
 
-    /** 按失败分类计数：键 = {@code FailureKind} 名字。 */
-    private final ConcurrentMap<String, AtomicLong> failedByKind = new ConcurrentHashMap<String, AtomicLong>();
-
-    /** 延迟直方图：下标 = 桶位（{@link #LATENCY_BUCKET_BOUNDS} 外的归入溢出桶）。 */
-    private final AtomicLong[] latencyBuckets = newLatencyBuckets();
-
-    private final AtomicLong latencyCount = new AtomicLong();
-    private final AtomicLong latencySumMillis = new AtomicLong();
-    private final AtomicLong lastLatencyMillis = new AtomicLong();
+    /** 采集耗时分布（有界直方图，P95 的近似的唯一实现处）。 */
+    private final PlanLatencyHistogram latency = new PlanLatencyHistogram();
+    /** 19 个 sink 回调 → 计数器的映射（样板委托集中于此）。 */
+    private final PlanMetricsSinkAdapter sink =
+            new PlanMetricsSinkAdapter(funnel, cache, diagnostics, latency);
 
     private volatile ScheduledExecutorService scheduler;
 
@@ -128,152 +108,103 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
         }
     }
 
-    private static AtomicLong[] newLatencyBuckets() {
-        AtomicLong[] buckets = new AtomicLong[LATENCY_BUCKET_BOUNDS.length + 1];
-        for (int i = 0; i < buckets.length; i++) {
-            buckets[i] = new AtomicLong();
-        }
-        return buckets;
-    }
-
     // ------------------------------------------------------------------
     // PlanMetricsSink：计数入口（采集线程调用，必须无阻塞）
+    //
+    // 19 个回调的实现全部委托给 sink 字段：本类之所以仍然亲自实现 PlanMetricsSink，
+    // 是因为它必须能直接注入给采集侧（PlanCollectorFactory 传的是 PlanMetrics 实例）。
+    // 把方法体让给 PlanMetricsSinkAdapter 之后，这里的每个方法都只剩一行转发，
+    // 「回调 → 计数器」的映射规则（尤其 planFailed 两条不变量的差异）只在适配器里定义一次。
     // ------------------------------------------------------------------
 
     @Override
     public void planSubmitted(long delta) {
-        submitted.addAndGet(delta);
+        sink.planSubmitted(delta);
     }
 
     @Override
     public void planDropped(long delta) {
-        dropped.addAndGet(delta);
+        sink.planDropped(delta);
     }
 
     @Override
     public void planEligible(long delta) {
-        eligible.addAndGet(delta);
+        sink.planEligible(delta);
     }
 
     @Override
     public void planCacheHit(long delta) {
-        cacheHits.addAndGet(delta);
+        sink.planCacheHit(delta);
     }
 
     @Override
     public void planCacheMiss(long delta) {
-        cacheMisses.addAndGet(delta);
+        sink.planCacheMiss(delta);
     }
 
     @Override
     public void planSampled(long delta) {
-        sampled.addAndGet(delta);
+        sink.planSampled(delta);
     }
 
     @Override
     public void planSucceeded(long delta) {
-        succeeded.addAndGet(delta);
+        sink.planSucceeded(delta);
     }
 
     @Override
     public void planFailed(long delta) {
-        failed.addAndGet(delta);
+        sink.planFailed(delta);
     }
 
-    /**
-     * 按分类计失败。
-     *
-     * <p>同时累加总失败数：调用方只需调这一个方法，避免「分类计数了但总数忘了加」
-     * 这类不对称 bug（那会让 total != sum(byKind)，运维排查时非常困惑）。
-     * null 归为 {@code UNKNOWN} 而不是丢弃 —— 丢弃会让 total 与 byKind 之和不等。</p>
-     */
     @Override
     public void planFailed(PlanCollector.FailureKind kind, long delta) {
-        failed.addAndGet(delta);
-        String key = kind == null ? "UNKNOWN" : kind.name();
-        counterFor(failedByKind, key).addAndGet(delta);
+        sink.planFailed(kind, delta);
     }
 
     @Override
     public void planCircuitOpen(long delta) {
-        circuitOpen.addAndGet(delta);
+        sink.planCircuitOpen(delta);
     }
 
     @Override
     public void planRateLimited(long delta) {
-        rateLimited.addAndGet(delta);
+        sink.planRateLimited(delta);
     }
 
     @Override
     public void planUnsupportedDialect(long delta) {
-        unsupportedDialect.addAndGet(delta);
+        sink.planUnsupportedDialect(delta);
     }
 
     @Override
     public void planNonSelectSkipped(long delta) {
-        nonSelectSkipped.addAndGet(delta);
+        sink.planNonSelectSkipped(delta);
     }
 
     @Override
     public void planSqlUnavailable(long delta) {
-        sqlUnavailable.addAndGet(delta);
+        sink.planSqlUnavailable(delta);
     }
 
     @Override
     public void planFingerprintTableEvicted(long delta) {
-        fingerprintTableEvicted.addAndGet(delta);
+        sink.planFingerprintTableEvicted(delta);
     }
 
     @Override
     public void planFingerprintCountsDiscarded(long delta) {
-        fingerprintCountsDiscarded.addAndGet(delta);
+        sink.planFingerprintCountsDiscarded(delta);
     }
 
-    /**
-     * 记录一次 EXPLAIN 耗时。
-     *
-     * <p>负值按 0 记：{@code nanoTime} 差值理论上不会为负，但若调用方传入了负数，
-     * 让它进直方图会污染 P95 的计算（下标越界或挤进第 0 桶都算「数据说谎」）。
-     * 观测数据宁可按 0 处理也不要抛异常 —— 指标绝不能反向打断采集。</p>
-     */
     @Override
     public void planCollectLatency(long millis) {
-        long value = Math.max(millis, 0L);
-        latencyCount.incrementAndGet();
-        latencySumMillis.addAndGet(value);
-        lastLatencyMillis.set(value);
-        latencyBuckets[bucketOf(value)].incrementAndGet();
+        sink.planCollectLatency(millis);
     }
 
-    /**
-     * WH006 因计划佐证降级为 INFO 的次数（REQ-E7 指标护栏）。
-     *
-     * <p>异常升高的含义：降级面失控（WH006 正在被大面积静音）。这条指标是
-     * 「降级功能本身是否健康」的唯一观测口 —— 没有它，一次解析器错误的
-     * 「全部 EFFECTIVE」会让 WH006 悄悄消失而没人发现。</p>
-     */
     @Override
     public void planDowngraded(long delta) {
-        downgraded.addAndGet(delta);
-    }
-
-    /** 取某个计数器（不存在则 CAS 创建）。 */
-    private static AtomicLong counterFor(ConcurrentMap<String, AtomicLong> map, String key) {        AtomicLong counter = map.get(key);
-        if (counter != null) {
-            return counter;
-        }
-        AtomicLong created = map.putIfAbsent(key, new AtomicLong());
-        return created == null ? map.get(key) : created;
-    }
-
-    /** 定位耗时所属桶位：第一个「值 <= 上界」的桶，超出全部上界则归入溢出桶。 */
-    private static int bucketOf(long millis) {
-        for (int i = 0; i < LATENCY_BUCKET_BOUNDS.length; i++) {
-            if (millis <= LATENCY_BUCKET_BOUNDS[i]) {
-                return i;
-            }
-        }
-        return LATENCY_BUCKET_BOUNDS.length;
+        sink.planDowngraded(delta);
     }
 
     // ------------------------------------------------------------------
@@ -353,28 +284,17 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
         if (scheduler != null) {
             return;
         }
-        scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread thread = new Thread(r, "whale-audit-plan-metrics-" + dataSourceId);
-                // daemon：指标线程绝不阻止 JVM 退出（与 AuditMetrics 一致）
-                thread.setDaemon(true);
-                return thread;
-            }
-        });
-        scheduler.scheduleWithFixedDelay(new Runnable() {
-            @Override
-            public void run() {
-                // fail-open 安全网：汇总日志里任何异常都不得让调度线程静默死亡
-                try {
-                    logSummary();
-                } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：汇总日志异常不影响调度线程
-                    if (LOG.isDebugEnabled()) {
-                        LOG.debug("whaleAudit 采集指标汇总日志异常: {}", t.getMessage());
+        scheduler = Executors.newSingleThreadScheduledExecutor(
+                SummaryLogSupport.daemonThreadFactory("whale-audit-plan-metrics-" + dataSourceId));
+        scheduler.scheduleWithFixedDelay(
+                SummaryLogSupport.failOpenPeriodicTask(new Runnable() {
+                    @Override
+                    public void run() {
+                        logSummary();
                     }
-                }
-            }
-        }, SUMMARY_PERIOD_MINUTES, SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
+                }, "采集指标"),
+                SummaryLogSupport.periodMinutes(), SummaryLogSupport.periodMinutes(),
+                SummaryLogSupport.periodUnit());
     }
 
     /** 停止周期汇总日志；未启动/重复调用安全。 */
@@ -393,17 +313,17 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
      * 收集到日志平台，SQL 里可能有业务敏感值（SF-5 / NFR-9）。</p>
      */
     public void logSummary() {
-        long sampledCount = sampled.get();
+        long sampledCount = funnel.sampled();
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit planMetrics[ds={}] enabled={}, submitted={}, dropped={}, eligible={}, sampled={}, "
                             + "ok={}, fail={}{}, cacheHit={}/miss={}, circuitOpen={}, rateLimited={}, "
                             + "unsupportedDialect={}, nonSelect={}, sqlUnavailable={}, fpEvicted={}, fpDiscarded={}, "
                             + "latency(n={}, last={}ms, avg={}ms, p95={}ms)",
-                    dataSourceId, enabled, submitted.get(), dropped.get(), eligible.get(), sampledCount,
-                    succeeded.get(), failed.get(), failedByKind, cacheHits.get(), cacheMisses.get(),
-                    circuitOpen.get(), rateLimited.get(), unsupportedDialect.get(), nonSelectSkipped.get(),
-                    sqlUnavailable.get(), fingerprintTableEvicted.get(), fingerprintCountsDiscarded.get(),
-                    latencyCount.get(), lastLatencyMillis.get(),
+                    dataSourceId, enabled, funnel.submitted(), funnel.dropped(), funnel.eligible(), sampledCount,
+                    funnel.succeeded(), funnel.failed(), funnel.failedByKindSnapshot(), cache.cacheHits(), cache.cacheMisses(),
+                    diagnostics.circuitOpen(), diagnostics.rateLimited(), diagnostics.unsupportedDialect(), diagnostics.nonSelectSkipped(),
+                    diagnostics.sqlUnavailable(), cache.fingerprintTableEvicted(), cache.fingerprintCountsDiscarded(),
+                    latency.count(), latency.lastMillis(),
                     String.format(Locale.ROOT, "%.2f", getAverageCollectLatencyMillis()),
                     getP95CollectLatencyMillis());
         }
@@ -412,13 +332,13 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
 
     /** 丢弃率过高是「旁路跟不上」的唯一直接信号，单独告警一次。 */
     private void logDroppedWarning() {
-        long submittedCount = submitted.get();
-        long droppedCount = dropped.get();
+        long submittedCount = funnel.submitted();
+        long droppedCount = funnel.dropped();
         if (submittedCount <= 0L) {
             return;
         }
         double rate = (double) droppedCount / submittedCount;
-        if (rate <= 0.1) {
+        if (rate <= SUMMARY_RATE_EPSILON) {
             return;
         }
         if (LOG.isWarnEnabled()) {
@@ -438,132 +358,113 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
 
     @Override
     public long getSubmitted() {
-        return submitted.get();
+        return funnel.submitted();
     }
 
     @Override
     public long getDropped() {
-        return dropped.get();
+        return funnel.dropped();
     }
 
     @Override
     public long getEligible() {
-        return eligible.get();
+        return funnel.eligible();
     }
 
     @Override
     public long getSampled() {
-        return sampled.get();
+        return funnel.sampled();
     }
 
     @Override
     public long getSucceeded() {
-        return succeeded.get();
+        return funnel.succeeded();
     }
 
     @Override
     public long getFailed() {
-        return failed.get();
+        return funnel.failed();
     }
 
     @Override
     public Map<String, Long> getFailedByKind() {
-        ConcurrentMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
-        for (Map.Entry<String, AtomicLong> entry : failedByKind.entrySet()) {
-            snapshot.put(entry.getKey(), entry.getValue().get());
-        }
-        return snapshot;
+        return funnel.failedByKindSnapshot();
     }
 
     @Override
     public long getCacheHits() {
-        return cacheHits.get();
+        return cache.cacheHits();
     }
 
     @Override
     public long getCacheMisses() {
-        return cacheMisses.get();
+        return cache.cacheMisses();
     }
 
     @Override
     public long getCircuitOpen() {
-        return circuitOpen.get();
+        return diagnostics.circuitOpen();
     }
 
     @Override
     public long getRateLimited() {
-        return rateLimited.get();
+        return diagnostics.rateLimited();
     }
 
     @Override
     public long getUnsupportedDialect() {
-        return unsupportedDialect.get();
+        return diagnostics.unsupportedDialect();
     }
 
     @Override
     public long getNonSelectSkipped() {
-        return nonSelectSkipped.get();
+        return diagnostics.nonSelectSkipped();
     }
 
     @Override
     public long getSqlUnavailable() {
-        return sqlUnavailable.get();
+        return diagnostics.sqlUnavailable();
     }
 
     @Override
     public long getFingerprintTableEvicted() {
-        return fingerprintTableEvicted.get();
+        return cache.fingerprintTableEvicted();
     }
 
     @Override
     public long getFingerprintCountsDiscarded() {
-        return fingerprintCountsDiscarded.get();
+        return cache.fingerprintCountsDiscarded();
     }
 
     @Override
     public long getDowngraded() {
-        return downgraded.get();
+        return diagnostics.downgraded();
     }
 
     @Override
     public long getCollectLatencyCount() {
-        return latencyCount.get();
+        return latency.count();
     }
 
     @Override
     public long getLastCollectLatencyMillis() {
-        return lastLatencyMillis.get();
+        return latency.lastMillis();
     }
 
     @Override
     public double getAverageCollectLatencyMillis() {
-        long count = latencyCount.get();
-        return count == 0L ? 0.0 : (double) latencySumMillis.get() / count;
+        return latency.averageMillis();
     }
 
     /**
      * P95 近似值：从低桶累加到覆盖 95% 样本的第一个桶，返回该桶上界。
      *
-     * <p>返回值是「桶上界」而非桶内均值：对「有没有长尾」这个判断而言，上界更保守
-     * （不会低估）。溢出桶返回最后一档上界 —— 已知会被低估，但那一档已是 10s 量级，
-     * 具体多少秒不影响处置决策，且真实数值可由 {@code last} 与 {@code avg} 侧面观察。</p>
+     * <p>实现与「为什么返回桶上界」的完整理由都在 {@link PlanLatencyHistogram#p95Millis()}：
+     * 分位数口径随刻度走，二者必须同一处维护。</p>
      */
     @Override
     public long getP95CollectLatencyMillis() {
-        long total = latencyCount.get();
-        if (total == 0L) {
-            return 0L;
-        }
-        long target = (long) Math.ceil(total * 0.95d);
-        long cumulative = 0L;
-        for (int i = 0; i < latencyBuckets.length; i++) {
-            cumulative += latencyBuckets[i].get();
-            if (cumulative >= target) {
-                return i < LATENCY_BUCKET_BOUNDS.length
-                        ? LATENCY_BUCKET_BOUNDS[i] : LATENCY_BUCKET_BOUNDS[LATENCY_BUCKET_BOUNDS.length - 1];
-            }
-        }
-        return LATENCY_BUCKET_BOUNDS[LATENCY_BUCKET_BOUNDS.length - 1];
+        return latency.p95Millis();
     }
 
     public String getDataSourceId() {
