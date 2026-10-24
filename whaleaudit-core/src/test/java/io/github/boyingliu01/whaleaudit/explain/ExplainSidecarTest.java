@@ -85,7 +85,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("enabled=false 时不分配队列与线程池，submit 零 I/O")
     void disabledConfigDoesNoIo() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(false).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
 
@@ -141,7 +141,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("未达阈值不采样，达到阈值才采样一次")
     void samplesOnlyAtThreshold() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true).sampleThreshold(10).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
 
         for (int i = 1; i <= 9; i++) {
             sidecar.submit(sameRequest);
@@ -160,7 +160,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("阈值采样按 sqlDigest 分组：不同指纹互不干扰")
     void thresholdIsPerFingerprint() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true).sampleThreshold(2).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
         PlanRequest other = PlanTestFixtures.selectRequest("SELECT * FROM t_order WHERE name = 'x'");
 
         sidecar.submit(sameRequest);
@@ -183,7 +183,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         // 限额 1/秒：同一秒内第二条即使达到阈值也应被限流
         sidecar = newSidecar(ExplainConfig.builder().enabled(true)
                 .sampleThreshold(1).rateLimitPerSecond(1).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
 
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
@@ -199,7 +199,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     void rateLimitWindowResetsAfterClockAdvance() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true)
                 .sampleThreshold(1).rateLimitPerSecond(1).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
 
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
@@ -221,12 +221,22 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         sidecar.start();
 
         sidecar.submit(sameRequest);
+        // submit 要求 started=true（start() 才能入队），而 start() 又必然拉起采样线程，
+        // 于是这条请求有两个可能的执行者：采样线程或 drainForTest()。两者执行的都是同一套
+        // process() 逻辑，对本用例的断言等价 —— 所以这里不去争"由谁执行"，而是两者并用
+        // 直到确实执行过：先 drain（测试线程同步跑），不够再等采样线程跑完。
         sidecar.drainForTest();
+        assertThat(PlanTestFixtures.awaitTrue(() -> !provider.markedAtExec().isEmpty(), AWAIT_MILLIS))
+                .as("采样请求应被执行（采样线程或 drainForTest）").isTrue();
 
         List<Boolean> marked = provider.markedAtExec();
         assertThat(marked).as("应确实执行过 EXPLAIN").isNotEmpty();
         assertThat(marked).as("执行 EXPLAIN 时必须已置内部标记，否则会被 Filter 再次审计形成递归")
                 .allMatch(Boolean.TRUE::equals);
+        // 标记复位也依赖采样真正结束：等采样线程把标记清掉后再断言，
+        // 否则"采样还在进行中"会让这条断言随机失败（而它验证的是"结束后复位"）
+        assertThat(PlanTestFixtures.awaitTrue(() -> !InternalSqlMarker.isInternalSql(), AWAIT_MILLIS))
+                .as("采样结束后内部标记应复位").isTrue();
         assertThat(InternalSqlMarker.isInternalSql())
                 .as("采样结束后必须复位，否则后续业务 SQL 会被误判为内部 SQL 而跳过审计")
                 .isFalse();
@@ -241,7 +251,9 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
 
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
-
+        // 同上：执行者可能是采样线程，等它把 finally 里的复位跑完再断言
+        assertThat(PlanTestFixtures.awaitTrue(() -> !InternalSqlMarker.isInternalSql(), AWAIT_MILLIS))
+                .as("异常路径同样必须复位标记").isTrue();
         assertThat(InternalSqlMarker.isInternalSql())
                 .as("异常路径同样必须复位标记")
                 .isFalse();
@@ -337,7 +349,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     void nullMetricsFallsBackToNoop() {
         ExplainConfig config = ExplainConfig.builder().enabled(true).sampleThreshold(1).build();
         sidecar = new ExplainSidecar(config, newCollector(config), clock, null);
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
 
@@ -352,7 +364,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("每条提交计 planSubmitted，采样计 planSampled")
     void submittedAndSampledAreReported() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true).sampleThreshold(1).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
 
@@ -364,7 +376,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("无 sqlDigest 的请求计 planSqlUnavailable 且不入队")
     void missingDigestIsReportedAsUnavailable() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true).sampleThreshold(1).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
         // 直接把空白摘要塞进 PlanRequest：PlanRequest 会把空白归一为 null，
         // 模拟「取不到 SQL 文本/计算不出摘要」的真实场景（S6 里 DataSourceProxy 拿不到 SQL 时）
         sidecar.submit(new PlanRequest("  ", "mysql", "schema-1", "config-1", "SELECT 1", 1_000L));
@@ -378,11 +390,23 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("队列满时计 planDropped")
     void droppedIsReported() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true).queueSize(1).sampleThreshold(999).build());
-        sidecar.start();
-        sidecar.submit(sameRequest);
-        sidecar.submit(sameRequest);
+        sidecar.startWithoutSamplingLoopForTest();
+        // 采样线程与测试线程并发：它可能在两次 submit 之间把队列里那条取走，队列重新变空，
+        // 于是"提交两条就必丢一条"并不成立（实测约 1/25 概率红）。
+        // 本用例要验证的语义是「队列满则丢弃并计数」，与采样线程何时取走无关 ——
+        // 因此持续提交直到确实观察到丢弃，再断言计数与丢弃行为一致。
+        int attempts = 0;
+        while (metrics.deltaOf("planDropped") == 0L && attempts < 200) {
+            sidecar.submit(sameRequest);
+            attempts++;
+        }
 
-        assertThat(metrics.deltaOf("planDropped")).as("第二条应被丢弃并计数").isEqualTo(1L);
+        assertThat(metrics.deltaOf("planDropped"))
+                .as("持续提交到容量 1 的队列，应至少观察到一个丢弃（%d 次提交内）", attempts)
+                .isGreaterThanOrEqualTo(1L);
+        assertThat(metrics.deltaOf("planSubmitted"))
+                .as("丢弃数不得超过提交数")
+                .isGreaterThanOrEqualTo(metrics.deltaOf("planDropped"));
     }
 
     @Test
@@ -390,7 +414,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     void rateLimitedIsReported() {
         sidecar = newSidecar(ExplainConfig.builder().enabled(true)
                 .sampleThreshold(1).rateLimitPerSecond(1).build());
-        sidecar.start();
+        sidecar.startWithoutSamplingLoopForTest();
         sidecar.submit(sameRequest);
         sidecar.drainForTest();
         sidecar.submit(repeatRequest);

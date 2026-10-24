@@ -221,6 +221,24 @@ public final class ExplainSidecar {
     }
 
     /**
+     * 测试专用：置「已启动」状态但<b>不</b>拉起采样线程，使队列可入队而
+     * {@link #drainForTest()} 成为唯一执行者。
+     *
+     * <p>为什么需要它：{@code submit()} 用 {@code isRunning()}（要求
+     * {@code started=true}）守住队列，而 {@code started} 只有 {@link #start()}
+     * 能置位 —— 可 start() 又必然拉起采样线程。于是「阈值 / 限流」这类
+     * <b>单线程语义</b>的用例被迫与采样线程并发，断言值取决于谁先处理：
+     * 反向断言（如「未达阈值时采样数为 0」）会因采样线程抢先处理而随机失败
+     * （实测 samplesOnlyAtThreshold、rateLimitWindowResetsAfterClockAdvance、
+     * droppedIsReported 均有此问题）。本入口让执行者唯一，断言恢复确定性。</p>
+     *
+     * <p>与 {@link #drainForTest()} 配套使用；生产路径不调用它。</p>
+     */
+    void startWithoutSamplingLoopForTest() {
+        started.set(true);
+    }
+
+    /**
      * 停止采样并释放线程（<b>幂等：第二次调用无异常、无副作用</b>）。
      *
      * <p>顺序：置 closed → 清队列 → shutdownNow → 有界等待。

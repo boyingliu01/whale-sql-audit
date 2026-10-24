@@ -82,7 +82,11 @@ All notable changes to whaleAudit will be documented in this file.
 
 ### Notes
 
-- **本次不发版**：`pom.xml` 版本号仍为 `0.3.4`，本小节记录的是待发布内容。
+- **真实 MySQL 验证待补**：自动化测试已覆盖管线与判定逻辑，但涉及真实库的
+  取证项（`AC-1`..`AC-12` 中依赖真实执行计划的部分）尚未在真实 MySQL 上执行。
+  这部分**不影响默认行为**——本功能出厂即关闭（`enabled=false`、`corroborate=false`），
+  不开启时与 0.3.4 完全一致。真实库验证清单见
+  `docs/验证清单-真实MySQL-2026-10-22.md`。
 - **PG / Oracle / SQLServer 计划采集**、**DML 计划**、**基于计划的新规则**
   （全表扫告警等）均为明确的 non-goal，不在本版本范围内。
 
