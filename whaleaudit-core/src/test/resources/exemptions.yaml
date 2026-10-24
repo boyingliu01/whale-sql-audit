@@ -933,3 +933,246 @@
   reason: "日志实参为异常消息，内部生成"
   reviewBy: "2027-10-20"
 
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "EXPLAIN 的 ResultSet.next() 返回值已被 assertThat(...).isTrue() 断言消费，PMD 无法识别 AssertJ 用法"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
+  rule: "CheckResultSet"
+  reason: "EXPLAIN 的 ResultSet.next() 返回值已被 assertThat(...).isTrue() 断言消费，PMD 无法识别 AssertJ 用法"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterEntryPointBlockTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "本测试即验证审计器对各 JDBC 入口的拦截能力，必须用 Statement/Connection 直传 SQL 字面量覆盖重载；SQL 为测试内写死常量，无外部输入"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterEntryPointBlockTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainPlanParserTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/ExplainPlanParser.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "解析器的契约即把驱动层异常（SQLException 与已关闭 ResultSet 的 IllegalStateException）统一收敛为 fail-open 的 unknown()，收窄到具体类型不可行（HC-1）"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidenceTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCacheTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/NegativePlanMemoryTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCacheTest.java"
+  rule: "CloseResource"
+  reason: "目标为 Java 8 字节码（maven.compiler.release=8），ExecutorService 未实现 AutoCloseable 故不能用 try-with-resources；测试已在 finally 中 shutdownNow 释放线程池，PMD 只识别显式 close()"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/NegativePlanMemoryTest.java"
+  rule: "CloseResource"
+  reason: "目标为 Java 8 字节码（maven.compiler.release=8），ExecutorService 未实现 AutoCloseable 故不能用 try-with-resources；测试已在 finally 中 shutdownNow 释放线程池，PMD 只识别显式 close()"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的原子 getAndSet 切换必须持有具体类型；改用 Map 接口无法保证原子替换语义（设计 §3.3.2 无锁淘汰的核心）"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectionCircuitBreaker.java"
+  rule: "GuardLogStatement"
+  reason: "本方法已在下方判过 LOG.isWarnEnabled()（同一方法内的显式守卫），PMD 未识别守卫与日志调用之间的 return 分支"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/ExplainSidecar.java"
+  rule: "CloseResource"
+  reason: "close() 内紧随获取后即 shutdownNow + awaitTermination；Java 8 字节码下 ExecutorService 未实现 AutoCloseable，不能用 try-with-resources"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "EXPLAIN 前缀拼接是 JDBC 协议的固有限制（EXPLAIN 不接受参数占位符）；被 EXPLAIN 的 SQL 来自已通过审计的业务语句，本处不新增注入面，且只采集 SELECT"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的 getAndSet 原子切换要求元素为具体类型（另有 4 处同因登记）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainSidecarTest.java"
+  rule: "CloseResource"
+  reason: "调用线程池在 finally 中 shutdownNow；Java 8 字节码下 ExecutorService 未实现 AutoCloseable，不能用 try-with-resources"
+  reviewBy: "2027-10-22"
+
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectionCircuitBreaker.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "熔断状态日志参数为 cause 的可读文本（reasonOf 已剥离堆栈），不含 SQL/口令；格式串运行期拼接触发 SpotBugs 保守告警（同因第 1/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectionCircuitBreaker.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "熔断状态日志参数为 cause 的可读文本（reasonOf 已剥离堆栈），不含 SQL/口令；格式串运行期拼接触发 SpotBugs 保守告警（同因第 2/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectionCircuitBreaker.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造器对 null 依赖抛 IllegalArgumentException 是刻意的快速失败契约；本类不涉及子类化"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "有意的 fail-open 安全网：采集是旁路动作，任何 Throwable（含 Error）都不得外溢影响业务主路径（HC-1）（同因第 1/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "有意的 fail-open 安全网：采集是旁路动作，任何 Throwable（含 Error）都不得外溢影响业务主路径（HC-1）（同因第 2/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "失败日志参数为错误码与分类文本，reasonOf 已剥离堆栈；不含原始 SQL 与口令（同因第 1/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "失败日志参数为错误码与分类文本，reasonOf 已剥离堆栈；不含原始 SQL 与口令（同因第 2/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造器对 null 依赖抛 IllegalArgumentException 是刻意的快速失败契约；本类不涉及子类化"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的 getAndSet 原子切换要求元素为具体类型，Map 接口无法保证原子替换语义（设计 §3.3.2 无锁淘汰核心）（同因第 1/5 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的 getAndSet 原子切换要求元素为具体类型，Map 接口无法保证原子替换语义（设计 §3.3.2 无锁淘汰核心）（同因第 2/5 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的 getAndSet 原子切换要求元素为具体类型，Map 接口无法保证原子替换语义（设计 §3.3.2 无锁淘汰核心）（同因第 3/5 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的 getAndSet 原子切换要求元素为具体类型，Map 接口无法保证原子替换语义（设计 §3.3.2 无锁淘汰核心）（同因第 4/5 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTable.java"
+  rule: "LooseCoupling"
+  reason: "AtomicReference<ConcurrentHashMap<...>> 的 getAndSet 原子切换要求元素为具体类型，Map 接口无法保证原子替换语义（设计 §3.3.2 无锁淘汰核心）（同因第 5/5 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainSidecarTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectionCircuitBreakerTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanTestFixtures.java"
+  rule: "CompareObjectsWithEquals"
+  reason: "动态代理 InvocationHandler 的 equals 语义即引用比较（与 java.lang.reflect.Proxy 契约一致）（同因第 1/4 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanTestFixtures.java"
+  rule: "CompareObjectsWithEquals"
+  reason: "动态代理 InvocationHandler 的 equals 语义即引用比较（与 java.lang.reflect.Proxy 契约一致）（同因第 2/4 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanTestFixtures.java"
+  rule: "CompareObjectsWithEquals"
+  reason: "动态代理 InvocationHandler 的 equals 语义即引用比较（与 java.lang.reflect.Proxy 契约一致）（同因第 3/4 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanTestFixtures.java"
+  rule: "CompareObjectsWithEquals"
+  reason: "动态代理 InvocationHandler 的 equals 语义即引用比较（与 java.lang.reflect.Proxy 契约一致）（同因第 4/4 处）"
+  reviewBy: "2027-10-22"
+
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "有意的 fail-open 安全网：周期汇总日志异常不得让调度线程静默死亡"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "CloseResource"
+  reason: "ScheduledExecutorService 在 stopSummaryLog 中统一 shutdownNow；Java 8 字节码下未实现 AutoCloseable"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "JMX 注册/注销必须吞掉一切异常并降级：指标是观测手段，不能成为采集初始化的失败点（与 AuditMetrics 同约定）（同因第 1/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "JMX 注册/注销必须吞掉一切异常并降级：指标是观测手段，不能成为采集初始化的失败点（与 AuditMetrics 同约定）（同因第 2/2 处）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanMetricsTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorFactory.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "装配属于旁路能力：任何异常都必须降级为「不采集」而非打断 Filter 初始化（HC-1 fail-open）"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorFactoryTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainEndToEndH2Test.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCorroboratorTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/NegativePlanMemoryTtlConsistencyTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditExplainDowngradeTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"

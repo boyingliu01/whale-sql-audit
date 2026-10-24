@@ -5,6 +5,91 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.4.0.0] - 2026-10-22
+
+> **本版本核心**：结合数据库真实执行计划进行慢 SQL 审计。**默认关闭，零侵入**。
+
+### Added
+
+- **执行计划旁路采集（`explain` 层，全新）**：异步 `EXPLAIN` 采集真实执行计划，
+  解析 `type` / `key` / `possible_keys` / `rows` / `Extra` 列，得出三值索引有效性判定
+  `EFFECTIVE` / `FULL_INDEX_SCAN` / `NONE`。
+  - **绝不阻塞业务**：独立旁路线程 `whale-explain-sidecar`，业务路径零等待。
+  - **默认关闭**：`whale.audit.explain.enabled=false`，零线程、零连接、零 I/O。
+  - **四重保护**：采样阈值、令牌桶限流、指数退避熔断（连续失败 5 次开、
+    30s→300s 退避）、队列满即丢弃。
+  - **连接安全**：每次采集借连接后用 `try-with-resources` 归还并标记 read-only，
+    已验证 `activeCount` 归零。
+  - **只支持 MySQL/MariaDB**：PG/Oracle/SQLServer 不做"假装支持"，
+    配置后只计 `UnsupportedDialect`。
+  - **只对 SELECT 采集**：只读账号对 DML 发 `EXPLAIN` 必然失败，代码层面直接跳过。
+
+- **WH006 计划佐证降级（`whale.audit.explain.corroborate`，默认关闭）**：
+  计划确认索引有效时，把 WH006 从 **WARN 降为 INFO**，消除其静态判据的已知误报
+  （实测 `DATE(created_at) = '常量'` 会被 MySQL 下推为 `type=range, key=idx_created`，
+  索引实际有效）。
+  - **只降不删**：降级后仍然上报、仍然计数，只是日志级别变 INFO，**绝不删除违规**。
+  - **只有 `EFFECTIVE` 才降级**：`FULL_INDEX_SCAN` / `NONE` / 无证据一律保持 WARN。
+  - **悲观记忆（SF-3）**：某 SQL 曾观测到不走索引，则 30 分钟内即使后来采样到
+    走索引也不再降级 —— 一次成功不推翻曾经的坏计划。
+  - **证据脱敏**：`Violation.planEvidence` 只含 type / indexUsage / 索引名 /
+    估算行数 / 采样次数，**不含 SQL 文本与任何字面量**。
+
+- **`ViolationLevel.INFO`**：新增 INFO 级别（`INFO, WARN, ERROR, OFF`）。
+  降级后的违规需要它才能"退出告警规则但不消失"。
+
+- **`Violation.planEvidence`**：降级依据字段，未降级时为 `null`（不污染既有输出）。
+
+- **JMX 指标 `whale.audit:type=PlanMetrics,ds=<id>`**：20 个只读属性，
+  其中 `Downgraded` 是降级护栏（异常升高说明降级面失控）。
+  另有每 5 分钟周期的汇总日志。
+
+### Fixed
+
+- **降级会静默失效（BUILD 期发现的真 bug）**：`withFingerprint` 原实现对
+  "规则已自带 fingerprint"的违规直接返回原对象，导致有效级别根本没写进去 ——
+  结果是计数按 INFO 记、真正上报的对象却仍是 WARN。判据改为
+  "指纹无需补齐 且 级别无需改写 且 无证据要附"才复用原对象。
+
+- **INFO 日志被门禁误关（BUILD 期发现的真 bug）**：`ViolationReporter` 若沿用
+  `isWarnEnabled()` 做门禁再调 `info()`，当应用把 `whale.audit.violation` 配成
+  WARN 时门禁为真、日志却被丢弃 —— 违规真的消失，正是"只降不删"要防的。
+  改为 INFO 分支用 `isInfoEnabled()`，被关闭时退回 WARN 输出。
+
+- **悲观记忆 TTL 与计划缓存 TTL 不一致（设计缺陷，BUILD 期暴露）**：
+  设计承诺"记忆 TTL(30min) > 缓存 TTL(5min) ⇒ 缓存期内判断一致"，
+  但只在记忆 TTL 从**写入缓存时刻**起算时成立。反例：t=0 观测到无索引、
+  t=1700s 才写缓存，则记忆 1800s 到期而缓存活到 2000s，
+  中间 200s 同一份缓存计划会时而抑制、时而允许降级。
+  修法：`PlanCache.put()` 成功后对已存在的悲观记忆调用 `touch()` 对齐时间戳
+  （不创建条目、不改变"坏过"的事实）。
+
+### Changed
+
+- **`architecture.yaml` 新增 `explain` 层**：`allowed_imports: [api, config, cache, sql]`。
+  刻意禁止依赖 `rules`（规则层必须保持纯 AST、零 DB 依赖）与
+  `filter`/`metrics`/`governance`（避免反向依赖成环）。
+
+### Documentation
+
+- 使用手册新增 **§8 执行计划辅助审计**：配置项、降级判定规则、JMX 指标、
+  手动干预、安全注意事项、失败排查表、已知局限。
+- 新增 `docs/验证清单-真实MySQL-2026-10-22.md`：真实 MySQL 环境的分阶段验证
+  步骤（只读账号准备 → 第一阶段只采集 → 第二阶段开降级 → 误报核对 →
+  失败路径 → 已知局限）。
+- 新增 `docs/EXPLAIN-spike-2026-10-22.md`：技术验证报告（含实测数据：
+  `EXPLAIN` 热路径 0.33–0.85 ms/次、裸 `DriverManager` 连接 11.25 ms 等）。
+
+### Notes
+
+- **真实 MySQL 验证待补**：自动化测试已覆盖管线与判定逻辑，但涉及真实库的
+  取证项（`AC-1`..`AC-12` 中依赖真实执行计划的部分）尚未在真实 MySQL 上执行。
+  这部分**不影响默认行为**——本功能出厂即关闭（`enabled=false`、`corroborate=false`），
+  不开启时与 0.3.4 完全一致。真实库验证清单见
+  `docs/验证清单-真实MySQL-2026-10-22.md`。
+- **PG / Oracle / SQLServer 计划采集**、**DML 计划**、**基于计划的新规则**
+  （全表扫告警等）均为明确的 non-goal，不在本版本范围内。
+
 ## [0.3.4.0] - 2026-10-21
 
 ### Fixed
