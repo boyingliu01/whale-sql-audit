@@ -237,6 +237,13 @@ public final class PlanCache {
      * <p>过期条目<b>仍然会被移除</b>：留着只会占容量并让 {@link #get} 之后多走一次
      * 清理分支，没有理由为了「不计数」而连清理都不做（清理不计入 expirations）。</p>
      *
+     * <h3>为什么用 entrySet 遍历而不是 {@code map.get()}</h3>
+     * <p>底层 {@code LinkedHashMap} 是 {@code accessOrder=true} 的，<b>{@code get} 本身
+     * 就会把条目移到队尾</b>。若这里写 {@code map.get(planKey)}，等于在读取的同时刷新了
+     * LRU 顺序，与本方法「不刷新 LRU」的承诺矛盾。这个副作用在 {@code get} 的调用点
+     * 完全看不出来，极易被漏掉（本方法的 LRU 顺序测试就是为了钉住它）。
+     * 遍历 {@code entrySet()} 不改变访问顺序，因此改用它来取值。</p>
+     *
      * @param planKey 计划键，可为 null
      * @return 证据；未命中/已过期返回 null
      */
@@ -244,7 +251,7 @@ public final class PlanCache {
         if (planKey == null) {
             return null;
         }
-        PlanEvidence evidence = map.get(planKey);
+        PlanEvidence evidence = findWithoutTouchingLru(planKey);
         if (evidence == null) {
             return null;
         }
@@ -253,6 +260,22 @@ public final class PlanCache {
             return null;
         }
         return evidence;
+    }
+
+    /**
+     * 只读查找：不触发 {@code accessOrder} 的访问排序副作用。
+     *
+     * <p>{@code accessOrder=true} 的 {@code LinkedHashMap.get} 会重排条目，
+     * 所以这里显式遍历而非直接 {@code get}。容量上限默认 2000，线性扫描的成本
+     * 只在降级佐证路径上发生，可接受。</p>
+     */
+    private PlanEvidence findWithoutTouchingLru(String planKey) {
+        for (Map.Entry<String, PlanEvidence> e : map.entrySet()) {
+            if (planKey.equals(e.getKey())) {
+                return e.getValue();
+            }
+        }
+        return null;
     }
 
     /**
