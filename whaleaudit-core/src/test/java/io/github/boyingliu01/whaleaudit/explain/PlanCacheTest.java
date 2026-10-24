@@ -51,6 +51,153 @@ class PlanCacheTest { // NOPMD UseUtilityClass JUnit 测试类须可实例化且
     // 基本读写与计数
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // peek / peekByDigest：降级佐证（REQ-E7）专用只读通道
+    //
+    // 这两个方法与 get 的差别不是"实现细节"，而是**指标语义**：
+    // 它们被业务 SQL 的降级路径调用，若计入 hits/misses，
+    // 命中率指标反映的就不再是"采集复用率"，而是"规则触发了几次"。
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("peek 能读到已写入的证据")
+    void peekReturnsStoredEvidence() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        PlanEvidence value = evidence(clock, "sha256:a");
+        cache.put(KEY_A, value);
+
+        assertThat(cache.peek(KEY_A)).isSameAs(value);
+    }
+
+    @Test
+    @DisplayName("peek 不改变 hits/misses 计数（否则命中率指标会被规则触发次数污染）")
+    void peekDoesNotTouchCounters() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+        long hitsBefore = cache.getHits();
+        long missesBefore = cache.getMisses();
+
+        cache.peek(KEY_A);
+        cache.peek(KEY_B);
+
+        assertThat(cache.getHits()).as("peek 命中不应计 hits").isEqualTo(hitsBefore);
+        assertThat(cache.getMisses()).as("peek 未命中也不应计 misses").isEqualTo(missesBefore);
+    }
+
+    @Test
+    @DisplayName("peek 未命中和 null 键都返回 null")
+    void peekReturnsNullForMissingOrNullKey() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+
+        assertThat(cache.peek(KEY_B)).as("不存在的键").isNull();
+        assertThat(cache.peek(null)).as("null 键不应抛 NPE").isNull();
+    }
+
+    @Test
+    @DisplayName("peek 读到过期条目时返回 null 并清掉它（不留容量泄漏）")
+    void peekRemovesExpiredEntry() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+        assertThat(cache.size()).isEqualTo(1);
+
+        clock.advanceMillis(301_000L); // 默认 TTL 300s
+
+        assertThat(cache.peek(KEY_A)).as("过期条目应视为未命中").isNull();
+        assertThat(cache.size()).as("过期条目应被移除，避免占用 LRU 容量").isZero();
+    }
+
+    @Test
+    @DisplayName("peek 不刷新 LRU 顺序（窥视者不该挤掉在用的条目）")
+    void peekDoesNotRefreshLruOrder() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = new PlanCache(
+                ExplainConfig.builder().cacheMaxEntries(2).build(), clock);
+
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+        cache.put(KEY_B, evidence(clock, "sha256:b"));
+
+        // 窥视 A，但不应该让它变成"最近使用"
+        assertThat(cache.peek(KEY_A)).isNotNull();
+
+        // 写入 C 触发 LRU 淘汰：若 peek 刷新了顺序，被淘汰的会是 B
+        cache.put(KEY_C, evidence(clock, "sha256:c"));
+
+        assertThat(cache.peek(KEY_A)).as("A 是最久未真正使用的，应被淘汰（peek 不得刷新 LRU 顺序）").isNull();
+        assertThat(cache.peek(KEY_B)).as("B 应保留").isNotNull();
+    }
+
+    @Test
+    @DisplayName("peekByDigest 按指纹找到证据（调用方只有 digest，没有完整 key）")
+    void peekByDigestFindsEvidence() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        PlanEvidence value = evidence(clock, "sha256:a");
+        cache.put(KEY_A, value);
+
+        assertThat(cache.peekByDigest("sha256:a")).isSameAs(value);
+    }
+
+    @Test
+    @DisplayName("peekByDigest 同一指纹多份证据时取最后写入的那份")
+    void peekByDigestPrefersLatestWrite() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        // 同一 digest、不同 schemaVersion → 两个不同 key
+        PlanEvidence older = evidence(clock, "sha256:a");
+        PlanEvidence newer = evidence(clock, "sha256:a");
+        cache.put("mysql|sha256:a|s1|c1", older);
+        cache.put("mysql|sha256:a|s2|c1", newer);
+
+        assertThat(cache.peekByDigest("sha256:a"))
+                .as("应返回最后写入的那份（最新观测）")
+                .isSameAs(newer);
+    }
+
+    @Test
+    @DisplayName("peekByDigest 无匹配或 null 时返回 null")
+    void peekByDigestReturnsNullWhenAbsent() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+
+        assertThat(cache.peekByDigest("sha256:nope")).as("无匹配").isNull();
+        assertThat(cache.peekByDigest(null)).as("null 指纹不应抛 NPE").isNull();
+    }
+
+    @Test
+    @DisplayName("peekByDigest 遇到过期证据返回 null 并移除")
+    void peekByDigestRemovesExpiredEvidence() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+
+        clock.advanceMillis(301_000L);
+
+        assertThat(cache.peekByDigest("sha256:a")).as("过期证据应视为未命中").isNull();
+        assertThat(cache.size()).as("过期证据应被移除").isZero();
+    }
+
+    @Test
+    @DisplayName("peekByDigest 不改变 hits/misses 计数")
+    void peekByDigestDoesNotTouchCounters() {
+        TickingClock clock = new TickingClock();
+        PlanCache cache = newCache(clock);
+        cache.put(KEY_A, evidence(clock, "sha256:a"));
+        long hitsBefore = cache.getHits();
+        long missesBefore = cache.getMisses();
+
+        cache.peekByDigest("sha256:a");
+        cache.peekByDigest("sha256:nope");
+
+        assertThat(cache.getHits()).isEqualTo(hitsBefore);
+        assertThat(cache.getMisses()).isEqualTo(missesBefore);
+    }
+
     @Test
     @DisplayName("put 后 get 命中；miss 与 hit 计数可观测")
     void putThenGetHits() {

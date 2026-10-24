@@ -21,7 +21,26 @@ All notable changes to whaleAudit will be documented in this file.
   解析一旦宽松，门禁就会拿错误的声明去比对代码，得出"全部合规"的假结论——比没有门禁更危险。
 - **`ArchitectureDeclarationParserTest`（13 例）**：覆盖上述 fail-closed 契约。
 
+### Added（自动化测试补强）
+
+补齐此前只被集成测试间接覆盖、或完全没有测试的关键路径。全部使用真实装配，不 mock 内部协作方。
+
+- **`StatementEvaluatorTest`（12 例）**：覆盖「参数化 → 缓存 → 规则 → 处置」链路。
+  重点钉住两条最容易写错、出错后最难发现的不变量：
+  缓存命中路径的正确性，以及 `nodeTypes` 预过滤 / 规则禁用 / 级别 OFF 的跳过判定。
+- **`ViolationDisposerTest`（9 例）**：覆盖处置收口点的三条核心判定——
+  **PROD 恒不阻断**（G1 fail-closed 安全约束）、shadow 模式只观测、BASELINE 模式下
+  处于 `baseline` 阶段规则的 ERROR 封顶为 WARN，以及「首个阻断形成后仍继续遍历」。
+- **`PlanCacheTest` 新增 10 例**：`peek()` / `peekByDigest()` 此前**完全没有测试**。
+  这两个方法是降级佐证（REQ-E7）专用的只读通道，语义与 `get` 不同。
+
 ### Fixed
+
+- **`PlanCache.peek()` 违反自身的 LRU 承诺**（由上述新增测试发现）：
+  方法 Javadoc 明确写「不刷新 LRU 顺序」，但底层 `LinkedHashMap` 是
+  `accessOrder=true` 的，**`get` 本身就会把条目移到队尾**——实现在读取的同时
+  刷新了 LRU 顺序。后果是窥视者会把条目顶到队尾，挤掉真正在用的缓存条目。
+  改为遍历 `entrySet()` 取值（不改变访问顺序），并补测试钉住该语义。
 
 - **`explain` 层两处越层依赖**（由新门禁首次运行时发现，此前存在了一整个版本无人察觉）：
 
