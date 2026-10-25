@@ -35,3 +35,4 @@ replay_pid*.log
 # 代码的既有复杂度，不是本项目改动引入的（已登记在 .ccn-baseline.json）。
 node_modules/
 commit-msg.txt
+cm*.txt
