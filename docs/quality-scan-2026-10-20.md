@@ -30,10 +30,10 @@
 **但它有三类性质完全不同的欠账**，需要分开处理：
 
 1. **一处真实的规则漏判盲区（P0）**：`WITH` 子句（CTE）和 `MERGE` 语句整体不进规则遍历，而且**连 unknownNodes 观测信号都没有**。这意味着一个写了 `WITH x AS (SELECT * FROM t) SELECT id FROM x` 的 SQL 会被完全静默放过——日志上看起来"已检查"，实际上规则从未执行。这与已经修掉的 issue #12 属于同一性质（漏报比误报危险），但面积更大。
-2. **一处演示可信度缺陷（P1）**：demo 命令行传错场景名时，**不报错、不跑任何场景、仍打印"全部场景断言通过"、退出码 0**。这是参赛演示材料的直接风险点。
-3. **一大片收尾欠账（P2/P3）**：文档版本号与测试计数全部过期（手册还停在 0.3.1.0、jar 名还写 0.3.0）、main 与参赛镜像 rdc 分叉、4 份参赛材料只存在于 rdc、`v0.3.2.0` tag 缺失、issue #11 立了项没动。这些不影响组件跑，但直接影响参赛材料与开源交付的完整度。
+2. **一处演示可信度缺陷（P1）**：demo 命令行传错场景名时，**不报错、不跑任何场景、仍打印"全部场景断言通过"、退出码 0**。这是对外演示材料的直接风险点。
+3. **一大片收尾欠账（P2/P3）**：文档版本号与测试计数全部过期（手册还停在 0.3.1.0、jar 名还写 0.3.0）、main 与镜像分支 rdc 分叉、4 份对外演示材料只存在于 rdc、`v0.3.2.0` tag 缺失、issue #11 立了项没动。这些不影响组件跑，但直接影响对外交付的完整度。
 
-**给决策者的一句话**：组件本体可以放心用（shadow 模式下零风险），但**PR 里那句"覆盖 Java+Druid 程序侧 SQL"需要补一句 CTE/MERGE 不在覆盖范围内**，否则是过度承诺；参赛材料必须在提交前补齐并修正。
+**给决策者的一句话**：组件本体可以放心用（shadow 模式下零风险），但**PR 里那句"覆盖 Java+Druid 程序侧 SQL"需要补一句 CTE/MERGE 不在覆盖范围内**，否则是过度承诺；对外演示材料必须在提交前补齐并修正。
 
 ---
 
@@ -152,17 +152,18 @@
 
 ## 4. 实测证据索引
 
-| 证据 | 位置 |
+| 证据 | 说明 |
 |---|---|
-| 全量构建日志（含 478 例明细） | `.scan/verify-full.log` |
-| 引擎 AST 实验结果 A（规则形态覆盖） | `.scan/scratch-engine/out2.txt` |
-| 引擎 AST 实验结果 B（CTE/MERGE/方言） | `.scan/scratch-engine/out3.txt` |
-| 静态分析原始结果（131 项） | `.scan/scratch-lead/lint/lint-full.json` |
-| demo `scenario99` 静默通过（关键证据） | `.scan/scratch-lead/demo-scenario99.log` |
-| demo `scenario5` 单场景重放正常 | `.scan/scratch-lead/demo-scenario5.log` |
-| demo 全场景实跑 | `.scan/scratch-demo/run-all.log` |
+| 全量构建日志（含 478 例明细） | 临时文件，**未入库**；复现方式见本文 §4 与 README §7 |
+| 引擎 AST 实验结果 A（规则形态覆盖） | 结论已固化为 `RuleSupportParityTest` 与各规则用例集 |
+| 引擎 AST 实验结果 B（CTE/MERGE/方言） | 结论已固化为 `CteTraversalTest` / `MergeTraversalTest` / `ReturningStarTest` |
+| 静态分析原始结果（131 项） | 该 131 项已全部清零，现状见 `docs/静态代码告警清零实践指南-2026-10-20.md` |
+| demo `scenario99` 静默通过（关键证据） | 已固化为 `DemoScenarioArgsTest`（未知场景名必须报错而非静默跳过） |
+| demo `scenario5` 单场景重放正常 | 复现：`java -jar whaleaudit-demo/target/whaleaudit-demo-<VERSION>.jar scenario5` |
+| demo 全场景实跑 | 复现：`java -jar whaleaudit-demo/target/whaleaudit-demo-<VERSION>.jar` |
 
-> 注：`.scan/` 为本次扫描的临时证据目录，未入库。需要长期留存的证据建议挑选后移入 `docs/`。
+> 注：原始证据文件是本次扫描的临时产物，**未入库**（日志/快照体积大且不可复用，
+> 其结论均已固化为上表所列的自动化测试）。
 
 ---
 

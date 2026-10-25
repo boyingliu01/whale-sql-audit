@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.3.3.0（dialog-survey 验证 + RETURNING 解析恢复）· 更新日期：2026-10-20
+> 版本：0.4.3.0（技术债清理 + 覆盖率棘轮上调）· 更新日期：2026-10-25
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.3.3/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.4.3/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.3.3.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.4.3.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.3.3</version>
+    <version>0.4.3</version>
 </dependency>
 ```
 
@@ -68,8 +68,8 @@ mvn install -DskipTests
 # 构建 demo 后运行：6 个场景全部自动断言，失败退出码非 0
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar            # 全部 6 场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.3.3.jar scenario5  # 只看治理流程
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.4.3.jar            # 全部 6 场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-0.4.3.jar scenario5  # 只看治理流程
 ```
 
 退出码语义：`0`=全部断言通过；非 `0`=失败。拼错场景名会明确报错并列出
@@ -188,7 +188,7 @@ whale.audit.rule.WH001.tableWhitelist=t_log,t_history   # 表白名单（逃生�
 whale.audit.rule.WH005.maxOffset=10000     # 规则参数（示例：深分页阈值）
 ```
 
-热加载：外部配置文件 30s 自动检测；也可 JMX 调 `Metrics` MXBean 的 `reload()` 立即生效。
+热加载：外部配置文件 30s 自动检测；也可在代码中调 `WhaleAuditFilter.reload()` 立即生效（**JMX 未暴露该操作**）。
 
 ### 4.5 规则清单（WH001–WH008）
 
@@ -293,8 +293,13 @@ off 模式下调用 `setRuleGovernance(...)` 设置 `baseline`/`enforced` 会**�
 
 | ObjectName | 用途 |
 |---|---|
-| `whale.audit:type=Metrics,ds=<dsId>` | 指标 + `reload()` 手动热加载 |
+| `whale.audit:type=Metrics,ds=<dsId>` | 指标（只读属性）+ `logSummary()`（立即输出一次汇总日志） |
 | `whale.audit:type=Governance,ds=<dsId>` | 治理四步操作（§5） |
+
+> **JMX 上没有热加载操作。** `AuditMetricsMXBean` 只暴露只读属性与 `logSummary()`，
+> 不提供 `reload()`。热加载请调用 Java API `WhaleAuditFilter.reload()`
+> （外部配置文件另有 30s 定时检测自动触发）。
+> 计划采集（`explain.*`）的配置**不支持热加载**，修改后需重建数据源。
 
 多数据源靠 `whale.audit.dataSourceId` 区分（默认 `default`）；JMX 注册失败自动降级为仅周期日志，不影响业务。
 
@@ -401,8 +406,12 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 
 ### 8.3 配置项
 
-全部键都可放在 `connectProperties`（Druid）或 `whale.audit.*` 配置文件中。
-键名统一前缀 `whale.audit.explain.`，**多词用中划线**（不是驼峰）。
+> ⚠️ **这一类键只从 JDBC 连接参数（Druid `connectProperties`）读取。**
+> 放进 `whale-audit.properties` 或外部配置文件**不会生效**，且不会报错。
+> 另外它们**不支持热加载**：计划采集在数据源 `init()` 时整体装配，之后不再读取配置，
+> 修改后必须重建数据源。
+>
+> 键名统一前缀 `whale.audit.explain.`，**多词用中划线**（不是驼峰）。
 
 | 键 | 默认值 | 说明 |
 |---|---|---|
@@ -417,10 +426,15 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | `whale.audit.explain.negative-memory-ttl-seconds` | `1800` | 悲观记忆有效期（30 分钟），**必须 > cache-ttl-seconds** |
 | `whale.audit.explain.max-tracked-fingerprints` | `10000` | 指纹表容量上限 |
 
-> **配置校验是 fail-fast 的**：若 `negative-memory-ttl-seconds <= cache-ttl-seconds`，
-> 装配阶段直接抛 `IllegalArgumentException` 而**不做运行期"智能修正"**。
-> 理由：这个约束保证"缓存存活期内悲观记忆一定存活"（否则同一份缓存计划会
-> 时而抑制、时而允许降级）。静默修正会让运维以为自己配的值生效了。
+> **TTL 约束不放宽，但失败方式是 fail-open 而非启动失败**：
+> 若 `negative-memory-ttl-seconds <= cache-ttl-seconds`，装配阶段会抛
+> `IllegalArgumentException`，但该异常被 `PlanCollectorFactory.assemble()` 捕获，
+> **最终结果是「计划采集降级为不采集」+ 一行 WARN 日志**，数据源正常启动。
+> 理由：计划采集是旁路能力，任何装配异常都不得打断 Filter 初始化（HC-1 fail-open）。
+>
+> 这个约束保证「缓存存活期内悲观记忆一定存活」（否则同一份缓存计划会
+> 时而抑制、时而允许降级）。**排查方式**：若开启了 `enabled=true` 却看不到
+> `PlanMetrics` MBean，先搜日志中的「装配失败」。
 
 **两个开关是分开的**，这是刻意的：
 
@@ -495,14 +509,14 @@ whaleAudit violation | ruleId=WH006 | level=INFO | fingerprint="..." | dbType=my
 
 | 操作 | 方式 |
 |---|---|
-| 全局停用采集 | `whale.audit.explain.enabled=false` 后调 `reload()`（热生效） |
-| 只停降级、保留采集 | `whale.audit.explain.corroborate=false` 后调 `reload()` |
+| 全局停用采集 | `whale.audit.explain.enabled=false`，**重建数据源**（不支持热加载） |
+| 只停降级、保留采集 | `whale.audit.explain.corroborate=false`，**重建数据源**（不支持热加载） |
 | 立即清除悲观记忆 | **本版本未暴露 JMX 操作**，等 TTL（默认 30 分钟）自然过期 |
 
 > **关于"立即清除悲观记忆"**：设计里预留了 `clearNegativePlanningMemory()`
 > 这个入口，但当前 `PlanMetricsMXBean` 只暴露**只读属性**，没有操作方法
 > （写操作会给审计组件开一个"运行期改判定行为"的口子，需要单独评审）。
-> 因此确认某条 SQL 已修好时，实际做法是：把 `corroborate` 关掉再打开，
+> 因此确认某条 SQL 已修好时，实际做法是：重建数据源（让悲观记忆随采集整体重建），
 > 或等 30 分钟 TTL 过期。`NegativePlanMemory.clear()` / `clear(digest)` 的
 > 能力已在代码中就绪，后续接入 JMX 即可用。
 

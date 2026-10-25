@@ -1,27 +1,104 @@
 # whaleAudit
 
-> **参赛说明**：本仓库（whale-sql-audit）为公司研发云「代码之美」竞赛参赛作品——SQL 质量实时扫描工具，用于解决「众智解难」中的问题：<https://dc.internal.invalid/qa/90>。
+[![Java 8+](https://img.shields.io/badge/Java-8%2B-blue.svg)](#环境要求)
+[![Druid 1.2.25](https://img.shields.io/badge/Druid-1.2.25-orange.svg)](#环境要求)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 
-Druid Filter 形态的 SQL 审计组件：在连接池 filter 链中对**程序侧 SQL** 做 AST 级企业 SQL 编码规范检查（WH001–WH008）。
-warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException（阻断）。与 WallFilter 并存互补。
+> **把 SQL 规范检查从「代码评审时靠人看」变成「运行时由连接池自动拦」。**
 
-> **0.4 新增：结合执行计划的慢 SQL 审计（默认关闭）**
->
-> 除静态 AST 判据外，0.4 起可**旁路异步采集真实执行计划**（`EXPLAIN`），
-> 用于消除 WH006 的已知误报：WH006 只要看到 WHERE 里"列被函数包裹"就报 WARN，
-> 但实测 `WHERE DATE(created_at) = '常量'` 会被 MySQL 优化器下推为
-> `type=range, key=idx_created` —— 索引**实际有效**，属误报。
->
-> 开启后，当计划确认索引有效时把该违规 **WARN → INFO**（**只降不删**：
-> 仍然上报、仍然计数，只是级别降低）。**默认 `enabled=false` / `corroborate=false`，
-> 零线程、零连接、零 I/O**，不开启时与 0.3.x 行为完全一致。
->
-> - **仅支持 MySQL / MariaDB**；PG / Oracle / SQLServer 明确不支持（不做"假装支持"）。
-> - 只在旁路线程执行，业务路径零等待；有阈值/限流/熔断/队列丢弃四重保护。
-> - **建议先 `enabled=true` 只观察、确认无误后再 `corroborate=true` 开降级**。
-> - 详见使用手册 **§8 执行计划辅助审计**（配置、指标、降级规则、失败排查、安全注意事项）。
+whaleAudit 是一个 **Druid Filter 形态的 SQL 审计组件**：挂在连接池 filter 链上，
+对**程序侧真实执行的 SQL** 做 AST 级规范检查（WH001–WH008），
+在脏 SQL 到达数据库**之前**就把它拦住或记录下来。
 
-**使用手册（安装/接入/开关/治理四步/排障）：`docs/whaleaudit-使用手册.md`**——在别的项目接入时从这里开始。
+```java
+stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
+// 抛出 SQLException: vendorCode=93001, SQLState=WA001
+// 消息含 WH001 + 参数化指纹，直接指到出问题的代码位置
+```
+
+## 为什么不用静态代码扫描？
+
+| | 静态扫描（Sonar/PMD/自定义规则） | whaleAudit |
+|---|---|---|
+| 检查对象 | **源码里的 SQL 字符串字面量** | **运行时真正执行的 SQL**（含 MyBatis 动态拼接、字符串拼装、ORM 生成） |
+| 拼接 SQL | ❌ 看不到真实语句 | ✅ 拿到的是拼好的完整 SQL |
+| 阻断能力 | ❌ 只能事后报 | ✅ 可在执行前抛异常阻断 |
+| 误报治理 | 只能改代码或加白名单 | ✅ shadow 影子模式 + 分阶段治理（见下方「四步收敛」） |
+
+静态扫描管不到的那些 SQL——`StringBuilder` 拼的、MyBatis `<if>` 动态拼的、ORM 生成的——
+恰恰是线上最危险的部分，因为它们**绕过了所有代码评审**。whaleAudit 工作在连接池这一层，
+拿到的是已经拼装完成、即将发送给数据库的那条语句。
+
+## 30 秒接入
+
+如果你用 Druid，只有两步：
+
+```properties
+# 1. 加依赖（Java 8+ 运行时均可）
+#    io.github.boyingliu01:whaleaudit-core:0.4.3
+
+# 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
+druid.filters=stat,whaleAudit,wall
+```
+
+**出厂默认 `shadow=true`（只观测、不阻断）**，接入后行为可控、零风险。
+观察一段时间确认无误后，再按「四步收敛」逐个规则开启阻断。
+
+完整的接入方式（Spring Boot / `@Bean` / 非 Spring）、配置项、排障手册：
+**[`docs/whaleaudit-使用手册.md`](docs/whaleaudit-使用手册.md)** ← 在别的项目接入时从这里开始。
+
+## 四步收敛：不让存量不合规 SQL 一次打死你
+
+存量系统里不合规 SQL 动辄上万条，全量阻断等于让业务停摆。whaleAudit 的设计前提是
+**渐进式收敛**，每一步都可停在原地观察：
+
+| 步骤 | 动作 | 配置 |
+|---|---|---|
+| 1️⃣ 先告警 | 所有规则只打 WARN、不阻断，先看清存量有多大 | `governance.mode=baseline` |
+| 2️⃣ 归并 | 按规则类型聚合当前告警数，拍基线快照 | JMX `Governance` 的 `captureBaseline()` |
+| 3️⃣ 清除 | 逐类型改 SQL，增量归零即视为「该类已清除」 | JMX rollup 看增量 |
+| 4️⃣ 阻断 | 对已清除的类型单独开启阻断，其余继续只告警 | `setRuleGovernance(ruleId, "enforced")` |
+
+关键约束：**prod 环境恒不真实阻断**（`env=prod` 强制 `shadow=true`）。
+生产上违规只会变成 ERROR 级**观测**，不会拦住业务；真实阻断只在 dev/test 生效。
+这条 fail-closed 规则写在代码里，不靠配置纪律保证。
+
+## 能力一览
+
+- **8 条规则**：无 WHERE 的 UPDATE/DELETE、裸 `SELECT *`、JOIN 缺 ON、LIKE 前导通配符、
+  深分页、WHERE 列被函数包裹、IN/ANY/ALL 子查询、OR 连接条件。
+  默认级别 WH001/WH003=error，其余 warn，WH008=off。
+- **三种处置**：WARN 记日志（带 5 分钟窗口限流）、shadow 计数、ERROR 抛 93001/WA001 阻断。
+- **与 WallFilter 互补**：whaleAudit 管「SQL 写得规范不规范」，wall 管「注入攻击」，
+  职责不重叠。建议链序 `stat,whaleAudit,wall`。
+- **3 级配置覆盖**：classpath → 外部文件（热加载 30s 检测）→ JDBC 参数。
+- **JMX 指标**：命中率、解析失败率、**审计盲区计数**（`UnknownNodeCounts` / `CallbackCoverageGapCount`）。
+  最后两个是本项目最特别的地方——它不只报「发现了什么」，还报「**没看到什么**」。
+- **0.4 新增（默认关闭）**：旁路采集 `EXPLAIN` 执行计划，用真实索引使用情况消除 WH006 误报
+  （WARN→INFO，只降级不删除）。**仅支持 MySQL/MariaDB**，默认零线程零连接零 I/O。
+
+## 诚实的边界
+
+这个工具**不宣称**能覆盖一切，文档里也照实写：
+
+- 只覆盖 **Druid 连接池的程序侧 SQL**。原生 JDBC 直连、CLI、存储过程内部 SQL、
+  定时任务/ETL 走别的通道，需要线下审查补偿。
+- 已知语法盲区（CTE / MERGE / RETURNING 多数已修复，但 **DELETE 的 `RETURNING *`、
+  表值函数 / LATERAL** 仍未检查）明确列在 README 下方，并给出观测信号。
+- 「零告警」**不等于**「SQL 完全合规」——盲区部分的 SQL 没有被检查过。
+
+> 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
+> 所以本项目把「没检查到什么」也做成了一等公民指标。
+
+## 文档导航
+
+| 文档 | 用途 |
+|---|---|
+| [使用手册](docs/whaleaudit-使用手册.md) | 安装、接入、开关、治理、排障——**接入方从这里开始** |
+| [设计-执行计划慢SQL审计](docs/设计-执行计划慢SQL审计-2026-10-22.md) | 0.4 执行计划能力的完整设计 |
+| [CONTEXT.md](CONTEXT.md) | 项目上下文与决策记录 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发、本地门禁怎么跑 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本变更历史 |
 
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
@@ -37,16 +114,19 @@ warn 记日志（观测）、shadow 计数（灰度）、error 抛 SQLException�
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.3.3</version>
+  <version>0.4.3</version>
 </dependency>
 ```
 
 Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变，无需改动。
 <!-- legacy-refs:end -->
 
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，CI 可跑）。
+### 环境与模块
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
   - commons-lang3 说明：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
-- Java 版本：编译 target 1.8，任意 ≥8 运行时可用（CI 上以 JDK21 验证）。
+- Java 版本：编译 target 1.8，任意 ≥8 运行时可用（本地以 JDK 21 验证）。
+- 质量保障：**本地 XP-Gate 门禁**驱动（静态分析 / 重复代码 / 复杂度 / 覆盖率 / 架构分层），
+  不依赖托管 CI。详见 [§7 测试与构建](#7-测试与构建)。
 
 ## 1. Quick Start
 
@@ -174,6 +254,13 @@ try {
 三级覆盖（低 → 高）：classpath `whale-audit.properties` → 外部文件（系统属性 `whale.audit.config.path` 指定）→ JDBC 参数同名键。
 非法值 fail-fast 拒绝启动；热加载失败保留旧配置。
 
+> **例外：`whale.audit.explain.*` 只从 JDBC 连接参数（`ConnectProperties`）读取**，
+> 放进 `whale-audit.properties` 或外部配置文件**不会生效**。
+> 且这一类键**不支持热加载**，修改后需重建数据源。原因：计划采集在 `init()` 时整体装配，
+> 之后不再读取配置。另外 TTL 约束（`negative-memory-ttl-seconds` 必须严格大于
+> `cache-ttl-seconds`）违规时，装配会捕获异常并降级为「不采集」+ WARN 日志，
+> 而**不是**启动失败——请留意日志中的 `装配失败`。
+
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `whale.audit.enabled` | `true` | 全局 kill switch；`false` 热生效直接放行（观测期误伤止血） |
@@ -197,6 +284,7 @@ try {
 | `whale.audit.config.path`（系统属性） | — | 外部配置文件路径（热加载来源） |
 | `whale.audit.explain.enabled` | `false` | **执行计划采集总开关**（0.4 新增）；`false` 时零线程/零连接/零 I/O |
 | `whale.audit.explain.corroborate` | `false` | **WH006 计划佐证降级开关**（0.4 新增）；`true` 才把确认误报的 WH006 降为 INFO |
+| `whale.audit.explain.dialect` | `mysql` | 计划的方言标识（小写）；当前仅 MySQL/MariaDB 支持采集 |
 | `whale.audit.explain.sample-threshold` | `10` | 同 SQL 模板观测多少次后开始采样计划 |
 | `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多 `EXPLAIN` 次数 |
 | `whale.audit.explain.queue-size` | `1024` | 采样队列容量（满即丢弃并计数） |
@@ -214,7 +302,12 @@ MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）�
 ### JMX
 
 ObjectName：`whale.audit:type=Metrics,ds=<dataSourceId>`（多数据源不冲突）；注册失败降级为仅周期日志，不阻断。
-MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（`reload()` 可经 JMX 显露为手动热加载入口）。
+MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（三段只读属性视图 +
+唯一操作 `logSummary()`，立即输出一次周期汇总日志）。
+
+> **JMX 上只有只读属性与 `logSummary()`，不提供热加载操作。**
+> 热加载请调用 Java API `WhaleAuditFilter.reload()`（外部配置文件 30s 定时检测也会自动触发）。
+> 计划采集（`explain.*`）的配置**不支持热加载**，修改后需重建数据源。
 
 **执行计划指标（0.4 新增，仅 `explain.enabled=true` 时注册）**：
 ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
@@ -235,7 +328,7 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 | `NegativeCacheHits` | 负缓存命中数 |
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
 | `InternalErrorCount` | 审计器内部异常（fail-open 同步计数，应恒为 0） |
-| `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符；mysql 裸版本串如 `5.6.51` 自 0.3.1 正常匹配）。处置 playbook 见使用手册 §6.2.1 |
+| `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符；mysql 裸版本串如 `5.6.51` 自 0.3.1 正常匹配）。处置 playbook 见使用手册 §6.2「`ProbeMismatchCount` 告警处置 playbook」 |
 | `UnknownNodeCounts` | 遍历未下钻的 AST 节点类型计数（G4）。0.3.1 起普通 `FROM t` 表源与 `SQLIntervalExpr` 不再计入——**语义变更，非 0 即告警类看板请重拍基线（升级后该指标预期趋近 0，请将其告警基线重置为新稳态）**；语义与分类表见使用手册 §6.2.1（与代码白名单双向锁定） |
 
 周期汇总日志：5 分钟一次（`whaleAudit metrics[ds=...]` 单行全量）。
@@ -301,7 +394,8 @@ mvn -pl whaleaudit-demo test
 # 全模块安装
 mvn install -DskipTests
 
-# 覆盖率（core，jacoco 0.8.12）：行/分支覆盖率报告，不设硬阈值
+# 覆盖率门禁（core：行 ≥85% / 分支 ≥70%；demo：行 ≥80% / 分支 ≥60%）
+# 阈值在 pom.xml 的 jacoco check 规则中强制，不达标则构建失败
 mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
