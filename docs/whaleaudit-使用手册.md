@@ -314,13 +314,25 @@ off 模式下调用 `setRuleGovernance(...)` 设置 `baseline`/`enforced` 会**�
 
 | 指标 | 关注点 |
 |---|---|
+| `TotalEvaluations` | 审计过的语句总数。**判断其它计数是否有意义的分母**：为 0 说明审计没生效（查配置与 filter 装配） |
 | `ViolationCounts`（键 `ruleId\|level`） | 各规则违规量 |
 | `ShadowCount` / `BlockedCount` | 影子观测数 / 真实阻断数 |
 | `ParseFailRate` | **> 5% 是覆盖率塌缩信号**，需排查方言或 SQL 兼容性 |
+| `ParseFailCount` / `ParseRecoveredCount` | 解析失败数 / 解析恢复数（互斥结局，详见下方说明） |
 | `CallbackCoverageGapCount` | 非 0 = 有 SQL 取不到，存在审计盲区 |
 | `InternalErrorCount` | 应恒为 0 |
 | `ProbeMismatchCount` | 配置方言与真实库不符（如配 mysql 实连 oracle） |
 | `UnknownNodeCounts` | 非 0 = 遍历遇未下钻节点（0.3.1 起语义已收窄，详见 §6.2.1） |
+
+> **`ParseRecoveredCount` 怎么读**：它记录「直接解析失败 → 剥离顶层 `RETURNING`
+> 后重试成功」的次数。和 `ParseFailCount` 是**互斥的两个结局**——同一条语句
+> 先尝试恢复，恢复成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`，
+> 所以两者不会同时增长。
+>
+> 该值**稳定非 0 不是故障**：说明业务里确实存在 `DELETE ... RETURNING` 形态
+> （PG 生态里 Prisma / Hibernate 的 delete 常用，Druid 1.2.25 的 PG 方言不支持）。
+> 但要知道审计此时**在依赖恢复路径**：若某天升级 Druid 后该值不降反升，
+> 说明恢复逻辑没跟上新语法，需复核。
 
 #### 6.2.1 `UnknownNodeCounts` 指标语义与处置口径（0.3.1 起）
 
