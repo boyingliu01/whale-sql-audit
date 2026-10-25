@@ -20,7 +20,7 @@ mvn -B -ntp verify
 mvn -B -ntp -pl whaleaudit-core test
 ```
 
-全部测试必须通过才可合并。当前测试基线见 README（core 557 + demo 9）。
+全部测试必须通过才可合并。**测试数量不在文档中写死**（历史数字腐化见技术债评估 D-02），权威数字以 `mvn test` 的控制台汇总为准。
 
 ## 3. 项目结构
 
