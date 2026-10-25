@@ -64,16 +64,30 @@
 ## 五、远端同步状态
 
 `origin`（GitHub）与 `rdc`（研发云 gitea）**均已同步**，本地/双远端指向同一提交。
+`v0.4.3.0` tag 与 GitHub Release 均已发布，tag 指向 `ecd723d`（含文档修正后的版本）。
 
 > 历史教训：rdc 曾落后 19 个提交（0.4.0.0~0.4.2.0 三个版本未推），原因是推送时
 > 内网凭据过期。**推送 rdc 后要核对，别只看命令返回值**：曾有推送实际成功、
 > 但 `git push` 因传输结束后读响应报 `SSL unexpected eof` 而返回非 0 的情况。
 > 判断真实状态用 `git ls-remote rdc main refs/tags/<tag>`，而不是退出码。
+> rdc 推送偶发 `Authentication failed`（凭据缓存重读），**直接重试即可成功**，
+> 不要当成权限问题去改配置。
+
+> **tag 要打在文档修正之后**：`v0.4.3.0` 初次创建时指向 `1df1fa2`，而该提交里的
+> README/手册仍含「`$(cat VERSION).jar` 拼不出真实 jar 名」的错误命令——
+> **照 tag 检出的人会踩到已修掉的坑**。发布前用
+> `git show v<tag>:README.md` 抽查关键内容，别只看 tag 是否指向 HEAD。
+> 移动 tag 前先确认该版本**尚无 Release**（`gh release list`），否则会破坏已发布产物。
 
 ## 六、已知边界与限制
 
-1. **真实 MySQL 验证未完成**。`docs/验证清单-真实MySQL-2026-10-22.md` 中
-   `AC-1..AC-12` 依赖真实库的取证项尚未执行。不影响默认关闭态行为。
+1. **真实 MySQL 验证未完成，35 项全部未执行**（不是"部分完成"）。
+   `docs/验证清单-真实MySQL-2026-10-22.md` 的取证项分四类无法在本地覆盖：
+   ① H2 与 MySQL 优化器不同（`type`/`key` 形状不可替代）；
+   ② 本地无用户权限体系，验不了"只读账号 DML 必须 1142"这条安全边界；
+   ③ P99 无劣化 / 连接池 10 分钟无泄漏 / 熔断真实恢复属运行时行为，mock 出来的"通过"证明不了生产；
+   ④ 验收的定义就是在目标环境验证。
+   **结论：可内部试用，不可正式验收。** 默认关闭态零影响，不影响现有行为。
 2. **CI 不可用**（GitHub 账户计费问题，非代码问题）。质量门禁靠本地 XP-Gate。
 3. **Gate 6 (archlint) 对 Java 空转**（上游缺陷 xp-gate#590）：
    171 个 `.java` 只分析 1 个却给 10.0 满分。**架构合规要看 `ArchitectureConstraintTest`，
@@ -103,8 +117,14 @@
 mvn -B -ntp verify                                          # 942 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
-npx xp-gate gate-3                                          # CCN ratchet
+mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
+                                                            # 文档⇄代码同源（分类表 / 指标 / 阈值 / 版本号）
+npx xp-gate gate-3                                          # CCN ratchet（无源码改动时 SKIP 属正常）
 ```
+
+**文档数字不要手写**：覆盖率阈值、版本号这类"写错也不报错"的数字已由
+`DocNumericConsistencyTest` 锁到 pom / VERSION 上。新增历史版本引用或第三方依赖
+版本号时，登记到该测试的 `ALLOWED_NOT_PROJECT_VERSION`，否则会被判为过期版本。
 
 覆盖率水位在 `pom.xml` 的 `coverage.line.minimum` / `coverage.branch.minimum`
 （当前 0.91 / 0.81）。**上调水位时先在下方留余量**，语义是「不许明显倒退」。`java` 改动必须先 `git add`。
