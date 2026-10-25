@@ -65,7 +65,7 @@ All notable changes to whaleAudit will be documented in this file.
 
 | 指标 | 0.4.2.0 | 0.4.3.0 |
 |---|---|---|
-| core 测试数 | 884 | **923** |
+| core 测试数 | 884 | **926** |
 | core 行覆盖 | 90.51% | **91.6%** |
 | core 分支覆盖 | 80.98% | **82.79%** |
 | 未覆盖分支 | 337 | **305** |
@@ -118,9 +118,57 @@ All notable changes to whaleAudit will be documented in this file.
 - TTL 约束的 fail-open 行为、G1（prod 强制 shadow）fail-fast、
   `PlanCollectorFactory` 装配异常降级为不采集——均已对照源码确认。
 
+### Fixed（文档中「照着做会失败」的三处）
+
+这三处的共同点是：**照着文档操作会失败，而文档本身不报错**。
+
+- **README 与使用手册的运行命令拼不出真实 jar 名**。命令写的是
+  `whaleaudit-demo-$(cat VERSION).jar`，但 `VERSION` 是四段式（`0.4.3.0`）、
+  jar 是三段式（`0.4.3.jar`），照抄会得到 `No such file`。改为
+  `V=$(cut -d. -f1-3 VERSION)` 后取用，并已实跑 `scenario1` 验证退出码 0。
+  使用手册两处写死的 `0.4.3.jar` 同步改为同一写法，避免下次升版本再腐化。
+
+- **README 的覆盖率阈值是旧的**：仍写「core 行 ≥85% / 分支 ≥70%」，而 pom 已是
+  0.91/0.81。这正是接入方判断「我的改动会不会挂」的依据——阈值写小会让人以为
+  86% 就够，本地过、CI 红，然后去查环境差异。
+
+- **README 说豁免 `reviewBy` 是 `2027-10-09`，文件里根本没有这个值**：
+  实际是 `2027-10-20`（184 处）与 `2027-10-22`（49 处）两批。
+
+- **CONTRIBUTING 说 parity 基线是「90 条语料」，实际 114 条**。已改为不写死条数、
+  指向 `rule-parity-baseline.properties`——同一份文档第 23 行本来就在说
+  「测试数量不在文档中写死」，自相矛盾。
+
+### Changed（`CONTEXT.md` 结构描述）
+
+- `StatementEvaluator` 行数 210 → **226**（0.4.3.0 新增构造器重载与 Javadoc 所致）。
+  已实测其余类行数、`explain` 层 41 类、覆盖率 91.6%/82.79%、测试数 939 均准确。
+
+### Added（`DocNumericConsistencyTest`，新门禁）
+
+把「文档里写死、代码里有权威值」的数字锁住——这类数字写错时**没有任何运行时报错**，
+只有使用者照着抄之后才在别处失败，本次一次就查出三处，所以不该再靠人工定期核对：
+
+- README 声明的 jacoco 阈值 ⇄ `pom.xml` 的 `coverage.line/branch.minimum`
+  （core 与 demo 四个数字逐一比对）；
+- 活文档（README / 使用手册 / CONTRIBUTING）中的项目版本号 ⇄ `VERSION`；
+  历史版本引用与第三方依赖版本需登记到 `ALLOWED_NOT_PROJECT_VERSION`。
+
+两例均实测验证会拦：把 README 阈值改回 85%/70% 时精确报出
+「core 行覆盖：README 写 85%，pom.xml 是 0.91（即 91%）」；把依赖坐标改成 `0.4.9`
+时报出与 `VERSION` 不一致。
+
+### 核对通过、无需改动
+
+`CONTRIBUTING.md` 的 JDK/Maven/依赖声明、`Whale001~008` 规则类前缀、
+`DispatchRegistryInvariantTest` / `RuleSupportParityTest` 存在性、三处 pom 与
+VERSION/CHANGELOG 版本一致；`docs/调研-大厂慢SQL治理方案-2026-10-25.md` 中
+关于本项目的技术断言（41 类、仅降级 WH006、fingerprint 模块、四步收敛已实现）。
+带日期的历史文档（设计、spike、分项评估）按「当时快照」保留，不按今日代码改写。
+
 ### 门禁状态
 
-`mvn verify` 939 例（core 923 + demo 16）全绿 ｜ 静态分析 0 problem ｜ 架构分层 19 例 ｜ CCN ratchet ✅
+`mvn verify` 942 例（core 926 + demo 16）全绿 ｜ 静态分析 0 problem ｜ 架构分层 19 例 ｜ CCN ratchet ✅
 
 
 ## [0.4.2.0] - 2026-10-25

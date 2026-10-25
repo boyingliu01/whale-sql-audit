@@ -31,7 +31,8 @@ docs/              # 使用手册
 ```
 
 - 架构分层约束见 `architecture.yaml`（api / config / cache / rules / … 各层 allowed_imports）。
-- 各规则一个类（`Whale001~008`），互不依赖；新增规则请遵循同模式并同步使用手册。
+  其中 `fingerprint` 包归在 `cache` 层，不单列。
+- 各规则一个类（`Whale001~008` 前缀，如 `Whale001NoWhereUpdateDelete`），互不依赖；新增规则请遵循同模式并同步使用手册。
 
 ## 4. 本项目的特殊门禁（提交前必读）
 
@@ -39,10 +40,12 @@ docs/              # 使用手册
 
 | 守卫 | 作用 |
 |---|---|
-| `RuleSupportParityTest` | 规则输出 parity 快照（90 条语料 digest）。**禁止在 CI 上 regenerate**（`-Dparity.regenerate` 仅本地有效，CI 环境硬拒）。行为变化需评审后本地重拍基线 |
+| `RuleSupportParityTest` | 规则输出 parity 快照（语料 digest 基线，条数以 `src/test/resources/regression/rule-parity-baseline.properties` 为准）。**禁止在 CI 上 regenerate**（`-Dparity.regenerate` 仅本地有效，CI 环境硬拒）。行为变化需评审后本地重拍基线 |
 | `RuleSupportDispatchStructureTest` | `RuleSupport` 注册表分发结构守卫（issue #8）：四个 `*_DISPATCH` 锚点存在、每条目单行落行（`entry(` 配对右括号同行）、dispatch 方法体零 instanceof。**纪律**：新增节点类型 = 对应声明块加一行 `entry(...)`，复杂处置提取为具名 `handleXxx` 方法引用；勿在 dispatch 方法体内写内联 instanceof |
 | `DispatchRegistryInvariantTest` | 注册不变量（运行时）：条目锚点两两无祖先-后代关系、条目↔已知叶子白名单交叉无关、反 catch-all。新增条目若与既有条目构成父子关系会 fail——属契约演进，须显式豁免并记录理由 |
 | `MetricsDocConsistencyTest` | 使用手册分类表 ↔ `RuleSupport` 源文本双向同源校验 |
+| `DocNumericConsistencyTest` | 活文档数字 ⇄ 权威来源：README 的 jacoco 阈值 ⇄ `pom.xml` 的 `coverage.*.minimum`、活文档中的项目版本号 ⇄ `VERSION`。改阈值/升版本时忘记同步文档会失败 |
+| `ArchitectureConstraintTest` | `architecture.yaml` 分层声明 ⇄ 实际 import 的 6 项强制检查（新增包必须先归层） |
 | `ExemptionReviewTest` | 豁免清单评审工作树守卫 |
 | VERSION ↔ pom ↔ CHANGELOG 一致性 | 版本三处一致由测试锁定 |
 
