@@ -140,7 +140,7 @@ public DruidDataSource dataSource() throws SQLException {
 启动应用后逐项确认：
 
 - [ ] 启动无 `whale.audit` 相关 ERROR 日志（非法配置会 **fail-fast 拒绝启动**，报错信息会指明哪个键非法）；
-- [ ] JMX（jconsole → MBean 页）能看到 `whale.audit:type=Metrics,ds=<dataSourceId>`；
+- [ ] JMX（jconsole → MBean 页）能看到 `whale.audit:type=Metrics,ds="<dataSourceId>"`；
 - [ ] 触发一条已知违规 SQL（如无 WHERE 的 UPDATE），WARN 日志 `whale.audit.violation` 出现；
 - [ ] 5 分钟一次的汇总日志 `whaleAudit metrics[ds=...]` 正常输出。
 
@@ -239,7 +239,7 @@ whale.audit.governance.mode=baseline
 
 **第 2 步：按类型归并告警总数（JMX 查看现状）**
 
-jconsole → MBean → `whale.audit:type=Governance,ds=<dataSourceId>`：
+jconsole → MBean → `whale.audit:type=Governance,ds="<dataSourceId>"`：
 
 - `getGovernanceStatus()` —— 每规则状态一览；
 - `getGovernanceRollupReport()` —— 汇总报告（总计 / 已清零 / 已提升 + 每规则状态）。
@@ -296,8 +296,8 @@ off 模式下调用 `setRuleGovernance(...)` 设置 `baseline`/`enforced` 会**�
 
 | ObjectName | 用途 |
 |---|---|
-| `whale.audit:type=Metrics,ds=<dsId>` | 指标（只读属性）+ `logSummary()`（立即输出一次汇总日志） |
-| `whale.audit:type=Governance,ds=<dsId>` | 治理四步操作（§5） |
+| `whale.audit:type=Metrics,ds="<dsId>"` | 指标（只读属性）+ `logSummary()`（立即输出一次汇总日志） |
+| `whale.audit:type=Governance,ds="<dsId>"` | 治理四步操作（§5） |
 
 > **JMX 上没有热加载操作。** `AuditMetricsMXBean` 只暴露只读属性与 `logSummary()`，
 > 不提供 `reload()`。热加载请调用 Java API `WhaleAuditFilter.reload()`
@@ -478,7 +478,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 
 ### 8.5 指标与观测（JMX）
 
-开启后注册 MBean：`whale.audit:type=PlanMetrics,ds=<数据源ID>`
+开启后注册 MBean：`whale.audit:type=PlanMetrics,ds="<数据源ID>"`
 
 **最重要的 4 个属性**：
 

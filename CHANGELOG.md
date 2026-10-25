@@ -166,6 +166,28 @@ VERSION/CHANGELOG 版本一致；`docs/调研-大厂慢SQL治理方案-2026-10-2
 关于本项目的技术断言（41 类、仅降级 WH006、fingerprint 模块、四步收敛已实现）。
 带日期的历史文档（设计、spike、分项评估）按「当时快照」保留，不按今日代码改写。
 
+### Added（产品线试用指引）
+
+新增 `docs/试用指引-产品线-2026-10-25.md`，面向"要把工具推给别的团队试用"的场景。
+与使用手册的分工：手册回答「怎么配」，指引回答「该不该用、试用期能得出什么结论」。
+
+写作时把三条容易说错的事钉住了：
+
+- **默认配置不阻断，这一点要说清而不是让人自己推断**：`env=prod` + `shadow=true` +
+  `governance.mode=off` 三者叠加，且 `isBlockingEffective()` 要求
+  `!shadow && env != PROD` 才阻断。指引里明确指出**唯一的误伤风险**是
+  「`env=dev` + `shadow=false` + 某规则级别为 error」三者同时成立，试用第一步不要动 shadow。
+
+- **明确区分「能试用」与「能验收」**：把 35 项取证按四类理由解释为什么本地做不了
+  （优化器行为、权限边界、运行时行为、验收定义），避免"未完成"被理解成"补几个测试就行"。
+
+- **只读连接池前提前置**：本组件是 Druid Filter，用 HikariCP 的项目不改造接不进来，
+  这条放在第一步之前，免得对方投入时间后才发现。
+
+同时修正使用手册中 **5 处 JMX ObjectName 写法**：文档写 `ds=<dataSourceId>`，
+而代码用 `ObjectName.quote()` 生成的是 `ds="<dataSourceId>"`（实测确认）。
+两者是不同的 ObjectName，照文档在 jconsole 里搜不到。
+
 ### 门禁状态
 
 `mvn verify` 942 例（core 926 + demo 16）全绿 ｜ 静态分析 0 problem ｜ 架构分层 19 例 ｜ CCN ratchet ✅

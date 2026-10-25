@@ -36,3 +36,5 @@ replay_pid*.log
 node_modules/
 commit-msg.txt
 cm*.txt
+.commit-msg*.txt
+commit-msg*.txt
