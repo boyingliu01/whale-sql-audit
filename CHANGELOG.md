@@ -5,9 +5,11 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
-## [Unreleased]
+## [0.4.2.0] - 2026-10-25
 
-> 补上一个此前存在的**门禁盲区**：`architecture.yaml` 的分层约束从未被任何代码或测试执行过。
+> **本版本核心**：把两条此前「只有声明、没有执行者」的东西变成真正的门禁——
+> `architecture.yaml` 的分层约束，以及一批只被集成测试间接覆盖或完全没测的关键路径。
+> **行为零变化**（除一处文档承诺的实现修正），不新增特性。
 
 ### Added
 
