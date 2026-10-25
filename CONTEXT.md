@@ -110,6 +110,12 @@
 - **`.java` 改动必须先 `git add`** 才能跑 `mvn verify`（`ExemptionReviewTest` 检查工作树与索引一致）。
 - PowerShell 陷阱：`grep` 不可用（用 grep 工具）；`$c.Replace(a,b)` 不匹配时**静默无操作**，
   必须用后续检查验证。
+- **`git commit` 之后同一条 pwsh 命令里的 `git log` 可能返回陈旧结果**（本轮踩了两次，
+  两次都误判成"提交失败"而重复提交）。钩子耗时较长时尤其明显。
+  判断提交是否落地要**单独再跑一次** `git log --oneline -3` 与 `git status`。
+- **tag 移动的边界**：`v0.4.3.0` 发布后又有了 `86c4d84`（仅改 `CONTEXT.md` 这份内部交接文档），
+  tag 停在 `ecd723d` **不再移动**——面向用户的文档修正都已在 tag 内，
+  而 Release 已发布，为一个内部文档再动 tag 得不偿失。**判断标准：tag 里有没有使用者会踩的错。**
 
 ## 八、复核命令
 
