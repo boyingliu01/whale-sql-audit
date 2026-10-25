@@ -115,6 +115,15 @@ spring:
 
 > `connection-properties` 多个键用 `;` 分隔。也可在 `@Configuration` 里用代码方式（见 3.3）。
 
+> ⚠️ **验证状态说明**：方式 B 依赖 `druid-spring-boot-starter` 的属性绑定，
+> 而本仓库的 demo 并未使用该 starter（走的是 3.3 的 `@Bean` + `setConnectProperties`，
+> 有集成测试覆盖）。因此**上面这段 YAML 未经本仓库实测**，是按 starter 的常规属性名写的。
+>
+> 用方式 B 时请**务必确认配置真的生效**：启动后看日志里打印的最终生效配置
+> （含 `env` / `shadow` 与实际规则级别），或按 3.4 清单逐项核对。
+> 若 `whale.audit.*` 没被送进 Druid 的 connectProperties，组件会**静默使用出厂默认值**
+> ——不会报错，只是你的配置没起作用。
+
 ### 3.3 方式 C：Spring `@Bean`（代码级，控制力最强）
 
 ```java
