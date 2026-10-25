@@ -395,7 +395,7 @@ mvn -pl whaleaudit-demo test
 # 全模块安装
 mvn install -DskipTests
 
-# 覆盖率门禁（core：行 ≥85% / 分支 ≥70%；demo：行 ≥80% / 分支 ≥60%）
+# 覆盖率门禁（core：行 ≥91% / 分支 ≥81%；demo：行 ≥80% / 分支 ≥60%）
 # 阈值在 pom.xml 的 jacoco check 规则中强制，不达标则构建失败
 mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
@@ -404,9 +404,11 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# 版本号取自 VERSION 文件（勿在文档写死，见上文 D-02 说明）
-java -jar whaleaudit-demo/target/whaleaudit-demo-$(cat VERSION).jar           # 全部场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-$(cat VERSION).jar scenario5 # 单场景重放（治理 rollout）
+# jar 名用的是 pom 的三段式版本（0.4.3），而 VERSION 是四段式（0.4.3.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.4.3.0.jar，故先裁掉末段
+V=$(cut -d. -f1-3 VERSION)
+java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）
 ```
 
 退出码语义：`0`=全部断言通过；非 `0`=失败（拼错场景名会明确报错并列出合法值，**不会**静默跳过全部场景）。
@@ -415,12 +417,18 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$(cat VERSION).jar scenario5 # 
 
 ### 门禁护栏（`io.github.boyingliu01.whaleaudit.gate` 包）说明
 
-`gate` 包下的 ResidualNamespaceTest / DruidFilterRegistrationTest / ExemptionReviewTest 是**本地质量护栏**：
+`gate` 包下的 ResidualNamespaceTest / DruidFilterRegistrationTest / ExemptionReviewTest /
+ArchitectureConstraintTest / MetricsDocConsistencyTest / DocNumericConsistencyTest 是**本地质量护栏**：
 
 - 权威静态门禁在 XP-Gate 工具链；这些测试可被 `-DskipTests` 整批跳过，CI 不得对 core 模块加 `-DskipTests` 跑 verify。
 - 依赖 `.git` 存在（`git ls-files` / `git status` 取扫描集）。从 ZIP/tarball 源码分发形态构建时这两类测试会失败，属预期边界，不代表代码损坏。
 - `ExemptionReviewTest` 要求提交前 `.java` 工作树与索引一致（未暂存/未跟踪的 `.java` 会判失败），请在 `git add` 之后运行 verify。
-- `exemptions.yaml` 的 `reviewBy`（当前 2027-10-09）到期未复核时构建会红：这是年度复核提醒而非构建损坏。续期方式 = 逐条复核豁免是否仍必要，保留者更新 `reviewBy`，失效者删除条目与对应源码标记。维护责任归属：whaleaudit-core 模块 owner。
+- `DocNumericConsistencyTest` 把活文档里两类「写错也不报错」的数字锁到权威来源上：README 声明的
+  jacoco 阈值 ⇄ `pom.xml` 的 `coverage.*.minimum`、活文档中的项目版本号 ⇄ `VERSION`。
+  改阈值或升版本时忘记同步文档会在此失败（错误信息会指出「文档写 X，pom 是 Y」）。
+  **新增历史版本引用或第三方依赖版本号前，先登记到测试内的 `ALLOWED_NOT_PROJECT_VERSION`**，
+  否则会被判为过期版本。
+- `exemptions.yaml` 的 `reviewBy`（当前存在 `2027-10-20` 与 `2027-10-22` 两批，以文件内实际值为准）到期未复核时构建会红：这是年度复核提醒而非构建损坏。续期方式 = 逐条复核豁免是否仍必要，保留者更新 `reviewBy`，失效者删除条目与对应源码标记。维护责任归属：whaleaudit-core 模块 owner。
 
 ## License
 

@@ -68,8 +68,11 @@ mvn install -DskipTests
 # 构建 demo 后运行：6 个场景全部自动断言，失败退出码非 0
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.4.3.jar            # 全部 6 场景
-java -jar whaleaudit-demo/target/whaleaudit-demo-0.4.3.jar scenario5  # 只看治理流程
+
+# jar 名用 pom 的三段式版本（如 0.4.3），而 VERSION 是四段式（0.4.3.0），故先裁掉末段
+V=$(cut -d. -f1-3 VERSION)
+java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 6 场景
+java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
 ```
 
 退出码语义：`0`=全部断言通过；非 `0`=失败。拼错场景名会明确报错并列出
