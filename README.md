@@ -324,6 +324,7 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 | `ShadowCount` | error 级未真实阻断的 shadow 观测计数 |
 | `BlockedCount` | 真实抛 SQLException 阻断次数 |
 | `ParseFailCount` / `ParseFailRate` | 解析失败次数 / 占比（>5% WARN：覆盖率塌缩信号） |
+| `ParseRecoveredCount` | **解析恢复次数**（直接解析失败 → 剥离顶层 `RETURNING` 后重试成功，issue #12）。与 `ParseFailCount` 是**互斥的两个结局**：同一语句先尝试恢复，成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`。稳定非 0 表示业务里确实在用 `DELETE ... RETURNING` 形态（Druid 1.2.25 PG 方言不支持），**不是错误**，但说明审计在依赖恢复路径——升级 Druid 后应复核该值是否归零 |
 | `CallbackCoverageGapCount` | 取不到 SQL 的回调调用（盲区信号，非 0 需排查） |
 | `NegativeCacheHits` | 负缓存命中数 |
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |

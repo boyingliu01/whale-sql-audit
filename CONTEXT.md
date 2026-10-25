@@ -9,7 +9,7 @@
 |---|---|---|
 | 版本 | `0.4.3.0` | `VERSION` ↔ pom `0.4.3` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS |
-| 测试 | ✅ **937 例全绿** | core 921 + demo 16 |
+| 测试 | ✅ **939 例全绿** | core 923 + demo 16 |
 | 覆盖率 | ✅ **行 91.6% / 分支 82.79%** | 棘轮水位 0.91 / 0.81 |
 | 静态分析 | ✅ **0 problem** | `wc-java-lint check`（34 info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 6 项 + 解析器 13 例 |
@@ -100,7 +100,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 937 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 939 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 npx xp-gate gate-3                                          # CCN ratchet

@@ -94,6 +94,40 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     }
 
     @Test
+    @DisplayName("enabled=false 时 start() 不拉起任何线程（NFR-3 零额外线程）")
+    void disabledConfigSpawnsNoThread() {
+        // 这条是用户手册与 README 对外的核心承诺：「默认零线程零连接零 I/O」。
+        // 此前只有注释这么写，没有任何用例真的数过线程 —— 承诺比测试强，
+        // 等于这条承诺没人守。这里直接数「以 THREAD_NAME 开头的存活线程」。
+        assertThat(countSidecarThreads()).as("前置条件：本用例开始时不应已有 sidecar 线程").isZero();
+
+        sidecar = newSidecar(ExplainConfig.builder().enabled(false).build());
+        // 走真实的 start()（而非测试专用钩子）：要验证的正是 start() 在关闭态的行为
+        sidecar.start();
+        sidecar.submit(sameRequest);
+
+        assertThat(countSidecarThreads())
+                .as("enabled=false 时 start() 必须直接返回，不得创建 whale-explain-sidecar 线程")
+                .isZero();
+        // 同一时刻再校验一次，排除「线程刚创建还没来得及结束」的竞态误判
+        sidecar.start();
+        assertThat(countSidecarThreads()).as("重复 start() 也不得起线程").isZero();
+    }
+
+    @Test
+    @DisplayName("enabled=true 时 start() 确实拉起线程（对照组，证明上一个用例不是假绿）")
+    void enabledConfigDoesSpawnThread() {
+        // 没有这个对照组，disabledConfigSpawnsNoThread 在「线程名拼错」或
+        // 「countSidecarThreads 永远返回 0」时会永远通过 —— 那是一种假绿。
+        sidecar = newSidecar(ExplainConfig.builder().enabled(true).build());
+        sidecar.start();
+
+        assertThat(PlanTestFixtures.awaitTrue(
+                () -> countSidecarThreads() > 0, AWAIT_MILLIS))
+                .as("enabled=true 时必须真的能看到 whale-explain-sidecar 线程").isTrue();
+    }
+
+    @Test
     @DisplayName("start() 之前 submit 不入队（避免制造虚假 planDropped）")
     void submitBeforeStartIsIgnored() {
         // 必须 enabled(true)：否则测的是「关闭态不采集」而非「未启动不入队」
@@ -439,5 +473,22 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         PlanCollectionCircuitBreaker breaker = new PlanCollectionCircuitBreaker(clock, 1_000L, 4_000L);
         return new PlanCollector(config, provider, new ExplainPlanParser(), cache, memory,
                 breaker, clock, metrics);
+    }
+
+    /**
+     * 统计以 {@link ExplainSidecar#THREAD_NAME} 开头的存活线程数。
+     *
+     * <p>用线程名而不是线程池状态来判断，是因为「线程池对象建了但线程没起来」与
+     * 「根本没建线程池」对操作系统的差别正是这里关心的：NFR-3 承诺的是<b>不产生线程</b>，
+     * 不是「不产生对象」。</p>
+     */
+    private static long countSidecarThreads() {
+        long count = 0L;
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            if (t.isAlive() && t.getName().startsWith(ExplainSidecar.THREAD_NAME)) {
+                count++;
+            }
+        }
+        return count;
     }
 }

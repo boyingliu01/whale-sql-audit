@@ -44,6 +44,13 @@ All notable changes to whaleAudit will be documented in this file.
   两侧必须统一归一化，否则「加了白名单却不生效」：功能看着正常，只是逃生门失效了。
   覆盖双引号/反引号互换、大小写、首尾空白、null/空条目混入。
 
+- **`ExplainSidecarTest` 补「零线程」断言**（+2 例）：README 与使用手册都把
+  「`enabled=false` 时零线程零连接零 I/O」当作对外承诺，但此前只有 `disabledConfigDoesNoIo`
+  验证了**零连接**，没人真的数过线程——**承诺比测试强，等于这条承诺没人守**。
+  新增用例直接统计以 `whale-explain-sidecar` 开头的存活线程：
+  `enabled=false` 走真实 `start()` 后应为 0；并配一个 `enabled=true` 的**对照组**
+  证明线程统计本身有效（否则线程名拼错或统计恒为 0 时，前一个用例会永远假绿）。
+
 ### Changed
 
 - **覆盖率棘轮上调**：`coverage.line.minimum` 0.85 → **0.91**，
@@ -58,7 +65,7 @@ All notable changes to whaleAudit will be documented in this file.
 
 | 指标 | 0.4.2.0 | 0.4.3.0 |
 |---|---|---|
-| core 测试数 | 884 | **921** |
+| core 测试数 | 884 | **923** |
 | core 行覆盖 | 90.51% | **91.6%** |
 | core 分支覆盖 | 80.98% | **82.79%** |
 | 未覆盖分支 | 337 | **305** |
@@ -74,9 +81,46 @@ All notable changes to whaleAudit will be documented in this file.
 > 因此**有意不追**。覆盖率数字低一点，好过用假测试把不可达代码画成绿色——
 > 这条取舍写进了 `AuditMetricsTest` 的类注释。
 
+### Docs（文档与代码对齐）
+
+逐条核对面向用户的文档（`README.md`、使用手册、真实 MySQL 验证清单）与代码实际行为。
+核对方式：把文档里的每个配置键、JMX 属性名、测试类名、依赖版本、枚举值都回溯到源码。
+
+- **`ParseRecoveredCount` 指标此前在 README 与使用手册里都没有记录**。它是
+  「直接解析失败 → 剥离顶层 `RETURNING` 后重试成功」的次数（issue #12），
+  与 `ParseFailCount` 是**互斥的两个结局**。漏记的后果：运维看到 `ParseFailCount=0`
+  会以为没有解析问题，实际有一部分是走了恢复路径——**在依赖恢复路径这件事本身不可见**。
+  已补入两份文档，并说明「稳定非 0 不是故障，但要知道审计在依赖恢复路径」。
+
+- **验证清单里的指标名写错了**：`CollectLatencyMillis` 不存在，真实属性是
+  `P95CollectLatencyMillis`。按错名去 JMX 里找会找不到，而清单本身又写着「P95」，
+  属于笔误但会直接卡住验收操作。
+
+- **`TotalEvaluations` 补入使用手册**：它是判断其它计数是否有意义的分母——
+  为 0 说明审计根本没生效，这个前置判断比任何一个具体计数都重要。
+
+- **「零线程」承诺此前没有测试支撑**（本次同时补测试，见 Added）。
+  `enabled=false` 时零线程在实现上成立（`executor` 保持 null、`start()` 直接返回），
+  但此前只有注释这么写，没有任何用例数过线程。
+
+核对通过、**无需改动**的项目（记录在此以免下轮重复核对）：
+
+- 22 个配置键：代码中定义的全部 `whale.audit.*` 键在 README 中均已记录，无幽灵键；
+  文档里出现的 `whale.audit.parse` / `whale.audit.violation` 是 logger 名而非配置键。
+- JMX 属性名：Metrics 全 15 个属性、Explain 全 22 个属性，文档引用与代码逐字一致。
+- 治理 MBean：`captureBaseline` / `resetBaseline` / `setRuleGovernance` /
+  `getRuleGovernance` / `isBaselineCaptured` 均真实存在，§5 四步操作可照做。
+- 熔断参数 5 次 / 30s / 300s、`NegativePlanMemory.clear()` 双签名、
+  失败枚举 `PERMISSION_DENIED` / `CONNECT_ERROR` / `MISMATCHED` / `UNKNOWN`。
+- 依赖版本 Druid 1.2.25 / SLF4J 1.7.36 / commons-lang3 3.12.0。
+- 文档引用的 13 个测试类、82 个代码标识符全部可追溯到源码
+  （`AuditBlockClassifier` 在 `whaleaudit-demo` 而非 core，引用无误）。
+- TTL 约束的 fail-open 行为、G1（prod 强制 shadow）fail-fast、
+  `PlanCollectorFactory` 装配异常降级为不采集——均已对照源码确认。
+
 ### 门禁状态
 
-`mvn verify` ✅ ｜ 静态分析 0 problem ✅ ｜ 架构分层 19 例 ✅ ｜ CCN ratchet ✅
+`mvn verify` 939 例（core 923 + demo 16）全绿 ｜ 静态分析 0 problem ｜ 架构分层 19 例 ｜ CCN ratchet ✅
 
 
 ## [0.4.2.0] - 2026-10-25
