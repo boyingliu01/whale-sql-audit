@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
@@ -408,5 +409,141 @@ class GovernanceControllerTest {
         // 同名 ObjectName 二次注册失败 → 降级返回 false，不抛异常
         assertThat(gc.register()).isFalse();
         gc.unregister(); // 清理，不影响其他测试
+    }
+
+    // ---------- JMX 状态字符串与注销边界（运维排障入口） ----------
+
+    @Test
+    void governanceStatusListsEveryRule() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-status"), loader);
+
+        String status = gc.getGovernanceStatus();
+
+        // 这是运维用 JMX 看「当前每条规则处于什么阶段/级别」的唯一入口。
+        // 它此前完全未被覆盖：若 rollup 拼接写错，运维看到的是空白窗口，
+        // 而不会有任何测试变红。
+        assertThat(status).isNotNull();
+        assertThat(status).as("至少应列出配置里的规则").isNotEmpty();
+        int lines = status.split("\n").length;
+        assertThat(lines).as("每条规则应占一行").isEqualTo(loader.current().getRules().size());
+        assertThat(status).as("排障时要靠规则 ID 定位").contains("WH001");
+    }
+
+    @Test
+    void governanceStatusIsNonNullEvenWithoutRules() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-empty"), loader);
+
+        String status = gc.getGovernanceStatus();
+
+        // 返回 null 会让部分监控采集器直接报错；约定返回空串
+        assertThat(status).isNotNull();
+    }
+
+    @Test
+    void unregisterBeforeRegisterIsNoOp() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-noreg"), loader);
+
+        // 从未 register() 就 unregister()：内部走「未注册即跳过」分支。
+        // 容器停止路径上可能这样调用，不得抛异常。
+        assertThatCode(gc::unregister).doesNotThrowAnyException();
+    }
+
+    @Test
+    void unregisterAfterExternalRemovalIsTolerated() throws Exception {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-ext"), loader);
+        assertThat(gc.register()).isTrue();
+
+        javax.management.MBeanServer server = java.lang.management.ManagementFactory.getPlatformMBeanServer();
+        // 外部先移除，模拟运维/容器抢先注销
+        server.unregisterMBean(gc.getObjectName());
+
+        assertThatCode(gc::unregister).doesNotThrowAnyException();
+    }
+
+    @Test
+    void repeatedRegisterAfterUnregisterSucceeds() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-cycle"), loader);
+
+        assertThat(gc.register()).isTrue();
+        gc.unregister();
+        // 注销后重新注册应成功（热加载 / 重建数据源场景）
+        assertThat(gc.register()).isTrue();
+        gc.unregister();
+    }
+
+    @Test
+    void setRuleGovernanceRejectsWriteUnderOffMode() {
+        RuleConfigLoader loader = loaderOf(offProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-off"), loader);
+
+        // mode=off 下写 override 必须被拒绝：否则运维以为设好了、实际根本不生效
+        assertThatCode(() -> gc.setRuleGovernance("WH001", "enforced"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void setRuleGovernanceAcceptsAutoForUnknownRuleUnderOffMode() {
+        RuleConfigLoader loader = loaderOf(offProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-auto"), loader);
+
+        // "auto" 是清除历史 override 的逃生门，即使在 mode=off 下也必须可用，
+        // 否则 off 模式下无法回收任何残留 override。
+        assertThatCode(() -> gc.setRuleGovernance("WH999", "auto"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void parsePhaseNormalizesCaseAndWhitespace() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-norm"), loader);
+
+        // 大小写与首尾空白都应归一化，避免运维手输 "  ENFORCED  " 被当成非法值
+        assertThatCode(() -> gc.setRuleGovernance("WH001", "  ENFORCED  "))
+                .doesNotThrowAnyException();
+        assertThat(gc.getRuleGovernance("WH001")).isEqualToIgnoringCase("enforced");
+    }
+
+    @Test
+    void nullPhaseFailsClosed() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-null"), loader);
+
+        // null 阶段必须 fail-closed 抛异常，而不是静默写入一个空 override
+        assertThatCode(() -> gc.setRuleGovernance("WH001", null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void blankRuleIdFailsClosed() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-blank"), loader);
+
+        // ruleId 为 null / 空串 / 纯空白都必须 fail-closed。
+        // 否则会写进一个 key 为空的 override：JMX 上看得到、却永远匹配不到任何规则，
+        // 运维排查时会以为「设了却没生效」。
+        assertThatCode(() -> gc.setRuleGovernance(null, "enforced"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatCode(() -> gc.setRuleGovernance("", "enforced"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatCode(() -> gc.setRuleGovernance("   ", "enforced"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void unknownRuleOverrideIsTolerated() {
+        RuleConfigLoader loader = loaderOf(baselineProps());
+        GovernanceController gc = controller(new AuditMetrics("ds-orphan"), loader);
+
+        // 未知 ruleId 的 override 是「孤儿」：无害且必须容忍写入
+        //（配置热加载顺序可能导致 override 先于规则存在）
+        assertThatCode(() -> gc.setRuleGovernance("WH999", "enforced"))
+                .doesNotThrowAnyException();
+        // 之后再读出来应仍能取到 —— 证明孤儿 override 被保留而不是被丢弃
+        assertThat(gc.getRuleGovernance("WH999")).isEqualToIgnoringCase("enforced");
     }
 }

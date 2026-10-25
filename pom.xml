@@ -6,7 +6,7 @@
 
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-parent</artifactId>
-    <version>0.4.2</version>
+    <version>0.4.3</version>
     <packaging>pom</packaging>
 
     <name>whaleaudit-parent</name>
@@ -31,9 +31,16 @@
         <mockito.version>4.11.0</mockito.version>
         <h2.version>2.2.224</h2.version>
         <logback.version>1.2.13</logback.version>
-        <!-- 覆盖率棘轮（jacoco-check）的默认水位；各模块可按实测基线覆盖 -->
-        <coverage.line.minimum>0.85</coverage.line.minimum>
-        <coverage.branch.minimum>0.70</coverage.branch.minimum>
+        <!--
+          覆盖率棘轮（jacoco-check）的默认水位；各模块可按实测基线覆盖。
+
+          0.4.3.0 上调（原为 0.85 / 0.70）。实测 core：行 91.6% / 分支 82.79%，
+          新水位在实测下方留约 0.6~1.8 个百分点余量，语义仍是「不许明显倒退」：
+          一次掉这么多通常意味着成片的失败路径 / 降级路径失去了覆盖，
+          而不是正常的增删代码。
+        -->
+        <coverage.line.minimum>0.91</coverage.line.minimum>
+        <coverage.branch.minimum>0.81</coverage.branch.minimum>
         <maven-surefire-plugin.version>3.2.5</maven-surefire-plugin.version>
         <!-- 0.8.12：支持 JDK21 运行时 + 编译 target 8 字节码 -->
         <jacoco-maven-plugin.version>0.8.12</jacoco-maven-plugin.version>
