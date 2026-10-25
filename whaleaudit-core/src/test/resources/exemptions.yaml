@@ -255,12 +255,12 @@
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbe.java"
   rule: "SQL_INJECTION_JDBC"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbe.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/RuleAuditHook.java"
@@ -520,7 +520,7 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/NegativeCacheTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/TemplateCacheTest.java"
@@ -530,7 +530,7 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/TemplateCacheTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/DbTypeProbeWiringTest.java"
@@ -575,7 +575,7 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/ExemptionsParser.java"
@@ -590,7 +590,7 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/governance/GovernanceControllerTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
@@ -610,37 +610,37 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "OBL_UNSATISFIED_OBLIGATION"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
@@ -675,32 +675,32 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbeTest.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java"
@@ -715,7 +715,7 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleAuditHookTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportParityTest.java"
@@ -750,62 +750,62 @@
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportUnknownNodeTest.java"
   rule: "SIC_INNER_SHOULD_BE_STATIC_ANON"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DialogSurveyE2EHarness.java"
@@ -830,7 +830,7 @@
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DialogSurveyE2EHarness.java"
   rule: "SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DialogSurveyE2EHarness.java"
@@ -845,7 +845,7 @@
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DialogSurveyE2EHarness.java"
   rule: "SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md（executePrepared）"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md（executePrepared）"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java"
@@ -905,17 +905,17 @@
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java"
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
-  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/xp-gate-规则集误报分析-2026-10-20.md"
+  reason: "已逐条验证为规则在特定场景下的误报，详见 docs/规范组规则集误报分析-2026-10-20.md"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarnessRunner.java"
@@ -1168,6 +1168,10 @@
   reviewBy: "2027-10-22"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditExplainDowngradeTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetricsTest.java"
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"

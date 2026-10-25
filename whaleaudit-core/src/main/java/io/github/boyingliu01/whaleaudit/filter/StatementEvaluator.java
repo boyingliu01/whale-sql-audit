@@ -52,6 +52,7 @@ final class StatementEvaluator {
     private final AuditMetrics metrics;
     private final String druidVersion;
     private final DisposerFactory disposerFactory;
+    private final List<WhaleRule> rules;
 
     /**
      * @param templateCache   模板缓存
@@ -61,10 +62,26 @@ final class StatementEvaluator {
      */
     StatementEvaluator(TemplateCache templateCache, AuditMetrics metrics,
                        String druidVersion, DisposerFactory disposerFactory) {
+        this(templateCache, metrics, druidVersion, disposerFactory, WhaleRules.defaults());
+    }
+
+    /**
+     * 显式指定规则集合（测试用）。
+     *
+     * <p>为什么需要这个重载：{@link WhaleRules#defaults()} 是 {@code unmodifiableList}
+     * 静态常量，测试无法往注册表里塞一条「会抛异常的规则」，于是
+     * {@code checkRuleSafely} 的 fail-open 分支<b>根本无法被测到</b>。
+     * 而这条分支恰恰是「一条坏规则不能拖垮整条 SQL 的审计」这一纪律的实现点 ——
+     * 不可测的安全网等于没有安全网。注入规则集合只增加了可测性，
+     * 生产路径仍走上面的两参构造器，行为不变。</p>
+     */
+    StatementEvaluator(TemplateCache templateCache, AuditMetrics metrics,
+                       String druidVersion, DisposerFactory disposerFactory, List<WhaleRule> rules) {
         this.templateCache = templateCache;
         this.metrics = metrics;
         this.druidVersion = druidVersion;
         this.disposerFactory = disposerFactory;
+        this.rules = rules;
     }
 
     /**
@@ -138,7 +155,7 @@ final class StatementEvaluator {
     private List<Violation> runRules(SQLStatement st, DbType dbType, RuleConfigLoader.LoadedConfig lc,
                                      boolean onlyUncacheable, List<Violation> cacheableOut) {
         List<Violation> result = new ArrayList<Violation>();
-        for (WhaleRule rule : WhaleRules.defaults()) {
+        for (WhaleRule rule : rules) {
             RuleConfig rc = lc.getRuleConfig(rule.id());
             if (ruleSkipped(rule, rc, st, onlyUncacheable)) {
                 continue;

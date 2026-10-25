@@ -17,7 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>仅测纯函数 {@link WhaleAuditDemoHarnessRunner#unknownScenarios}：真正的
  * {@code System.exit(2)} 不在此断言（进程退出行为由 demo 冒烟手动验证，
- * 见 docs/quality-scan-2026-10-20-evidence/demo-scenario99-silent-pass.log 的复验）。</p>
+ * 复验记录见 CHANGELOG 与 docs/静态代码告警清零实践指南-2026-10-20.md）。</p>
  */
 class DemoScenarioArgsTest {
 

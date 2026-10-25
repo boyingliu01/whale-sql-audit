@@ -2,6 +2,7 @@ package io.github.boyingliu01.whaleaudit.metrics;
 
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import javax.management.MBeanServer;
@@ -11,11 +12,18 @@ import java.lang.management.ManagementFactory;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * AuditMetrics 单测：计数器累积、JMX 注册/注销/冲突降级、周期汇总日志。
+ *
+ * <h3>本类的取舍：不为覆盖率写测试</h3>
+ * <p>{@code objectName == null} 的分支是<b>不可达</b>的——{@code ObjectName.quote()}
+ * 保证构造出的名字必然合法，注释也写明「理论不可达」。要覆盖它只能用反射改 final 字段，
+ * 那测的是反射而不是行为，所以这里<b>刻意不测</b>。覆盖率数字低一点，
+ * 好过用一个假测试把不可达代码画成绿色。</p>
  */
-class AuditMetricsTest {
+class AuditMetricsTest { // NOPMD UseUtilityClass JUnit 测试类须可实例化且非 final
 
     private final MBeanServer mbs = ManagementFactory.getPlatformMBeanServer();
 
@@ -28,6 +36,7 @@ class AuditMetricsTest {
     }
 
     @Test
+    @DisplayName("所有计数器独立累积，违规按 ruleId|level 分组")
     void countersAccumulate() {
         AuditMetrics m = new AuditMetrics("default");
         m.incTotalEvaluations();
@@ -68,6 +77,23 @@ class AuditMetricsTest {
     }
 
     @Test
+    @DisplayName("空/ null dataSourceId 归一化为 default，不产生空 ObjectName 段")
+    void blankDataSourceIdFallsBackToDefault() {
+        assertThat(new AuditMetrics(null).getDataSourceId()).isEqualTo("default");
+        assertThat(new AuditMetrics("").getDataSourceId()).isEqualTo("default");
+        assertThat(new AuditMetrics("ds-x").getDataSourceId()).isEqualTo("ds-x");
+    }
+
+    @Test
+    @DisplayName("parseFailRate 在无评估时返回 0，不产生除零")
+    void parseFailRateIsZeroWhenNoEvaluations() {
+        AuditMetrics m = new AuditMetrics("default");
+        // 未调用 incTotalEvaluations：分母为 0，必须返回 0 而不是 NaN/Infinity
+        assertThat(m.getParseFailRate()).isEqualTo(0.0);
+    }
+
+    @Test
+    @DisplayName("JMX 注册后可读属性，注销后消失，重复注销不抛异常")
     void registerAndUnregisterJmx() throws Exception {
         AuditMetrics m = new AuditMetrics("ds-alpha");
         assertThat(m.register()).isTrue();
@@ -79,11 +105,12 @@ class AuditMetricsTest {
 
         m.unregister();
         assertThat(mbs.isRegistered(expected)).isFalse();
-        // 重复注销不抛异常
+        // 重复注销不抛异常（容器停止路径会调两次）
         m.unregister();
     }
 
     @Test
+    @DisplayName("ObjectName 冲突时降级为仅周期日志，计数器仍可用")
     void registerConflictDegradesGracefully() {
         AuditMetrics first = new AuditMetrics("same-ds");
         AuditMetrics second = new AuditMetrics("same-ds");
@@ -97,11 +124,79 @@ class AuditMetricsTest {
     }
 
     @Test
+    @DisplayName("注销一个从未注册的实例不抛异常（未注册即跳过）")
+    void unregisterWhenNotRegisteredIsNoOp() {
+        AuditMetrics m = new AuditMetrics("never-registered");
+        // 没调 register() 直接 unregister()：内部 isRegistered 为 false，走「跳过」分支
+        assertThatCode(m::unregister).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("注销被别人抢先移除的实例不抛异常（注册后外部 unregister）")
+    void unregisterAfterExternalRemovalIsTolerated() throws Exception {
+        AuditMetrics m = new AuditMetrics("externally-removed");
+        assertThat(m.register()).isTrue();
+        ObjectName name = new ObjectName(
+                "whale.audit:type=Metrics,ds=" + ObjectName.quote("externally-removed"));
+        // 外部先移除，模拟容器/运维侧抢先注销
+        mbs.unregisterMBean(name);
+
+        assertThatCode(m::unregister).doesNotThrowAnyException();
+        assertThat(mbs.isRegistered(name)).isFalse();
+    }
+
+    @Test
+    @DisplayName("周期汇总日志：启动可重复调用（幂等），停止未启动的实例不抛异常")
+    void summaryLogLifecycleIsIdempotent() {
+        AuditMetrics m = new AuditMetrics("default");
+        try {
+            m.startSummaryLog();
+            // 第二次调用走 scheduler != null 的早退分支，不得创建第二个线程
+            assertThatCode(m::startSummaryLog).doesNotThrowAnyException();
+        } finally {
+            m.stopSummaryLog();
+        }
+        // 再停一次：scheduler 已为 null，走空分支，不得抛异常
+        assertThatCode(m::stopSummaryLog).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("停止一个从未启动的实例不抛异常")
+    void stopSummaryLogWithoutStartIsNoOp() {
+        AuditMetrics m = new AuditMetrics("default");
+        assertThatCode(m::stopSummaryLog).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("周期任务抛异常不会杀死后续调度（fail-open）")
+    void failOpenTaskSurvivesThrowingTask() {
+        // SummaryLogSupport 的 FailOpenTask 把异常吞掉并记 DEBUG：
+        // 若这里抛出去，ScheduledExecutor 会静默取消后续所有周期执行，
+        // 表现为「跑一阵子后汇总日志不再出现」—— 这种失效最难排查。
+        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable explosive = new Runnable() {
+            @Override
+            public void run() {
+                runs.incrementAndGet();
+                throw new IllegalStateException("boom");
+            }
+        };
+        Runnable wrapped = SummaryLogSupport.failOpenPeriodicTask(explosive, "test-summary");
+
+        assertThatCode(wrapped::run).doesNotThrowAnyException();
+        assertThat(runs.get()).isEqualTo(1);
+        // 再跑一次仍会执行：说明异常没有破坏任务本身
+        assertThatCode(wrapped::run).doesNotThrowAnyException();
+        assertThat(runs.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("汇总日志可立即输出一次（不抛异常即为通过）")
     void summaryLogEmitsSingleLine() {
         AuditMetrics m = new AuditMetrics("default");
         m.incTotalEvaluations();
         m.incParseFail();
-        m.logSummary();
-        // 不抛异常即通过；日志文本由集成层（logback appender）按需断言
+        assertThatCode(m::logSummary).doesNotThrowAnyException();
+        // 日志文本由集成层（logback appender）按需断言
     }
 }

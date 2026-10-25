@@ -5,6 +5,80 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.4.3.0] - 2026-10-25
+
+> **本版本核心**：还技术债 + 把覆盖率棘轮拧紧。
+> **行为零变化**——生产代码只改了一处「为可测性而加的构造器重载」，判定逻辑一字未动。
+> 主题是「让最该被保护的安全网第一次真正被测到」。
+
+### Added
+
+- **`SqlParseStageTest`（11 例）**：`SqlParseStage` 是 0.4.1.0 从 `WhaleAuditFilter`
+  拆出的类，拆分后<b>一直只被 Filter 集成测试间接覆盖，没有自己的测试锚点</b>。
+  它承载一条安全决策，走反任一条后果都不轻：
+  - `parseFailAction=BLOCK` 且阻断生效 → 解析失败必须**阻断**（fail-closed）；
+  - `parseFailAction=BLOCK` 但阻断未生效（prod / shadow）→ 必须**降级放行**并计入
+    shadow，而不是照样阻断业务。
+  另覆盖负缓存短路、多语句解析、日志样本截断（敏感值不进日志）。
+
+- **`StatementEvaluator` fail-open 纪律首次被测到**（4 例）。类的 Javadoc 一直写着
+  「单条规则抛异常只放行**该规则**，不影响其他规则」，但这条纪律<b>从未被验证过</b>：
+  `WhaleRules.defaults()` 是 `unmodifiableList` 静态常量，测试无法塞进一条会抛异常的规则。
+  为一个护不住的安全网留测试空窗，等于没有安全网。为此新增
+  `StatementEvaluator(TemplateCache, AuditMetrics, String, DisposerFactory, List<WhaleRule>)`
+  构造器重载（生产路径仍走原构造器，行为不变），用例验证：抛异常的规则被放行 → 后续规则
+  **仍继续执行** → `internalError` 正确计数。同时覆盖规则抛 `Error`（非 `Exception`）
+  与 `metrics == null` 两种边界。
+
+- **`AuditMetricsTest` 扩充至 11 例**（原 5 例）：补 JMX 注册/注销的失败与幂等分支。
+  新增验证 `SummaryLogSupport.failOpenPeriodicTask` 在任务抛异常后**不会杀死后续调度**——
+  这类失效表现为「跑一阵子后汇总日志不再出现」，是最难排查的一类。
+
+- **`GovernanceControllerTest` 扩充至 30 例**（原 22 例）：补 `getGovernanceStatus`
+  （此前**完全未覆盖**的运维排障入口）、JMX 注销边界（未注册即注销 / 被外部抢先移除）、
+  重复注册、以及 `setRuleGovernance` 的 fail-closed 入参校验
+  （`ruleId` 空 / `phase` 空）与 mode=off 拒写、孤儿 override 容忍。
+
+- **`RuleConfigTest` 扩充至 13 例**（原 8 例）：补标识符引号归一化。这是白名单逃生门的
+  正确性地基——Prisma 等 ORM 生成的 PG SQL **恒带引号**，白名单条目与 SQL 提取的表名
+  两侧必须统一归一化，否则「加了白名单却不生效」：功能看着正常，只是逃生门失效了。
+  覆盖双引号/反引号互换、大小写、首尾空白、null/空条目混入。
+
+### Changed
+
+- **覆盖率棘轮上调**：`coverage.line.minimum` 0.85 → **0.91**，
+  `coverage.branch.minimum` 0.70 → **0.81**。
+  实测 core 为行 91.6% / 分支 82.79%，新水位在实测下方留 0.6~1.8 个百分点余量。
+  语义仍是 pom 注释写的「不许明显倒退」——掉这么多通常意味着成片的失败路径/降级路径
+  失去覆盖，而不是正常的增删代码。
+
+- `CONTEXT.md`：项目上下文与开发约定（新增）。
+
+### 覆盖率变化
+
+| 指标 | 0.4.2.0 | 0.4.3.0 |
+|---|---|---|
+| core 测试数 | 884 | **921** |
+| core 行覆盖 | 90.51% | **91.6%** |
+| core 分支覆盖 | 80.98% | **82.79%** |
+| 未覆盖分支 | 337 | **305** |
+| `SqlParseStage` 分支 | 63.9% | **72.2%** |
+| `StatementEvaluator` 分支 | 78.0% | **90.0%** |
+| `RuleConfig` 分支 | 75.0% | **87.5%** |
+| `AuditMetrics` 分支 | 52.9% | **67.6%** |
+| `GovernanceController` 分支 | 70.2% | **75.0%** |
+
+> **关于剩余 305 个未覆盖分支**：抽样统计约 19% 是纯防御性空检查
+> （`loader == null` / `metrics == null` / `ObjectName` 构造兜底 / `LOG.isXxxEnabled()`），
+> 正常装配下不可达。为它们写测试只能靠反射改 final 字段，测的是反射而不是行为，
+> 因此**有意不追**。覆盖率数字低一点，好过用假测试把不可达代码画成绿色——
+> 这条取舍写进了 `AuditMetricsTest` 的类注释。
+
+### 门禁状态
+
+`mvn verify` ✅ ｜ 静态分析 0 problem ✅ ｜ 架构分层 19 例 ✅ ｜ CCN ratchet ✅
+
+
 ## [0.4.2.0] - 2026-10-25
 
 > **本版本核心**：把两条此前「只有声明、没有执行者」的东西变成真正的门禁——

@@ -1,12 +1,16 @@
 package io.github.boyingliu01.whaleaudit.filter;
 
 import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.ast.SQLObject;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import io.github.boyingliu01.whaleaudit.cache.TemplateCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
+import io.github.boyingliu01.whaleaudit.api.RuleConfig;
+import io.github.boyingliu01.whaleaudit.api.Violation;
+import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,6 +20,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -211,6 +216,64 @@ class StatementEvaluatorTest {
 
         assertThat(block == null).as("级别 OFF 表示关闭该规则，不应阻断").isTrue();
     }
+
+    // ---------- fail-open：单规则抛异常不拖垮整条 SQL ----------
+
+    @Test
+    @DisplayName("单条规则抛异常时放行该规则，后续规则照常执行（fail-open 核心纪律）")
+    void throwingRuleDoesNotBreakOtherRules() {
+        AuditMetrics metrics = new AuditMetrics("failopen");
+        // 规则 1：必定抛异常；规则 2：正常规则，记录自己被调用过
+        final java.util.concurrent.atomic.AtomicInteger called = new java.util.concurrent.atomic.AtomicInteger();
+        List<WhaleRule> rules = new ArrayList<WhaleRule>();
+        rules.add(throwingRule("WH001", new IllegalStateException("规则内部炸了")));
+        rules.add(countingRule("WH002", called));
+
+        StatementEvaluator evaluator = evaluatorWithRules(metrics, rules);
+        SQLException block = assertDoesNotThrowEvaluate(evaluator);
+
+        // 断言 1：异常没有抛给业务
+        assertThat((Object) block).as("规则抛异常不得冒泡到业务侧").isNull();
+        // 断言 2：排在前面的规则抛异常后，后面的规则【仍然执行了】——
+        //         这正是 fail-open 的意义：一条坏规则不能吞掉其它规则的审计
+        assertThat(called.get())
+                .as("前一条规则抛异常后，后续规则必须继续执行，不能被整体中断").isEqualTo(1);
+        // 断言 3：故障可观测
+        assertThat(metrics.getInternalErrorCount())
+                .as("规则异常必须计入 internalError，否则故障不可观测").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("规则抛 Error（非 Exception）同样被 fail-open 兜住")
+    void throwingErrorIsAlsoSwallowed() {
+        AuditMetrics metrics = new AuditMetrics("failopen-error");
+        List<WhaleRule> rules = new ArrayList<WhaleRule>();
+        rules.add(throwingRule("WH001", new AssertionError("模拟规则触发断言错误")));
+
+        StatementEvaluator evaluator = evaluatorWithRules(metrics, rules);
+
+        // 捕获的是 Throwable 而非 Exception：规则里的 AssertionError / OOM 边界
+        // 不应让审计流程整体崩溃。用 assertThatCode 明确表达「不抛出」。
+        assertThatCode(() -> evaluate(evaluator, "select id from t where id = 1"))
+                .doesNotThrowAnyException();
+        assertThat(metrics.getInternalErrorCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("指标为 null 时规则抛异常仍被兜住（不得 NPE）")
+    void throwingRuleToleratesNullMetrics() {
+        List<WhaleRule> rules = new ArrayList<WhaleRule>();
+        rules.add(throwingRule("WH001", new IllegalStateException("boom")));
+
+        StatementEvaluator evaluator = new StatementEvaluator(
+                cache, null, DRUID_VERSION, () -> realDisposer(null), rules);
+
+        // metrics 为 null 时 failOpen 走「不加计数、只记日志」分支；
+        // 若这里直接 NPE，就等于「指标没配上 → 审计器崩溃」，与 fail-open 相悖
+        assertThatCode(() -> evaluate(evaluator, "select id from t where id = 1"))
+                .doesNotThrowAnyException();
+    }
+
     // ---------- 夹具 ----------
 
     /** 真实装配：真实处置器 + 真实规则集。 */
@@ -221,6 +284,74 @@ class StatementEvaluatorTest {
     /** 与 {@link #evaluator} 等价，保留以表达「本用例关心配置而非指标」。 */
     private StatementEvaluator evaluatorWithConfig(AuditMetrics metrics) {
         return evaluator(metrics);
+    }
+
+    /** 指定规则集（用于注入会抛异常的规则，验证 fail-open 安全网）。 */
+    private StatementEvaluator evaluatorWithRules(AuditMetrics metrics, List<WhaleRule> rules) {
+        return new StatementEvaluator(cache, metrics, DRUID_VERSION, () -> realDisposer(metrics), rules);
+    }
+
+    /**
+     * 构造一条「check() 必定抛指定 Throwable」的规则，其余方法给出合理默认值。
+     *
+     * <p>{@code nodeTypes()} 返回 null 表示不过滤，保证该规则一定被调用到。</p>
+     */
+    private static WhaleRule throwingRule(final String id, final Throwable toThrow) {
+        return new WhaleRule() {
+            @Override
+            public String id() {
+                return id;
+            }
+
+            @Override
+            public Set<Class<? extends SQLObject>> nodeTypes() {
+                return null;
+            }
+
+            @Override
+            public List<Violation> check(
+                    SQLStatement root, DbType dbType,
+                    RuleConfig cfg) {
+                if (toThrow instanceof RuntimeException) {
+                    throw (RuntimeException) toThrow;
+                }
+                throw new RuntimeException(toThrow);
+            }
+        };
+    }
+
+    /**
+     * 构造一条「正常返回空结论」的规则，并记录被调用的次数。
+     *
+     * <p>用来证明「前一条规则抛异常后，后续规则仍然被执行」——比依赖真实规则的
+     * 判定条件更直接：后者会因为规则语义变化而让用例失去意义。</p>
+     */
+    private static WhaleRule countingRule(final String id,
+                                          final java.util.concurrent.atomic.AtomicInteger called) {
+        return new WhaleRule() {
+            @Override
+            public String id() {
+                return id;
+            }
+
+            @Override
+            public Set<Class<? extends SQLObject>> nodeTypes() {
+                return null;
+            }
+
+            @Override
+            public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
+                called.incrementAndGet();
+                return new ArrayList<Violation>();
+            }
+        };
+    }
+
+    private SQLException assertDoesNotThrowEvaluate(StatementEvaluator evaluator) {
+        final SQLException[] holder = new SQLException[1];
+        assertThatCode(() -> holder[0] = evaluate(evaluator, "update t set a = 1"))
+                .doesNotThrowAnyException();
+        return holder[0];
     }
 
     private static ViolationDisposer realDisposer(AuditMetrics metrics) {
