@@ -210,4 +210,115 @@ class ViolationReporterTest {
         // fp-b 窗口仍在：同模板命中被限流
         assertThat(bounded.report(violation("WH002", "fp-b"))).isFalse();
     }
+
+    // ==================================================================
+    // 归因字段：带归因时追加片段，不带归因时输出必须逐字等于原有格式
+    // ==================================================================
+
+    private Violation attributedViolation(String attribution) {
+        return Violation.builder()
+                .ruleId("WH002")
+                .level(ViolationLevel.WARN)
+                .sqlFingerprint("fp-attr")
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("裸 SELECT *")
+                .attribution(attribution)
+                .build();
+    }
+
+    @Test
+    void violationWithoutAttributionKeepsOriginalFormatExactly() {
+        // 这是「只加字段不改格式」的硬证据：不带归因时字符串必须与加入归因前逐字相同，
+        // 否则既有日志解析规则/告警正则会被这次改动打坏。
+        reporter.report(violation("WH002", "fp-plain"));
+
+        String msg = violationAppender.list.get(0).getFormattedMessage();
+
+        assertThat(msg)
+                .isEqualTo("whaleAudit violation | ruleId=WH002 | level=WARN "
+                        + "| fingerprint=\"fp-plain\" | dbType=mysql | tables=[t] "
+                        + "| desc=\"裸 SELECT *\" | suppressedBefore=0");
+        assertThat(msg).doesNotContain("attribution");
+    }
+
+    @Test
+    void violationWithAttributionAppendsFieldAfterDesc() {
+        reporter.report(attributedViolation("com.x.OrderDao#findByUser"));
+
+        String msg = violationAppender.list.get(0).getFormattedMessage();
+
+        assertThat(msg).contains("| attribution=\"com.x.OrderDao#findByUser\"");
+        // 位置：desc 之后、suppressedBefore 之前
+        assertThat(msg.indexOf("attribution")).isGreaterThan(msg.indexOf("desc="));
+        assertThat(msg.indexOf("attribution")).isLessThan(msg.indexOf("suppressedBefore"));
+    }
+
+    @Test
+    void attributedFormatPreservesAllExistingFieldsInOrder() {
+        reporter.report(attributedViolation("com.x.OrderDao#findByUser"));
+
+        String msg = violationAppender.list.get(0).getFormattedMessage();
+
+        // 既有字段一个不少且顺序不变（用逐字段前缀断言，避免空格细节脆弱）
+        assertThat(msg).startsWith("whaleAudit violation | ruleId=WH002 | level=WARN ");
+        assertThat(msg).contains("| fingerprint=\"fp-attr\" ");
+        assertThat(msg).contains("| dbType=mysql ");
+        assertThat(msg).contains("| tables=[t] ");
+        assertThat(msg).contains("| desc=\"裸 SELECT *\" ");
+        assertThat(msg).endsWith("| suppressedBefore=0");
+    }
+
+    @Test
+    void downgradedViolationWithoutAttributionKeepsOriginalFormat() {
+        Violation downgraded = Violation.builder()
+                .ruleId("WH006")
+                .level(ViolationLevel.INFO)
+                .sqlFingerprint("fp-dg-plain")
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("降级")
+                .planEvidence("accessType=index")
+                .build();
+
+        reporter.report(downgraded);
+
+        String msg = violationAppender.list.get(0).getFormattedMessage();
+
+        assertThat(msg).isEqualTo("whaleAudit violation | ruleId=WH006 | level=INFO "
+                + "| fingerprint=\"fp-dg-plain\" | dbType=mysql | tables=[t] "
+                + "| desc=\"降级\" | planEvidence=\"accessType=index\" | suppressedBefore=0");
+        assertThat(msg).doesNotContain("attribution");
+    }
+
+    @Test
+    void downgradedViolationWithAttributionAppendsAfterPlanEvidence() {
+        Violation downgraded = Violation.builder()
+                .ruleId("WH006")
+                .level(ViolationLevel.INFO)
+                .sqlFingerprint("fp-dg-attr")
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("降级")
+                .planEvidence("accessType=index")
+                .attribution("com.x.ReportDao#list")
+                .build();
+
+        reporter.report(downgraded);
+
+        String msg = violationAppender.list.get(0).getFormattedMessage();
+
+        assertThat(msg).contains("| planEvidence=\"accessType=index\" | attribution=\"com.x.ReportDao#list\" |");
+        // 降级级别不受影响：加了归因仍然是 INFO
+        assertThat(violationAppender.list.get(0).getLevel()).isEqualTo(Level.INFO);
+    }
+
+    @Test
+    void attributionDoesNotAffectRateLimiting() {
+        // 限流键是 ruleId|dbType|fingerprint，与归因无关：同一模板第二次仍被抑制
+        reporter.report(attributedViolation("com.x.OrderDao#findByUser"));
+
+        assertThat(reporter.report(attributedViolation("com.x.OrderDao#findByUser"))).isFalse();
+        assertThat(violationAppender.list).hasSize(1);
+    }
 }

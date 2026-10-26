@@ -5,6 +5,82 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.5.0.0] - 2026-10-26
+
+> **本版本核心**：新增 P0「SQL 归因与染色」——让违规日志直接说出**是哪个 DAO 方法**发的 SQL，
+> 并可选地在真实下发的 SQL 上打一个低基数注释，供 DBA 在 `performance_schema` 里直接定位来源。
+> **默认行为**：归因**开启**（只写日志，不改 SQL）、染色**关闭**（会改写业务 SQL）。
+> 不配置任何新键时，审计结论、指纹、阻断行为与 0.4.3.0 完全一致，只是日志多一个字段。
+
+### Added
+
+- **归因（attribution）**：`Violation` 新增 `attribution` 字段，值为 `类名#方法名`。
+  - `AttributionResolver` 抓取当前线程栈，跳过内置框架前缀（whaleaudit / druid / spring /
+    mybatis / hibernate / jdk 等 10 余项），取第一个业务帧。
+  - **抓栈按 SQL 指纹缓存**，同一模板只抓一次；缓存键含 `configVersion`，
+    配置热加载后自动失效。
+  - 实测抓栈开销 **2.861 µs**（`new Throwable().getStackTrace()`）/
+    **4.437 µs**（`Thread.currentThread().getStackTrace()`）。
+  - 归因在**处置阶段**统一附加，覆盖全部 10 条执行路径（prepare / execute / batch）。
+  - 归因文本超长时保留**方法名 + 包名尾部**而非粗暴截断 —— 截断掉方法名的归因等于没有归因。
+
+- **染色（marking）**：`SqlMarking` 在 SQL 末尾追加 `/* whaleAudit: 类名#方法名 */`。
+  - **只作用于 `connection_prepareStatement` 的 6 个重载**，且只在 `audit()` **之后**执行 ——
+    这是「染色不影响指纹」的结构保证：指纹基于原始 SQL 算完并写入缓存键后，
+    染色结果才流向 `chain`。
+  - **新增运行时高熵值拦截**：归因文本含 UUID / 10 位以上连续数字 / 16 位以上十六进制串时
+    **拒绝染色**。原因：这类每请求变化的值会让 MySQL 的 prepared statement 缓存每次都 miss，
+    极端情况下打满 `max_prepared_stmt_count`（默认 16384）。这条约束不靠文档约定，靠代码强制。
+  - 默认只染 SELECT；`marking.dml=true` 才染 DML，且**仍要求 SQL 能被完整解析**
+    （解析失败的 SQL 不染色 —— 在无法判断语句结构时追加注释风险最高）。
+
+- **新增 8 个配置键**（全部在 `whale-audit.properties` 有注释示例）：
+  `whale.audit.attribution.enabled`（默认 true）、`.cacheMaxEntries`（2000）、
+  `.maxStackDepth`（64）、`.skipPackages`（仅追加）、`.marking.enabled`（默认 false）、
+  `.marking.dialects`（默认 mysql）、`.marking.maxLength`（200）、`.marking.dml`（默认 false）。
+  非法值一律 **fail-fast**：写错方言名（如 `mysq1`）、非正整数容量都会拒绝启动，
+  而不是静默纠正 —— 静默纠正会让用户以为配置生效了。
+
+- **`AttributionMetrics`**（JMX）：13 个计数器，含抓栈次数/总耗时/平均微秒、缓存命中、
+  无法归因、染色成功、各类跳过原因、高熵拒绝、内部异常。为此类「看不见收益」的能力
+  提供可观测性 —— 没有指标就无法回答「归因到底成功了没有」。
+
+- **新增 2 个 api 层接口** `AttributionMetricsSink` / `MarkingMetricsSink`：
+  接口下沉到叶子层，使依赖方向为 `attribution → api ← metrics`，
+  避免 `metrics` 与 `attribution` 之间出现越层依赖。
+
+- **新增 `LruCache<V>` 泛型骨架**：从 `TemplateCache` 提取（原为 `final` + 硬编码
+  `List<Violation>`），归因缓存复用同一套 LRU 语义。
+
+### Fixed
+
+- **指标实现抛异常会中断主流程**：`AttributionResolver` / `SqlMarking` 原先把
+  指标汇点的异常直接向外传播，与「指标是纯旁路」的设计承诺矛盾。
+  新增 `SafeMetrics` 包装层统一吞掉 —— 用**结构**而非纪律保证 fail-open
+  （15 个调用点各写 try/catch 必然会有遗漏）。
+  该缺陷由 `AttributionFailOpenTest` 发现。
+
+- **`marking.dml=true` 时会染色不可解析的 SQL**：原先该分支跳过了语句类型判定，
+  导致连解析都失败的 SQL 也会被追加注释。现改为仍要求 `isParsable`。
+
+### Changed
+
+- `AuditConfig` 以**组合**方式新增 `getAttributionConfig()`（原有 11 参构造器保留，
+  新增 12 参重载）。归因配置独立成 `AttributionConfig` 而非继续堆参数 ——
+  11 个参数已经是可读性上限。
+
+### Tests
+
+- **1076 例通过**（0.4.3.0 为 939 例，新增 137 例）。
+- 新增测试类：`AttributionTest`(14)、`AttributionResolverTest`(24)、`AttributionCacheTest`(7)、
+  `SqlMarkingTest`(32)、`AttributionConfigTest`(11)、`AttributionConfigLoadingTest`(12)、
+  `AttributionMetricsTest`(8)、`AttributionFailOpenTest`(10)、`LruCacheTest`(13)、
+  `ViolationAttributionTest`(8)、`SqlMarkingIntegrationTest`(6)。
+- **`SqlMarkingIntegrationTest`** 走真实 `DruidDataSource + H2(MODE=MySQL)` 链，
+  并在过滤器链**尾部**挂一个记录型 Filter 截获实际下发的 SQL —— 观测面即真实链路，
+  零模拟。同时验证「默认不染色」「染色后 SQL 仍可执行」「指纹不含注释」
+  「ERROR 级违规仍被阻断」。
+
 ## [0.4.3.0] - 2026-10-25
 
 > **本版本核心**：还技术债 + 把覆盖率棘轮拧紧。

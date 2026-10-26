@@ -54,6 +54,30 @@ public class ViolationReporter {
             + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" "
             + "| planEvidence=\"{}\" | suppressedBefore={}";
 
+    /** 常规违规日志格式（无归因时使用，与加入归因前的输出逐字一致）。 */
+    private static final String PLAIN_PATTERN = "whaleAudit violation | ruleId={} | level={} "
+            + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}";
+
+    /**
+     * 常规违规日志格式（带归因）。
+     *
+     * <p>只<b>追加</b> {@code attribution} 片段，既有字段顺序与格式一个字符都不动 ——
+     * 既有的日志解析规则、告警正则、看板都依赖原有格式，改动它们就是把
+     * 「加一个字段」变成「破坏一批下游」。
+     *
+     * <p>位置选在 {@code desc} 之后、{@code suppressedBefore} 之前：
+     * 归因与 {@code desc} 同属「这条违规是什么」的内容，而 {@code suppressedBefore}
+     * 是限流元信息，放最后更自然。
+     */
+    private static final String ATTRIBUTED_PATTERN = "whaleAudit violation | ruleId={} | level={} "
+            + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" "
+            + "| attribution=\"{}\" | suppressedBefore={}";
+
+    /** 降级违规日志格式（带归因）：在 planEvidence 之后追加 attribution。 */
+    private static final String DOWNGRADED_ATTRIBUTED_PATTERN = "whaleAudit violation | ruleId={} | level={} "
+            + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" "
+            + "| planEvidence=\"{}\" | attribution=\"{}\" | suppressedBefore={}";
+
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
 
@@ -141,26 +165,65 @@ public class ViolationReporter {
             logDowngraded(v, suppressedBefore);
             return;
         }
-        if (VIOLATION_LOG.isWarnEnabled()) {
-            VIOLATION_LOG.warn("whaleAudit violation | ruleId={} | level={} | fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" | suppressedBefore={}",
+        if (!VIOLATION_LOG.isWarnEnabled()) {
+            return;
+        }
+        logWarnAt(v, suppressedBefore);
+    }
+
+    /** WARN 级输出：按有无归因选择两条格式之一（四条消息参数完全相同，只差 attribution 一项）。 */
+    private static void logWarnAt(Violation v, long suppressedBefore) {
+        String attribution = v.getAttribution();
+        if (attribution == null) {
+            VIOLATION_LOG.warn(PLAIN_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
                     v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
                     v.getTables(), v.getViolationDesc(), suppressedBefore);
+            return;
         }
+        VIOLATION_LOG.warn(ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
+                v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                v.getTables(), v.getViolationDesc(), attribution, suppressedBefore);
     }
 
     /** 降级违规的日志输出（INFO 优先，INFO 被关闭时退回 WARN）。 */
     private static void logDowngraded(Violation v, long suppressedBefore) {
         if (VIOLATION_LOG.isInfoEnabled()) {
-            VIOLATION_LOG.info(DOWNGRADED_PATTERN,
+            logDowngradedAt(v, suppressedBefore, true);
+            return;
+        }
+        if (VIOLATION_LOG.isWarnEnabled()) {
+            logDowngradedAt(v, suppressedBefore, false);
+        }
+    }
+
+    /**
+     * 降级日志的实际输出（抽出来避免 INFO/WARN 两条路各写一份分派逻辑）。
+     *
+     * @param asInfo true=用 INFO 级输出，false=退回 WARN
+     */
+    private static void logDowngradedAt(Violation v, long suppressedBefore, boolean asInfo) {
+        String attribution = v.getAttribution();
+        if (asInfo) {
+            if (attribution == null) {
+                VIOLATION_LOG.info(DOWNGRADED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isInfoEnabled 判断中
+                        v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                        v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+                return;
+            }
+            VIOLATION_LOG.info(DOWNGRADED_ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isInfoEnabled 判断中
+                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                    v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
+            return;
+        }
+        if (attribution == null) {
+            VIOLATION_LOG.warn(DOWNGRADED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
                     v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
                     v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
             return;
         }
-        if (VIOLATION_LOG.isWarnEnabled()) {
-            VIOLATION_LOG.warn(DOWNGRADED_PATTERN,
-                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
-                    v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
-        }
+        VIOLATION_LOG.warn(DOWNGRADED_ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
+                v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+                v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
     }
 
     /**

@@ -355,7 +355,7 @@ class StatementEvaluatorTest {
     }
 
     private static ViolationDisposer realDisposer(AuditMetrics metrics) {
-        return new ViolationDisposer(new ViolationReporter(), metrics, null, null, null);
+        return new ViolationDisposer(new ViolationReporter(), metrics, null, null, null, null);
     }
 
     private SQLException evaluate(StatementEvaluator evaluator, String sql) throws Exception {

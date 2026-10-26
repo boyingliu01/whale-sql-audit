@@ -33,6 +33,22 @@ public final class Violation {
      */
     private final String planEvidence;
 
+    /**
+     * 归因：这条违规由哪个业务方法发出，形如 {@code com.x.OrderDao#findByUser}。
+     *
+     * <p>非归因场景（功能关闭或无法归因）为 {@code null}。
+     *
+     * <p><b>为什么是 {@code String} 而不是结构化的 {@code Attribution} 对象</b>：
+     * 与 {@link #planEvidence} 同理——本类位于 {@code api} 层，而 {@code api} 层在
+     * {@code architecture.yaml} 里是 {@code allowed_imports: []}，不能依赖
+     * {@code attribution} 层。压成已经过校验的文本，既保持 {@code api} 零依赖，
+     * 又保证落到这里的值必然是「经过字符白名单与高熵校验」的安全文本。
+     *
+     * <p><b>脱敏契约</b>：只含「全限定类名 + 方法名」。不含文件路径、行号、参数值、
+     * SQL 文本，也不含任何随请求变化的内容（traceId、用户 ID）。
+     */
+    private final String attribution;
+
     private Violation(Builder b) {
         this.ruleId = b.ruleId;
         this.level = b.level;
@@ -42,6 +58,7 @@ public final class Violation {
         this.violationDesc = b.violationDesc;
         this.timestamp = b.timestamp;
         this.planEvidence = b.planEvidence;
+        this.attribution = b.attribution;
     }
 
     public static Builder builder() {
@@ -89,13 +106,26 @@ public final class Violation {
         return planEvidence;
     }
 
+    /**
+     * 归因：这条违规由哪个业务方法发出（形如 {@code com.x.OrderDao#findByUser}）。
+     *
+     * <p>用于把「某条 SQL 违规」直接派给写这段代码的人，而不必让使用者自己反查
+     * 指纹对应哪段业务代码。
+     *
+     * @return 归因文本；未启用归因或无法归因时为 {@code null}
+     */
+    public String getAttribution() {
+        return attribution;
+    }
+
     @Override
     public String toString() {
         return "Violation{ruleId='" + ruleId + "', level=" + level
                 + ", sqlFingerprint='" + sqlFingerprint + "', dbType='" + dbType
                 + "', tables=" + tables + ", violationDesc='" + violationDesc
                 + "', timestamp=" + timestamp
-                + planEvidenceSuffix() + '}';
+                + planEvidenceSuffix()
+                + attributionSuffix() + '}';
     }
 
     /**
@@ -110,6 +140,16 @@ public final class Violation {
         return planEvidence == null ? "" : ", planEvidence='" + planEvidence + "'";
     }
 
+    /**
+     * 归因片段：无归因时为空串（不污染既有 toString 输出）。
+     *
+     * <p>同样为保 {@link #toString()} 的 CCN=1 而抽出。位置放在 {@code planEvidence}
+     * 之后、行尾之前——只追加，不改变任何既有字段的顺序。
+     */
+    private String attributionSuffix() {
+        return attribution == null ? "" : ", attribution='" + attribution + "'";
+    }
+
     public static final class Builder {
         private String ruleId;
         private ViolationLevel level;
@@ -119,6 +159,7 @@ public final class Violation {
         private String violationDesc;
         private long timestamp = System.currentTimeMillis();
         private String planEvidence;
+        private String attribution;
 
         private Builder() {
         }
@@ -171,6 +212,20 @@ public final class Violation {
          */
         public Builder planEvidence(String planEvidence) {
             this.planEvidence = planEvidence;
+            return this;
+        }
+
+        /**
+         * 设置归因（形如 {@code com.x.OrderDao#findByUser}）。
+         *
+         * <p>调用方负责保证它已通过字符白名单与高熵校验；
+         * {@code null} 表示未启用归因或无法归因，此时不输出该字段。
+         *
+         * @param attribution 归因文本
+         * @return this
+         */
+        public Builder attribution(String attribution) {
+            this.attribution = attribution;
             return this;
         }
 

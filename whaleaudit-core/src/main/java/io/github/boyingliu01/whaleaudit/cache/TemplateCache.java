@@ -5,49 +5,34 @@ import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 模板缓存（正缓存）：缓存键 = dbType + druid 版本 + 配置版本 + 参数化指纹字符串；
  * 条目 value = 结论 List&lt;Violation&gt;。
  *
- * <p>实现：LinkedHashMap(accessOrder=true) + synchronized + removeEldestEntry LRU 淘汰，
- * maxEntries 可配；命中/写入/淘汰 long 计数器。
- * 规则集热加载 / dbType 变更时（configVersion 变化 → 键变化）整体失效。</p>
+ * <p>实现：LRU 骨架（容量上限、淘汰、命中/写入/淘汰计数）由 {@link LruCache} 提供，
+ * 本类只负责两件模板缓存特有的事：
+ * <ol>
+ *   <li><b>键构造</b>（{@link #buildKey}）——dbType/druid 版本/configVersion 参与键，
+ *       任一变化即整体失效（规则热加载 / dbType 变更）；</li>
+ *   <li><b>值归一化</b>——写入时把结论包装成不可变列表，{@code null} 归一为空列表，
+ *       保证调用方拿到的永远是「不可变的非 null 列表」，避免共享可变集合被下游改坏。</li>
+ * </ol>
+ *
+ * <p><b>2026-10-26 重构说明</b>：本类由「自带 LinkedHashMap + synchronized 的独立实现」
+ * 改为 {@code extends LruCache<List<Violation>>}，目的是让 SQL 归因缓存复用同一 LRU 骨架，
+ * 避免手写第二份有界 LRU（并发正确性难保证）。<b>行为、公开签名、锁语义均未改变</b>，
+ * 既有 {@code TemplateCacheTest} 一行未改仍全绿，是本次重构行为不变的证据。
  */
-public final class TemplateCache {
+public final class TemplateCache extends LruCache<List<Violation>> {
 
-    /** LRU 缓存的初始容量：写出常量而非字面量 16，表明这是有意的容量选择而非随手抄的默认值。 */
-    private static final int INITIAL_CAPACITY = 16;
-
-    /** 负载因子：0.75 是 JDK 默认值，显式写出便于与容量一起审视。 */
-    private static final float LOAD_FACTOR = 0.75f;
-
-    private final int maxEntries;
-    private final Map<String, List<Violation>> map;
-
-    private long hits;
-    private long misses;
-    private long puts;
-    private long evictions;
-
+    /**
+     * @param maxEntries 容量上限
+     * @throws IllegalArgumentException 当 {@code maxEntries <= 0}
+     */
     public TemplateCache(int maxEntries) {
-        if (maxEntries <= 0) {
-            throw new IllegalArgumentException("maxEntries 必须为正整数: " + maxEntries);
-        }
-        this.maxEntries = maxEntries;
-        this.map = new LinkedHashMap<String, List<Violation>>(INITIAL_CAPACITY, LOAD_FACTOR, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, List<Violation>> eldest) {
-                boolean evict = TemplateCache.this.size() > maxEntries;
-                if (evict) {
-                    evictions++;
-                }
-                return evict;
-            }
-        };
+        super(maxEntries);
     }
 
     /** 缓存键 = dbType | druid 版本 | 配置版本 | 参数化指纹 */
@@ -55,49 +40,17 @@ public final class TemplateCache {
         return dbType.name() + '|' + druidVersion + '|' + configVersion + '|' + fingerprint;
     }
 
-    public synchronized List<Violation> get(String key) {
-        List<Violation> v = map.get(key);
-        if (v == null) {
-            misses++;
-            return null;
-        }
-        hits++;
-        return v;
-    }
-
+    /**
+     * 写入结论。{@code null} 归一为空列表，其余包装为不可变副本。
+     *
+     * <p>重写而非在调用方归一：这样「存进去的必然不可变」是本类型的不变量，
+     * 任何调用方都无法绕过。
+     */
+    @Override
     public synchronized void put(String key, List<Violation> conclusion) {
         List<Violation> value = conclusion == null
                 ? Collections.<Violation>emptyList()
                 : Collections.unmodifiableList(new ArrayList<Violation>(conclusion));
-        map.put(key, value);
-        puts++;
-    }
-
-    public synchronized void clear() {
-        map.clear();
-    }
-
-    public synchronized int size() {
-        return map.size();
-    }
-
-    public int getMaxEntries() {
-        return maxEntries;
-    }
-
-    public synchronized long getHits() {
-        return hits;
-    }
-
-    public synchronized long getMisses() {
-        return misses;
-    }
-
-    public synchronized long getPuts() {
-        return puts;
-    }
-
-    public synchronized long getEvictions() {
-        return evictions;
+        super.put(key, value);
     }
 }
