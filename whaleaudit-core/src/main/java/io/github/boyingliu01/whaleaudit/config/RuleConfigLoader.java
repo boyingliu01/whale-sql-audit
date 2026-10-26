@@ -13,7 +13,9 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -49,6 +51,24 @@ public final class RuleConfigLoader {
     public static final String KEY_SUMMARY_LOG_ENABLED = "whale.audit.summaryLogEnabled";
     /** 全局治理模式（REQ-G1）：off|baseline，缺省 off，非法值 fail-fast */
     public static final String KEY_GOVERNANCE_MODE = "whale.audit.governance.mode";
+
+    // ---- 归因与染色（v0.5.0）----
+    /** 归因总开关（默认 true：只写日志，不改 SQL） */
+    public static final String KEY_ATTRIBUTION_ENABLED = "whale.audit.attribution.enabled";
+    /** 归因缓存容量 */
+    public static final String KEY_ATTRIBUTION_CACHE_MAX_ENTRIES = "whale.audit.attribution.cacheMaxEntries";
+    /** 抓栈最大深度 */
+    public static final String KEY_ATTRIBUTION_MAX_STACK_DEPTH = "whale.audit.attribution.maxStackDepth";
+    /** 追加的框架跳过前缀（逗号分隔；只加不减） */
+    public static final String KEY_ATTRIBUTION_SKIP_PACKAGES = "whale.audit.attribution.skipPackages";
+    /** 染色开关（默认 false：会改写业务 SQL） */
+    public static final String KEY_MARKING_ENABLED = "whale.audit.attribution.marking.enabled";
+    /** 允许染色的方言白名单（逗号分隔，DbType 名） */
+    public static final String KEY_MARKING_DIALECTS = "whale.audit.attribution.marking.dialects";
+    /** 归因文本最大长度 */
+    public static final String KEY_MARKING_MAX_LENGTH = "whale.audit.attribution.marking.maxLength";
+    /** 是否允许对非 SELECT 染色 */
+    public static final String KEY_MARKING_DML = "whale.audit.attribution.marking.dml";
     public static final String RULE_KEY_PREFIX = "whale.audit.rule.";
 
     /** MVP 规则默认级别（设计 §4） */
@@ -223,10 +243,87 @@ public final class RuleConfigLoader {
 
         AuditConfig auditConfig = new AuditConfig(enabled, shadow, env, dbType,
                 cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction,
-                summaryLogEnabled, governanceMode, configVersion);
+                summaryLogEnabled, governanceMode, configVersion,
+                buildAttributionConfig(props));
 
         Map<String, RuleConfig> rules = buildRuleConfigs(props, env, governanceMode);
         return new LoadedConfig(auditConfig, rules);
+    }
+
+    /**
+     * 构建归因与染色配置。
+     *
+     * <p>非法值一律 fail-fast（由 {@code parsePositiveInt} 与 {@link AttributionConfig} 构造器保证），
+     * 不静默纠正 —— 用户配错了应该在启动时就知道，而不是在线上发现行为与预期不符。
+     */
+    private AttributionConfig buildAttributionConfig(Properties props) {
+        boolean attrEnabled = ConfigValueParser.parseBoolean(
+                KEY_ATTRIBUTION_ENABLED, props, AttributionConfig.DEFAULT_ENABLED);
+        int attrCacheMax = ConfigValueParser.parsePositiveInt(
+                KEY_ATTRIBUTION_CACHE_MAX_ENTRIES, props, AttributionConfig.DEFAULT_CACHE_MAX_ENTRIES);
+        int maxStackDepth = ConfigValueParser.parsePositiveInt(
+                KEY_ATTRIBUTION_MAX_STACK_DEPTH, props, AttributionConfig.DEFAULT_MAX_STACK_DEPTH);
+        List<String> skipPackages = parseCsv(props.getProperty(KEY_ATTRIBUTION_SKIP_PACKAGES));
+
+        boolean markingEnabled = ConfigValueParser.parseBoolean(
+                KEY_MARKING_ENABLED, props, AttributionConfig.DEFAULT_MARKING_ENABLED);
+        List<DbType> dialects = parseDialects(props.getProperty(KEY_MARKING_DIALECTS));
+        int maxLength = ConfigValueParser.parsePositiveInt(
+                KEY_MARKING_MAX_LENGTH, props, AttributionConfig.DEFAULT_MAX_LENGTH);
+        boolean allowNonSelect = ConfigValueParser.parseBoolean(
+                KEY_MARKING_DML, props, AttributionConfig.DEFAULT_MARKING_ALLOW_NON_SELECT);
+
+        return new AttributionConfig(attrEnabled, attrCacheMax, maxStackDepth, skipPackages,
+                markingEnabled, dialects, maxLength, allowNonSelect);
+    }
+
+    /** 逗号分隔值 → 列表（去空白、丢空项）；空或缺失返回空列表 */
+    private static List<String> parseCsv(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> out = new ArrayList<String>();
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 方言白名单解析：逗号分隔的 {@link DbType} 名（大小写不敏感）。
+     *
+     * <p>无法识别的方言名直接 fail-fast，而不是忽略 —— 用户写了 {@code mysq1}（数字 1）
+     * 却以为配了 mysql，运行时静默不染色，会让人以为功能坏了。
+     *
+     * <p>空或缺失返回 {@code null}，交由 {@link AttributionConfig} 使用默认值（仅 mysql）。
+     */
+    private static List<DbType> parseDialects(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        List<DbType> out = new ArrayList<DbType>();
+        for (String part : raw.split(",")) {
+            String name = part.trim();
+            if (name.isEmpty()) {
+                continue;
+            }
+            out.add(parseDbTypeName(name));
+        }
+        return out;
+    }
+
+    /** 单个方言名 → DbType，无法识别则抛异常 */
+    private static DbType parseDbTypeName(String name) {
+        for (DbType t : DbType.values()) {
+            if (t.name().equalsIgnoreCase(name)) {
+                return t;
+            }
+        }
+        throw new IllegalArgumentException(
+                "无法识别的方言名: " + name + "（" + KEY_MARKING_DIALECTS + " 需填 Druid DbType 名，如 mysql,oracle）");
     }
 
     /**

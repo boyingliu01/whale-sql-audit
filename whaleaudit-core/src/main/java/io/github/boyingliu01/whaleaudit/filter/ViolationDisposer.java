@@ -3,6 +3,8 @@ package io.github.boyingliu01.whaleaudit.filter;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import io.github.boyingliu01.whaleaudit.attribution.Attribution;
+import io.github.boyingliu01.whaleaudit.attribution.AttributionResolver;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
@@ -65,6 +67,15 @@ final class ViolationDisposer {
     private final PlanMetrics planMetrics;
 
     /**
+     * 归因解析器，可为 {@code null}（归因未装配或已关闭）。
+     *
+     * <p>归因在<b>处置</b>阶段附加而非在规则阶段：规则只关心「这条 SQL 违反了哪条规范」，
+     * 不关心「它是哪段代码发的」；而处置阶段是全部执行路径（prepare / execute / batch）
+     * 的唯一汇合点，在这里附加才能保证覆盖完整，不会漏掉某条路径。
+     */
+    private final AttributionResolver attributionResolver;
+
+    /**
      * 构造处置器。
      *
      * <p><b>为什么按调用时取值而不是被 Filter 长期持有</b>：这三个协作者
@@ -79,15 +90,18 @@ final class ViolationDisposer {
      * @param governanceController 治理控制器，可为 null（回退违规自带级别）
      * @param corroborator         WH006 计划佐证器，可为 null（不降级）
      * @param planMetrics          计划采集指标，可为 null（跳过降级计数）
+     * @param attributionResolver  归因解析器，可为 null（不归因）
      */
     ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
                       GovernanceController governanceController,
-                      PlanCorroborator corroborator, PlanMetrics planMetrics) {
+                      PlanCorroborator corroborator, PlanMetrics planMetrics,
+                      AttributionResolver attributionResolver) {
         this.reporter = reporter;
         this.metrics = metrics;
         this.governanceController = governanceController;
         this.corroborator = corroborator;
         this.planMetrics = planMetrics;
+        this.attributionResolver = attributionResolver;
     }
 
     /**
@@ -106,6 +120,9 @@ final class ViolationDisposer {
     SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig loadedConfig,
                          AuditConfig auditConfig, String fingerprint) {
         SQLException block = null;
+        // 归因对「本批全部违规」是同一个值（同一条 SQL 由同一个方法发出），
+        // 所以整批只解析一次：解析器内部有缓存，但这里再省掉 N 次缓存查询。
+        String attribution = resolveAttribution(auditConfig, fingerprint);
         for (Violation violation : violations) {
             RuleConfig ruleConfig = loadedConfig.getRuleConfig(violation.getRuleId());
             Corroboration corroboration = corroborateDown(violation,
@@ -114,7 +131,8 @@ final class ViolationDisposer {
             if (metrics != null) {
                 metrics.incViolation(violation.getRuleId(), effective);
             }
-            Violation enriched = withFingerprint(violation, fingerprint, effective, corroboration.evidence);
+            Violation enriched = withFingerprint(violation, fingerprint, effective,
+                    corroboration.evidence, attribution);
             if (isReportable(effective)) {
                 reporter.report(enriched);
             } else if (effective == ViolationLevel.ERROR && block == null) {
@@ -122,6 +140,39 @@ final class ViolationDisposer {
             }
         }
         return block;
+    }
+
+    /**
+     * 解析本次 SQL 的归因文本（{@code 类名#方法名}）。
+     *
+     * <p>归因只影响日志可读性，不影响任何审计判定，因此：
+     * <ul>
+     *   <li>归因关闭 / 解析器缺失 / 无法归因 → 返回 {@code null}，不影响处置；</li>
+     *   <li>任何异常都被解析器内部吞掉并降级为 UNKNOWN，这里再兜一层，
+     *       确保「加归因」这件事永远不会让处置流程失败。</li>
+     * </ul>
+     *
+     * @param auditConfig 全局审计配置
+     * @param fingerprint SQL 指纹（归因缓存的键之一）
+     * @return 归因文本；不可用时 {@code null}
+     */
+    private String resolveAttribution(AuditConfig auditConfig, String fingerprint) {
+        if (attributionResolver == null || fingerprint == null) {
+            return null;
+        }
+        try {
+            if (!auditConfig.getAttributionConfig().isEnabled()) {
+                return null;
+            }
+            Attribution resolved = attributionResolver.resolve(
+                    auditConfig.getDbType(), auditConfig.getConfigVersion(), fingerprint);
+            return resolved.isKnown() ? resolved.asText() : null;
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 归因是锦上添花，绝不能拖垮处置
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit 归因解析失败，按无归因处理: {}", t.getClass().getName());
+            }
+            return null;
+        }
     }
 
     /**
@@ -242,11 +293,13 @@ final class ViolationDisposer {
      * @param fingerprint SQL 指纹（可为 null）
      * @param effective   最终有效级别
      * @param planEvidence 降级依据（未降级为 null）
+     * @param attribution  归因文本（未归因为 null）
      * @return 用于上报的违规
      */
     private static Violation withFingerprint(Violation violation, String fingerprint,
-                                             ViolationLevel effective, String planEvidence) {
-        if (reusableAsIs(violation, fingerprint, effective, planEvidence)) {
+                                             ViolationLevel effective, String planEvidence,
+                                             String attribution) {
+        if (reusableAsIs(violation, fingerprint, effective, planEvidence, attribution)) {
             return violation;
         }
         return Violation.builder()
@@ -258,23 +311,48 @@ final class ViolationDisposer {
                 .violationDesc(violation.getViolationDesc())
                 .timestamp(violation.getTimestamp())
                 .planEvidence(planEvidence)
+                .attribution(attribution)
                 .build();
     }
 
     /**
      * 原违规对象能否直接复用（无需重建）。
      *
-     * <p>三个条件同源 —— 任何一项需要改写，就必须重建对象：</p>
+     * <p>四个条件同源 —— 任何一项需要改写，就必须重建对象：</p>
      * <ul>
      *   <li>指纹已就绪，或本次没有可补的指纹；</li>
      *   <li>级别与有效级别一致；</li>
-     *   <li>没有需要附上的降级证据。</li>
+     *   <li>没有需要附上的降级证据；</li>
+     *   <li>没有需要附上的归因（或原本已有相同归因）。</li>
      * </ul>
      */
     private static boolean reusableAsIs(Violation violation, String fingerprint,
-                                        ViolationLevel effective, String planEvidence) {
+                                        ViolationLevel effective, String planEvidence,
+                                        String attribution) {
+        return hasNothingToAppend(violation, planEvidence, attribution)
+                && hasSameCoreFields(violation, fingerprint, effective);
+    }
+
+    /**
+     * 是否有内容需要「补进」违规对象 —— 有就必须重建。
+     *
+     * <p>与 {@link #hasSameCoreFields} 拆开，是因为这两类判断的<b>触发原因不同</b>：
+     * 这一组是「信息缺失待补」，另一组是「信息有出入待改」。
+     * 合在一起数条件时，后来者很难弄清自己加的条件属于哪一类。
+     */
+    private static boolean hasNothingToAppend(Violation violation, String planEvidence, String attribution) {
+        return planEvidence == null && isAttributionSettled(violation, attribution);
+    }
+
+    /** 归因是否已经就位（无需归因，或已有完全相同的归因） */
+    private static boolean isAttributionSettled(Violation violation, String attribution) {
+        return attribution == null || attribution.equals(violation.getAttribution());
+    }
+
+    /** 违规的核心字段（指纹、级别）是否已与本次处置结果一致 */
+    private static boolean hasSameCoreFields(Violation violation, String fingerprint, ViolationLevel effective) {
         boolean fingerprintReady = violation.getSqlFingerprint() != null || fingerprint == null;
-        return fingerprintReady && violation.getLevel() == effective && planEvidence == null;
+        return fingerprintReady && violation.getLevel() == effective;
     }
 
     /** 优先保留违规自带指纹，缺失时才用外部算出的指纹（null 保持 null）。 */

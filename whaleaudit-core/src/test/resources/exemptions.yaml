@@ -1175,3 +1175,173 @@
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolver.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "归因是旁路能力，抓栈/查缓存的任何 Throwable（含 Error）都必须降级为 UNKNOWN 而不外溢"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SafeMetrics.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "指标汇点包装器：用户提供的 sink 若有缺陷，其 Throwable 绝不允许打断审计主流程（纯旁路语义的结构性保证）"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarking.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "染色失败必须放行原始 SQL：任何异常（含 SQL 解析器的 Error）都不能改变业务实际执行的语句"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarking.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "染色失败必须放行原始 SQL：任何异常（含 SQL 解析器的 Error）都不能改变业务实际执行的语句"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarking.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "染色失败必须放行原始 SQL：任何异常（含 SQL 解析器的 Error）都不能改变业务实际执行的语句"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/LruCache.java"
+  rule: "CT_CONSTRUCTOR_THROW"
+  reason: "构造器内的 IllegalArgumentException 是刻意的 fail-fast 容量校验；本类及子类均未定义 finalize()，不存在 finalizer 攻击面"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposer.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "归因解析失败不得拖垮违规处置：归因是信息增量，缺失时按无归因上报"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+  rule: "ParameterNumberCheck"
+  reason: "新增 12 参构造器承载归因配置；保留 11 参构造器以兼容 0.1/0.2 API，后续增参必须改用 builder"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "染色步骤失败必须放行原始 SQL：染色只增加归因线索，绝不改变业务语句"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolverTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "并发测试的工作线程需兜住 Error，否则线程静默死亡会导致用例永久挂起而非明确失败"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolverTest.java"
+  rule: "CloseResource"
+  reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolverTest.java"
+  rule: "CloseResource"
+  reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/LruCacheTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "并发测试的工作线程需兜住 Error，否则线程静默死亡会导致用例永久挂起而非明确失败"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/LruCacheTest.java"
+  rule: "CloseResource"
+  reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlMarkingIntegrationTest.java"
+  rule: "CheckResultSet"
+  reason: "ResultSet.next() 的返回值已作为断言实参（assertThat(rs.next()).isTrue()），PMD 未能识别这种消费方式"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlMarkingIntegrationTest.java"
+  rule: "CheckResultSet"
+  reason: "ResultSet.next() 的返回值已作为断言实参（assertThat(rs.next()).isTrue()），PMD 未能识别这种消费方式"
+  reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/metrics/AttributionMetricsTest.java"
+  rule: "CloseResource"
+  reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
+  reviewBy: "2027-10-26"

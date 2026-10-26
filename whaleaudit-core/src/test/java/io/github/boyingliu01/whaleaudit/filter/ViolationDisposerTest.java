@@ -170,7 +170,7 @@ class ViolationDisposerTest {
     // ---------- 夹具 ----------
 
     private static ViolationDisposer disposer(AuditMetrics metrics, GovernanceController governance) {
-        return new ViolationDisposer(new ViolationReporter(), metrics, governance, null, null);
+        return new ViolationDisposer(new ViolationReporter(), metrics, governance, null, null, null);
     }
 
     private static Violation errorViolation(String ruleId) {

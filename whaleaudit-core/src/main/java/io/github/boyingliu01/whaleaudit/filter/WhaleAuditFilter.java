@@ -7,9 +7,13 @@ import com.alibaba.druid.filter.FilterChain;
 import com.alibaba.druid.proxy.jdbc.ConnectionProxy;
 import com.alibaba.druid.proxy.jdbc.DataSourceProxy;
 import com.alibaba.druid.proxy.jdbc.StatementProxy;
+import io.github.boyingliu01.whaleaudit.attribution.Attribution;
+import io.github.boyingliu01.whaleaudit.attribution.AttributionResolver;
+import io.github.boyingliu01.whaleaudit.attribution.SqlMarking;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.cache.TemplateCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
+import io.github.boyingliu01.whaleaudit.config.AttributionConfig;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.explain.ExplainConfig;
 import io.github.boyingliu01.whaleaudit.explain.ExplainSidecar;
@@ -17,7 +21,9 @@ import io.github.boyingliu01.whaleaudit.explain.PlanCollectorFactory;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
 import io.github.boyingliu01.whaleaudit.explain.PlanEvidence;
 import io.github.boyingliu01.whaleaudit.explain.PlanMetrics;
+import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
 import io.github.boyingliu01.whaleaudit.governance.GovernanceController;
+import io.github.boyingliu01.whaleaudit.metrics.AttributionMetrics;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import io.github.boyingliu01.whaleaudit.probe.DbTypeProbe;
 import io.github.boyingliu01.whaleaudit.probe.InternalSqlMarker;
@@ -128,6 +134,25 @@ public class WhaleAuditFilter extends FilterAdapter {
     /** 周期汇总日志任务是否已调度（F5 开关观测口） */
     private volatile boolean summaryLogScheduled;
 
+    /**
+     * 归因解析器（v0.5.0）。{@code null} 表示归因未生效（关闭或初始化失败）。
+     *
+     * <p>与其它组件一样在 {@code init} 中按实例创建、{@code destroy} 中置空，
+     * 保证多数据源之间互不共享状态。
+     */
+    private volatile AttributionResolver attributionResolver;
+
+    /**
+     * SQL 染色器（v0.5.0）。{@code null} 表示染色未生效。
+     *
+     * <p>注意它<b>默认就是「不染色」</b>——{@code marking.enabled} 出厂为 false，
+     * 此时 {@link SqlMarking#apply} 直接原样返回 SQL。
+     */
+    private volatile SqlMarking sqlMarking;
+
+    /** 归因/染色指标（v0.5.0）。与归因同生共死，{@code null} 时归因也视为不可用。 */
+    private volatile AttributionMetrics attributionMetrics;
+
     // ------------------------------------------------------------------
     // 生命周期
     // ------------------------------------------------------------------
@@ -157,6 +182,7 @@ public class WhaleAuditFilter extends FilterAdapter {
 
             initScheduler(ac);
             initPlanCollection(dataSource, jdbcParams, dsId);
+            initAttribution(ac);
 
             LOG.info("whaleAudit filter 初始化完成: {}", ac);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：初始化失败也绝不打断连接池
@@ -198,6 +224,39 @@ public class WhaleAuditFilter extends FilterAdapter {
             scheduler.scheduleWithFixedDelay(new SummaryLogTask(), AuditMetrics.SUMMARY_PERIOD_MINUTES,
                     AuditMetrics.SUMMARY_PERIOD_MINUTES, TimeUnit.MINUTES);
             this.summaryLogScheduled = true;
+        }
+    }
+
+    /**
+     * 装配归因与染色（init 阶段，v0.5.0）。
+     *
+     * <p>归因关闭时<b>不创建任何对象</b>：一个永远不被调用的解析器只会白占内存，
+     * 还会让排查「为什么没归因」的人怀疑是解析器坏了。{@code null} 是明确的「未启用」。
+     *
+     * <p>染色对象即使关闭也会创建：它的 {@code apply} 在关闭时直接原样返回，
+     * 让调用点无需判空——少一处判空就少一处「忘了判空」的机会。
+     */
+    private void initAttribution(AuditConfig ac) {
+        AttributionConfig cfg = ac.getAttributionConfig();
+        this.attributionMetrics = new AttributionMetrics();
+        this.sqlMarking = new SqlMarking(cfg.isMarkingEffective(),
+                cfg.isMarkingAllowNonSelect(), cfg.getMarkingDialects(),
+                cfg.getMaxLength(), attributionMetrics);
+        if (!cfg.isEnabled()) {
+            this.attributionResolver = null;
+            if (LOG.isInfoEnabled()) {
+                LOG.info("whaleAudit 归因未启用（{}），违规日志不含 attribution 字段",
+                        RuleConfigLoader.KEY_ATTRIBUTION_ENABLED);
+            }
+            return;
+        }
+        this.attributionResolver = new AttributionResolver(cfg.getSkipPackages(),
+                cfg.getMaxStackDepth(), cfg.getCacheMaxEntries(),
+                AttributionResolver.StackCapture.THREAD, attributionMetrics);
+        if (LOG.isInfoEnabled()) {
+            LOG.info("whaleAudit 归因已启用: cacheMaxEntries={}, maxStackDepth={}, 染色={}",
+                    cfg.getCacheMaxEntries(), cfg.getMaxStackDepth(),
+                    cfg.isMarkingEffective() ? "开启(" + cfg.getMarkingDialects() + ")" : "关闭");
         }
     }
 
@@ -321,6 +380,10 @@ public class WhaleAuditFilter extends FilterAdapter {
             m.unregister();
         }
         this.metrics = null;
+        // 归因/染色无外部资源需要释放（纯内存缓存），置空即可让 GC 回收并明确标记为「不可用」
+        this.attributionResolver = null;
+        this.sqlMarking = null;
+        this.attributionMetrics = null;
         releaseAuditHook();
         LOG.info("whaleAudit filter 已销毁");
     }
@@ -451,6 +514,54 @@ public class WhaleAuditFilter extends FilterAdapter {
 
     // ---- PreparedStatement 创建 ----
 
+    /**
+     * 对将要下发给数据库的 SQL 应用染色（v0.5.0）。
+     *
+     * <p><b>为什么染色放在这里而不是 {@link #audit} 内部</b>：
+     * {@code audit} 的职责是「判断该不该拦」，它的入参是<b>原始 SQL</b>；
+     * 染色是「给已放行的 SQL 加注释」，属于「怎么把 SQL 交给数据库」。
+     * 若在 audit 内部染色，指纹、缓存键、日志里的 SQL 都会带上注释 ——
+     * 那会让同一模板在染色前后产生两种指纹，把缓存和限流全部打乱。
+     *
+     * <p><b>指纹为什么不受影响</b>：本方法只在 {@code audit(sql)} <b>之后</b>调用，
+     * 此时指纹已基于原始 SQL 算完并写入缓存键。染色结果只流向 {@code chain}，
+     * 不回流到审计判定。这个顺序是本设计成立的前提，改动时必须保持。
+     *
+     * <p>任何异常都返回原始 SQL（fail-open）：染色失败最多让人失去归因信息，
+     * 绝不能让业务 SQL 执行失败。
+     *
+     * @param sql 原始 SQL
+     * @return 染色后的 SQL；未启用染色或失败时返回原对象
+     */
+    private String applyMarking(String sql) {
+        SqlMarking marking = this.sqlMarking;
+        if (marking == null || !marking.isEnabled() || sql == null) {
+            return sql;
+        }
+        try {
+            AttributionResolver resolver = this.attributionResolver;
+            if (resolver == null) {
+                return sql;
+            }
+            RuleConfigLoader.LoadedConfig lc = loader == null ? null : loader.current();
+            if (lc == null) {
+                return sql;
+            }
+            AuditConfig ac = lc.getAuditConfig();
+            String fingerprint = SqlFingerprints.parameterize(sql, ac.getDbType());
+            if (fingerprint == null) {
+                return sql;
+            }
+            Attribution attribution = resolver.resolve(ac.getDbType(), ac.getConfigVersion(), fingerprint);
+            return marking.apply(sql, attribution, ac.getDbType());
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 染色失败必须放行原始 SQL
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 染色失败，使用原始 SQL 执行: {}", t.getClass().getName());
+            }
+            return sql;
+        }
+    }
+
     @Override
     public com.alibaba.druid.proxy.jdbc.PreparedStatementProxy connection_prepareStatement(
             FilterChain chain, ConnectionProxy connection, String sql) throws SQLException {
@@ -458,7 +569,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (block != null) {
             throw block;
         }
-        return chain.connection_prepareStatement(connection, sql);
+        return chain.connection_prepareStatement(connection, applyMarking(sql));
     }
 
     @Override
@@ -468,7 +579,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (block != null) {
             throw block;
         }
-        return chain.connection_prepareStatement(connection, sql, autoGeneratedKeys);
+        return chain.connection_prepareStatement(connection, applyMarking(sql), autoGeneratedKeys);
     }
 
     @Override
@@ -478,7 +589,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (block != null) {
             throw block;
         }
-        return chain.connection_prepareStatement(connection, sql, columnIndexes);
+        return chain.connection_prepareStatement(connection, applyMarking(sql), columnIndexes);
     }
 
     @Override
@@ -488,7 +599,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (block != null) {
             throw block;
         }
-        return chain.connection_prepareStatement(connection, sql, columnNames);
+        return chain.connection_prepareStatement(connection, applyMarking(sql), columnNames);
     }
 
     @Override
@@ -499,7 +610,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (block != null) {
             throw block;
         }
-        return chain.connection_prepareStatement(connection, sql, resultSetType, resultSetConcurrency);
+        return chain.connection_prepareStatement(connection, applyMarking(sql), resultSetType, resultSetConcurrency);
     }
 
     @Override
@@ -510,7 +621,8 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (block != null) {
             throw block;
         }
-        return chain.connection_prepareStatement(connection, sql, resultSetType, resultSetConcurrency, resultSetHoldability);
+        return chain.connection_prepareStatement(connection, applyMarking(sql), resultSetType, resultSetConcurrency,
+                resultSetHoldability);
     }
 
     // ---- CallableStatement 创建 ----
@@ -754,7 +866,8 @@ public class WhaleAuditFilter extends FilterAdapter {
      * 重新赋值或置空，长期持有会让处置看到已回收的旧对象。</p>
      */
     private ViolationDisposer disposer() {
-        return new ViolationDisposer(reporter, metrics, governanceController, corroborator, planMetrics);
+        return new ViolationDisposer(reporter, metrics, governanceController, corroborator, planMetrics,
+                attributionResolver);
     }
 
     /** fail-open 统一出口：放行 + 计数 + 日志，绝不让审计器自身故障影响业务 SQL */

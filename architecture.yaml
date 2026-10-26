@@ -49,9 +49,20 @@ layers:
   - name: governance   # 分阶段治理（mode/阶段/有效级别解析/rollup/基线/JMX 热操作）
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/**"]
     allowed_imports: [api, config, metrics]
+  - name: attribution  # SQL 归因（抓栈定位 DAO 方法）与染色（SQL 注释标记）
+    # 2026-10-26 新特性（v0.5.0）声明：P0 SQL 染色归因。
+    # 依赖方向刻意保持窄：只允许 api（Violation 契约）、config（AttributionConfig）、
+    # cache（复用泛型 LruCache 骨架；fingerprint 包也归在 cache 层下）、sql（Druid AST 判定语句类型）。
+    # 禁止依赖 filter/rules/metrics/governance：
+    #   - 不能依赖 filter：归因是 filter 的下游组件，反向依赖会成环；
+    #   - 不能依赖 rules：归因只关心「谁发的 SQL」，不关心「规则怎么判」，耦合会阻碍规则演进；
+    #   - 不能依赖 metrics：指标通过 AttributionMetricsSink / MarkingMetricsSink 接口注入，
+    #     由 filter 层装配。这样归因逻辑本身可以脱离指标实现独立测试。
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/**"]
+    allowed_imports: [api, config, cache, sql]
   - name: filter       # Druid Filter 入口编排（唯一允许依赖所有层的层）
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/**"]
-    allowed_imports: [api, config, cache, sql, rules, probe, metrics, governance, explain]
+    allowed_imports: [api, config, cache, sql, rules, probe, metrics, governance, explain, attribution]
 
 forbidden:
   - "whaleaudit-core 任何层禁止依赖 org.springframework.*（demo 除外）"

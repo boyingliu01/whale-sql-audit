@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.4.3.0（技术债清理 + 覆盖率棘轮上调）· 更新日期：2026-10-25
+> 版本：0.5.0.0（SQL 归因与染色）· 更新日期：2026-10-26
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.4.3/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.5.0/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.4.3.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.5.0.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.4.3</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
@@ -69,7 +69,7 @@ mvn install -DskipTests
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.4.3），而 VERSION 是四段式（0.4.3.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.5.0），而 VERSION 是四段式（0.5.0.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 6 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -597,6 +597,172 @@ logging.level.io.github.boyingliu01.whaleaudit.filter=DEBUG
 3. **不支持分库分表感知**。每个数据源的采集、缓存、指标完全独立。
 4. **`planEvidence` 不含 `Extra` 列**。`Extra` 可能回显 SQL 片段，
    出于脱敏考虑刻意不采集。
+
+---
+
+
+## 9. 归因与染色（0.5 新功能）
+
+### 9.1 这两个能力分别解决什么问题
+
+**归因（attribution）**：违规日志告诉你「这条 SQL 违反了 WH003」，
+但不告诉你「它是谁写的」。归因让日志多一个字段，直接指出是哪个 DAO 方法发的：
+
+```
+whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE t SET name = ?"
+  | dbType=mysql | tables=[t] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [t]"
+  | attribution="com.acme.dao.UserDao#updateName" | suppressedBefore=0
+```
+
+有了它，「谁在发慢 SQL」这个问题从「翻代码找」变成「搜索日志」。
+
+**染色（marking）**：把同一个信息写进**真实下发的 SQL** 里：
+
+```sql
+SELECT id FROM t_order WHERE user_id = ? /* whaleAudit: com.acme.dao.OrderDao#findByUser */
+```
+
+这样 DBA 在 `SHOW PROCESSLIST`、`performance_schema.events_statements_current`
+里看到慢 SQL 时，**直接就知道是哪个方法发的**，不需要回来找研发问。
+
+### 9.2 两个开关为什么是分开的
+
+| 开关 | 默认 | 它改了什么 | 风险 |
+|---|---|---|---|
+| `whale.audit.attribution.enabled` | **`true`** | 只改**日志** | 极低（一次抓栈，按指纹缓存） |
+| `whale.audit.attribution.marking.enabled` | **`false`** | 改**真实下发的 SQL** | 需要评估（注释可能影响某些中间件/代理） |
+
+把它们合成一个开关是错误的产品决策：那会迫使用户「为了看到归因信息，而被迫接受改 SQL 的风险」。
+实际使用时通常是：**先只开归因**（零风险地拿到信息），确认价值后再考虑开染色。
+
+> `attribution.enabled=false` 时，**染色也一并失效**（没有归因文本就无从染色）。
+> 反之 `marking.enabled=true` 但 `attribution.enabled=false` 时，**不会染色**。
+
+### 9.3 配置项
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `whale.audit.attribution.enabled` | `true` | 归因总开关 |
+| `whale.audit.attribution.cacheMaxEntries` | `2000` | 归因缓存容量（按 SQL 指纹缓存） |
+| `whale.audit.attribution.maxStackDepth` | `64` | 抓栈最大深度 |
+| `whale.audit.attribution.skipPackages` | 空 | **追加**的框架跳过前缀（逗号分隔） |
+| `whale.audit.attribution.marking.enabled` | `false` | 染色开关 |
+| `whale.audit.attribution.marking.dialects` | `mysql` | 允许染色的方言白名单 |
+| `whale.audit.attribution.marking.maxLength` | `200` | 归因文本最大长度 |
+| `whale.audit.attribution.marking.dml` | `false` | 是否也染 UPDATE/DELETE/INSERT |
+
+**内置跳过的框架前缀**（永远生效，无法通过配置移除）：
+`io.github.boyingliu01.whaleaudit.`、`com.alibaba.druid.`、`java.`、`javax.`、`sun.`、`jdk.`、
+`org.springframework.`、`org.apache.ibatis.`、`org.mybatis.`、`org.hibernate.`、
+`jakarta.persistence.`、`javax.persistence.`
+
+`skipPackages` 只能**追加**不能删减，这是刻意的：如果允许用户清空默认列表，
+配置一次错误就会让归因永远指向 Druid 或 Spring 的内部帧，而用户很难看出是自己配错了。
+
+**非法值 fail-fast**：`cacheMaxEntries=0`、`maxStackDepth=-1`、
+`marking.dialects=mysq1`（把 l 打成 1）都会**拒绝启动**并给出明确报错。
+不静默纠正的原因：静默纠正会让用户以为配的生效了，直到某天发现行为不对却找不到原因。
+
+### 9.4 染色安全吗？三条硬约束
+
+**① 染色发生在指纹计算之后，所以不影响指纹。**
+
+这是整件事成立的前提。指纹（`fingerprint`）用于模板聚类、缓存键、限流，
+如果染色改变了指纹，同一个模板会被当成两个不同的 SQL，缓存命中率直接腰斩。
+
+代码上的保证是顺序：`audit(sql)` 先跑完（内部已算好指纹并写入缓存键），
+**然后**才 `applyMarking(sql)`，染色结果只流向数据库，不回流到审计判定。
+`SqlMarkingIntegrationTest` 里有专门的用例断言「日志中的 fingerprint 不含注释」。
+
+> **一个容易误解的点**：Druid 的 `parameterize` 是把 SQL 解析成 AST 再格式化输出，
+> 而追加的注释**本身也是一个 AST 节点**。所以对**已染色的 SQL** 再算一次指纹，
+> 结果会和原始 SQL 的指纹**不一样**（差在空白与注释）。
+> 这不是 bug，而是「必须先算指纹再染色」这条顺序约束的由来。
+> 换句话说：**JD 那篇文章里「染色插件不改变 SQL 指纹」的说法，前提也是这个顺序**。
+
+**② 运行时拦截高熵值，防止打爆 prepared statement 缓存。**
+
+如果归因文本里含**每次都变**的值（UUID、traceId、时间戳、长数字串），
+染色后的 SQL 就每次都不同，会：
+- 让 MySQL 的 prepared statement 缓存**每次都 miss**；
+- 极端情况下打满 `max_prepared_stmt_count`（默认 **16384**），
+  后果是**全库所有连接都建不了新的 prepared statement**。
+
+这是把日志里的花样直接搬进 SQL 的经典事故。所以代码层面强制拦截：
+归因文本匹配 UUID / 10 位以上连续数字 / 16 位以上十六进制串时，**拒绝染色**并计数
+（`HighEntropyRejected`）。这条约束不靠文档约定、不靠 code review，靠代码强制。
+
+**③ 只染 SELECT，且必须能解析。**
+
+- 默认只染 SELECT（`marking.dml=false`）。DML 往往带事务与副作用，改动风险更高。
+- 即使 `dml=true`，也**仍要求 SQL 能被当前方言完整解析为恰好一条语句**。
+  解析失败的 SQL 不染色 —— 连语句边界都不知道的时候往后拼注释，
+  可能落进字符串字面量或未闭合的结构里。
+- 已经带本组件注释的 SQL（`/* whaleAudit: ... */` 结尾）不重复染。
+
+### 9.5 怎么验证染色真的生效了
+
+**第一步：确认配置被读到了。** 启动日志里会有一行：
+
+```
+whaleAudit 归因已启用: cacheMaxEntries=2000, maxStackDepth=64, 染色=开启([mysql])
+```
+
+如果看到 `染色=关闭`，说明 `marking.enabled` 没生效。
+
+**第二步：看 SELECT 语句的真实 SQL。** 在 MySQL 里执行：
+
+```sql
+SELECT SQL_TEXT FROM performance_schema.events_statements_current;
+```
+
+`SQL_TEXT` 里应该能看到 `/* whaleAudit: 你的类#你的方法 */`。
+
+**第三步：看 JMX 计数**（见 §9.6）。`Marked` 应在增长；如果 `SkippedDisabled` 在涨，
+说明开关没开；`HighEntropyRejected` 在涨说明归因里混进了高熵值（需要修正）。
+
+### 9.6 指标（JMX）
+
+开启归因后注册 MBean：`whale.audit:type=AttributionMetrics,ds="<数据源ID>"`
+
+| 属性 | 含义 | 排查意义 |
+|---|---|---|
+| `StackCaptureCount` | 抓栈次数 | 应**远小于** SQL 总数（因为按指纹缓存） |
+| `StackCaptureAvgMicros` | 平均单次抓栈耗时 | 实测应在 **2–5 µs** 量级；明显变大说明栈太深 |
+| `CacheHitCount` | 归因缓存命中 | 与 `StackCaptureCount` 的比例反映缓存有效性 |
+| `UnknownCount` | 栈里找不到业务帧 | **持续增长说明归因失效**，见 §9.7 |
+| `MarkedCount` | 实际染色次数 | 应接近 SELECT 的 prepare 次数 |
+| `SkippedDisabledCount` | 因开关关闭跳过 | 说明 `marking.enabled` 没开 |
+| `SkippedDialectCount` | 因方言不在白名单跳过 | 说明 `marking.dialects` 没包含目标库 |
+| `SkippedNonSelectCount` | 因非 SELECT 跳过 | 正常现象（DML 默认不染） |
+| `AlreadyMarkedCount` | 已染色跳过 | 幂等保护生效 |
+| `HighEntropyRejectedCount` | 高熵值拒绝 | **非 0 需处理**：有人把每请求变化的值塞进了归因 |
+| `InvalidTextCount` | 归因不可用跳过 | 可能是 `skipPackages` 需要调整 |
+| `ErrorCount` | 内部异常（已 fail-open） | 应恒为 **0** |
+
+### 9.7 排查
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| 日志里没有 `attribution` 字段 | `attribution.enabled=false`，或归因初始化失败 | 看启动日志「归因已启用/未启用」；`UnknownCount` 是否在涨 |
+| `attribution` 指向 Spring/MyBatis 内部帧 | 业务调用栈太深，超过了 `maxStackDepth` | 调大 `maxStackDepth`（如 128） |
+| `attribution="unknown"` 或恒为 UNKNOWN | 栈里全是框架帧（可能是异步线程池发起的 SQL） | 检查是否在 `@Async` / 线程池里调 DAO；异步场景栈里没有业务帧是正常局限 |
+| 染色开了但 SQL 里没注释 | ① 不是 SELECT（`dml=false`）② 方言不在白名单 ③ SQL 解析失败 | 看 `SkippedNonSelectCount` / `SkippedDialectCount` / `InvalidTextCount` |
+| `HighEntropyRejectedCount` 增长 | 归因文本含 UUID / 长数字串 | 检查是否有包装层在方法名里拼了 traceId |
+| 开启染色后某些中间件报错 | 中间件不认 `/* */` 注释（少见） | 立即 `marking.enabled=false`，只保留归因 |
+
+### 9.8 已知局限
+
+1. **异步执行场景归因不到**。SQL 在独立线程池里执行时，当前线程栈里没有业务帧，
+   只能归因到线程池的提交点或得到 UNKNOWN。这是抓栈归因的固有局限。
+2. **代理/中间件可能丢弃注释**。部分数据库代理或连接池会重写 SQL 并丢掉注释，
+   此时染色在应用侧生效、但到库端已不可见。先用 §9.5 第二步确认真实可见性。
+3. **归因值是「第一个业务帧」，不一定是直接调用者**。如果业务方法层层调用，
+   得到的是最外层非框架帧。想要更精确的调用点需要额外配置 `skipPackages`。
+4. **不支持跨数据源共享归因缓存**。每个数据源的归因器、缓存、指标完全独立
+   （与其它组件一致的设计）。
+5. **染色不做语法树级别改写**。它是字符串末尾追加，不改动 SQL 原结构 ——
+   这是刻意选择：AST 改写的出错面远大于字符串追加。
 
 ---
 

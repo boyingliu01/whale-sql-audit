@@ -44,6 +44,16 @@ public final class AuditConfig {
     /** 配置版本号：仅在配置内容真实变化时递增，参与缓存键，热加载内容变化后缓存整体失效 */
     private final long configVersion;
 
+    /**
+     * 归因与染色配置（v0.5.0）。
+     *
+     * <p>用组合而非继续加构造参数：{@code AuditConfig} 已有 11 个参数，
+     * 归因是内聚的子领域（8 个开关），独立成 {@link AttributionConfig} 后，
+     * 这里只多一个字段，既有构造器也不必再增加重载。
+     * 永远非 {@code null}（缺省用全默认值），调用方无需判空。
+     */
+    private final AttributionConfig attributionConfig;
+
     public AuditConfig(boolean enabled,
                        boolean shadow,
                        Env env,
@@ -84,6 +94,32 @@ public final class AuditConfig {
                        boolean summaryLogEnabled,
                        GovernanceMode governanceMode,
                        long configVersion) {
+        this(enabled, shadow, env, dbType, cacheMaxEntries, negativeCacheMaxEntries,
+                negativeCacheTtlSeconds, parseFailAction, summaryLogEnabled, governanceMode,
+                configVersion, null);
+    }
+
+    /**
+     * 完整构造（含归因配置）。
+     *
+     * <p>{@code attributionConfig} 传 {@code null} 时使用全默认值 —— 这样 0.4.x 的调用方
+     * 无需改动即可继续工作，归因能力以「默认开启归因、默认关闭染色」的形态自动就位。
+     *
+     * @param attributionConfig 归因与染色配置；{@code null} 表示使用默认值
+     */
+    // -@cs[ParameterNumberCheck] 12 params is the readability ceiling; next addition must use a builder
+    public AuditConfig(boolean enabled,
+                       boolean shadow,
+                       Env env,
+                       DbType dbType,
+                       int cacheMaxEntries,
+                       int negativeCacheMaxEntries,
+                       int negativeCacheTtlSeconds,
+                       ParseFailAction parseFailAction,
+                       boolean summaryLogEnabled,
+                       GovernanceMode governanceMode,
+                       long configVersion,
+                       AttributionConfig attributionConfig) {
         this.enabled = enabled;
         this.shadow = shadow;
         this.env = env == null ? Env.PROD : env;
@@ -95,6 +131,7 @@ public final class AuditConfig {
         this.summaryLogEnabled = summaryLogEnabled;
         this.governanceMode = governanceMode == null ? GovernanceMode.OFF : governanceMode;
         this.configVersion = configVersion;
+        this.attributionConfig = attributionConfig == null ? new AttributionConfig() : attributionConfig;
     }
 
     public boolean isEnabled() {
@@ -150,6 +187,15 @@ public final class AuditConfig {
         return configVersion;
     }
 
+    /**
+     * 归因与染色配置。永不为 {@code null}（未显式配置时为默认值）。
+     *
+     * @return 归因配置
+     */
+    public AttributionConfig getAttributionConfig() {
+        return attributionConfig;
+    }
+
     @Override
     public String toString() {
         return "AuditConfig{enabled=" + enabled + ", shadow=" + shadow + ", env=" + env + ", dbType=" + dbType
@@ -157,6 +203,7 @@ public final class AuditConfig {
                 + ", negativeCacheTtlSeconds=" + negativeCacheTtlSeconds
                 + ", parseFailAction=" + parseFailAction + ", summaryLogEnabled=" + summaryLogEnabled
                 + ", governanceMode=" + governanceMode
-                + ", configVersion=" + configVersion + '}';
+                + ", configVersion=" + configVersion
+                + ", attribution=" + attributionConfig + '}';
     }
 }
