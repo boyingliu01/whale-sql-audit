@@ -28,6 +28,10 @@
 1. **Gate 10 扫描本身只花 0.45 秒，却被 30.8 秒的启动与规则拉取包着走。** semgrep 自己的 profiling 给出了清楚拆分（见 §3）。
 2. **Gate 5 是全量跑 1079 个测试，而框架里明明已经有增量机制（`PARTIAL_TEST_RUN`），只是 Java 分支没接上。**（见 §4）
 
+以及一条**环境级**的实测结论（见 §3.3）：
+
+3. **整个项目迁到 WSL2 原生 ext4 后，同样的 semgrep 从 30.8s 降到 7.5s，JVM 冷启动从 232ms 降到 50ms** —— 因为这条门禁链的瓶颈正是进程启动开销。预估 pre-commit 可从 7.3 分钟降到 3-4 分钟。代价是 WSL 侧重装 4 个工具并维护双工具链一致性。
+
 ---
 
 ## 一、先澄清一个误解：Gate 10 不是变异测试
@@ -127,15 +131,65 @@ if _detect_jacoco_configured "$build_system"; then
 
 在网络与启动开销面前这部分不算大头，但若能在 semgrep 修复 #543 后回到"直接传文件"（一次调用），可以同时省掉冗余解析。
 
-### 3.3 WSL 能解决吗？
+### 3.3 项目整体迁移到 WSL2 的效果（实测：**显著有效，约快 3-4 倍**）
 
-**不能，而且大概率更慢。**
+> **本节数据是对初版结论的更正。** 初版只考虑了「在 WSL 里扫 `/mnt/d` 上的 Windows 文件」，
+> 那个场景确实更慢。但正确的对照是「项目与工具链都在 WSL 原生 ext4 上」——实测快很多。
 
-- 瓶颈是 **Python 解释器启动** 和 **HTTP 请求 Registry**，两者与文件系统 IO 无关。
-- 若把项目放在 `/mnt/d/...` 从 WSL 侧扫描，跨 9p/drvfs 的文件访问比原生 NTFS 慢 **3-10 倍**（社区反复测得的量级），`scanning_time` 会从 0.45s 上升。
-- WSL 里的 semgrep 是另一套 Python 环境，仍需冷启动。
+**环境**：WSL2 Ubuntu，4 vCPU / 7.8 GiB，Linux 6.18.33.1-microsoft-standard-WSL2
 
-**结论：换 WSL 不解决问题，因为问题不在 IO。**
+| 测量项 | Windows 原生 | WSL2 原生 ext4 | 倍数 |
+|---|---|---|---|
+| `semgrep scan`（同一文件，同一规则集） | **30.8s** | **7.5 - 11.4s** | **快 3-4×** |
+| 　其中 `core_time` | 3.28s | 1.31s | 快 2.5× |
+| 　其中 `scanning_time` | 0.45s | 0.32s | 快 1.4× |
+| JVM 冷启动（`java -version`，热身后） | **232 - 292 ms** | **50 - 80 ms** | **快 4-5×** |
+| Python 冷启动（`python -c pass`） | 110 - 133 ms | 50 - 80 ms | 快 2× |
+
+**warm-up 现象明显**：WSL 里 semgrep 连续三次从 11.4s → 8.5s → 7.5s，说明首轮有页缓存预热。
+
+#### 为什么 WSL 能快这么多
+
+Gate 1 的 63.3s 几乎全是启动开销（见 §4）。Windows 的进程创建要加载 PE、解析并映射大量
+DLL（每个 JVM 工具要映射 JDK 的 `bin\*.dll` 与 `jmods`），而 Linux 的 `fork+exec` 加
+page cache 共享让同尺寸进程快数倍。**这正是本门禁链的瓶颈所在**，所以迁移 WSL 的收益
+恰好落在痛点上是合理的，不是巧合。
+
+同样的解释适用于 Gate 10：pysemgrep 启动时 import 数百个 Python 模块与 `.so`，
+Linux 侧的文件映射与导入缓存显著更快，这 21s 的冷启动在 WSL 下被压到 ~6s。
+
+#### 迁移成本与代价（务必如实计入）
+
+WSL 侧当前**缺以下工具**，需要重装：
+
+| 工具 | WSL 状态 | 安装方式 |
+|---|---|---|
+| `java` / `javac` | ✅ 已有 OpenJDK 17 | — |
+| `python3` / `pip3` | ✅ 已有 3.12.3 | — |
+| `git` | ✅ 已有 2.43 | — |
+| `semgrep` | ✅ 已有 `~/.local/bin/semgrep` | — |
+| `mvn` | ❌ 缺 | `apt install maven` 或 sdkman |
+| `node` / `npm` / `npx` | ❌ 缺 | nvm / nodesource |
+| `wc-java-lint` | ❌ 缺 | 需确认其 Linux 发行方式 |
+| `jscpd` | ❌ 缺 | `npm i -g jscpd` |
+
+其他需要注意的地方：
+
+1. **`core.hooksPath` 指向 `C:\Users\think\.config\xp-gate\hooks`**，WSL 侧需重装 xp-gate 并配置对应路径（`/mnt/c/...` 或 WSL 原生安装）。
+2. **不要把仓库留在 `/mnt/d` 再从 WSL 调用**——那会走 drvfs，文件访问慢 3-10 倍，反而比 Windows 原生更糟。必须真正迁移（`git clone` 到 `~`）。
+3. **IDE 协作**：Windows 侧 IntelliJ 打开 WSL 项目需要走 `\\wsl$\` 或 JetBrains Gateway，体验与原生有差异。
+4. **两套工具链版本漂移风险**：WSL 是 OpenJDK 17，Windows 是 Oracle JDK 21。项目 `pom.xml` 是 `maven.compiler.release=8`，两者都能编，但**必须选定一侧作为权威门禁环境**，否则会出现「本机过、另一侧不过」。
+5. **首次 `cp -r` 实测 25s / 35MB**——从 `/mnt/d` 复制到 ext4 的成本，一次性。
+
+#### 结论
+
+**如果项目本来就要长期在 WSL 里开发，那么门禁也在 WSL 里跑是对的，收益实打实（预估 pre-commit 从 7.3 分钟降到 3-4 分钟）。**
+但它**不能替代** §5 的代码级优化——两者叠加才是最优：
+
+- WSL：把「固定启动税」整体降到 1/3～1/4
+- 增量测试 + 规则缓存 + 编译产物共享：把「重复劳动」去掉
+
+单纯换 WSL 而不做增量测试，仍然是每次全量跑 1079 个测试（只是跑得更快）；反过来只做增量而不换环境，仍要为每次提交付 5-6 个进程的 Windows 启动税。
 
 ---
 
@@ -156,6 +210,8 @@ if _detect_jacoco_configured "$build_system"; then
 
 ## 五、整体建议的优先级
 
+### 5.1 代码/配置级（不换环境也能拿到）
+
 | 优先级 | 改动 | 预计收益 | 风险 |
 |---|---|---|---|
 | **P0** | Gate 5 Java 分支接增量测试（复用 `PARTIAL_TEST_RUN` 通道） | **-60s ~ -70s** | 中（漏测风险，需提供 off 开关） |
@@ -166,6 +222,25 @@ if _detect_jacoco_configured "$build_system"; then
 | **P2** | Gate 1 三 Java 工具合并单 JVM | -30s | 高（改造量大） |
 
 若只做 P0 两项，7.3 分钟可望降到 **5.5-6 分钟**；P0+P1 全部落地可到 **4.5 分钟**左右。
+
+### 5.2 环境级（项目整体迁到 WSL2）
+
+> 收益更大，但属于**项目侧决策**，不是 xp-gate 能替用户做的。
+
+| 方案 | 预计收益 | 代价 |
+|---|---|---|
+| 项目 + 工具链全部迁到 WSL2 ext4 | pre-commit **7.3 分钟 → 约 3-4 分钟** | 重装 4 个工具、双工具链一致性维护、IDE 协作变化 |
+
+### 5.3 两者叠加
+
+环境迁移降低的是「固定启动税」，代码优化消除的是「重复劳动」，**互不替代**：
+
+| 组合 | 预估 pre-commit 耗时 |
+|---|---|
+| 现状 | 7.3 分钟 |
+| 仅做 P0 代码优化 | 5.5 - 6 分钟 |
+| 仅迁 WSL2 | 3 - 4 分钟 |
+| **WSL2 + P0 代码优化** | **约 1.5 - 2 分钟** |
 
 ---
 
@@ -208,9 +283,48 @@ npx jscpd --min-tokens 50 --reporters console --silent whaleaudit-core/src   # �
 #   scanning_time.total_time=0.45
 ```
 
+### WSL2 对照测量（§3.3）
+
+先真正迁移到 ext4（不能在 `/mnt/d` 上测，那会走 drvfs）：
+
+```bash
+# 1) 复制到 WSL 原生文件系统（实测 35MB → 25s）
+cp -r /mnt/d/projects/SQL质量治理/whaleaudit-core ~/perf-test/
+
+# 2) semgrep 连续三次（观察 warm-up）
+cd ~/perf-test
+for i in 1 2 3; do
+  /usr/bin/time -f "run$i wall=%es" semgrep scan \
+    --config=p/security-audit --json --disable-version-check \
+    --include=WhaleAuditFilter.java whaleaudit-core/src/main/java/.../filter \
+    2>&1 >/dev/null | tail -1
+done
+# → run1 wall=11.43s / run2 wall=8.48s / run3 wall=7.51s
+#   （semgrep 自报 profiling: config_time=6.67, core_time=1.31, scanning=0.32）
+
+# 3) 进程冷启动对比
+for i in 1 2 3; do /usr/bin/time -f "java$i wall=%es" java -version 2>&1 >/dev/null | tail -1; done
+# → 0.08s / 0.05s / 0.05s
+for i in 1 2 3; do /usr/bin/time -f "py$i wall=%es" python3 -c "pass" 2>&1 | tail -1; done
+# → 0.05s / 0.08s / 0.05s
+```
+
+Windows 侧同一组对照：
+
+```powershell
+1..3 | ForEach-Object { $sw=[Diagnostics.Stopwatch]::StartNew(); java -version 2>&1|Out-Null; $sw.Stop(); "java$($_): $($sw.Elapsed.TotalMilliseconds)ms" }
+# → 1148ms / 232ms / 292ms
+1..3 | ForEach-Object { $sw=[Diagnostics.Stopwatch]::StartNew(); python -c "pass" 2>&1|Out-Null; $sw.Stop(); "py$($_): $($sw.Elapsed.TotalMilliseconds)ms" }
+# → 116ms / 110ms / 133ms
+```
+
+WSL2 环境：Ubuntu，4 vCPU / 7.8 GiB，`Linux 6.18.33.1-microsoft-standard-WSL2`，
+OpenJDK 17.0.20.1 / Python 3.12.3 / semgrep 1.164.0 / git 2.43.0。
+
 一次完整提交（`76164d3`，6 个 Java 文件）的端到端耗时按日志时间戳计算：**15:03:30 → 15:10:49 = 7.3 分钟**。
 
 工具链版本：
-- semgrep 1.182.1（pysemgrep，`~/.semgrep/rule_cache` 不存在）
+- Windows 侧 semgrep 1.182.1（pysemgrep，`~/.semgrep/rule_cache` 不存在）
+- WSL 侧 semgrep 1.164.0
 - xp-gate 0.31.4
 - 被检项目规模：206 个 Java 文件（101 main + 89 test + 16 其他），1079 个测试用例
