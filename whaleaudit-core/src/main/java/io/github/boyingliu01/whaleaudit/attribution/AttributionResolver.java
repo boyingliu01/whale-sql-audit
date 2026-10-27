@@ -2,10 +2,12 @@ package io.github.boyingliu01.whaleaudit.attribution;
 
 import com.alibaba.druid.DbType;
 import io.github.boyingliu01.whaleaudit.api.AttributionMetricsSink;
+import io.github.boyingliu01.whaleaudit.cache.LruCache;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 归因解析器：从当前线程栈里找出「业务代码」帧，并把结果按 SQL 模板缓存起来。
@@ -78,30 +80,34 @@ public final class AttributionResolver {
     private final StackCapture stackCapture;
     private final SafeMetrics metrics;
 
-    /** 便捷构造：默认抓栈实现 + 空指标 */
-    public AttributionResolver() {
-        this(Collections.<String>emptyList(), DEFAULT_MAX_STACK_DEPTH, DEFAULT_CACHE_MAX_ENTRIES,
-                StackCapture.THREAD, AttributionMetricsSink.NOOP);
-    }
-
     /**
+     * 全量构造器：缓存实例由调用方提供。
+     *
+     * <p><b>为什么解析器应当接受缓存而不是自己创建</b>：缓存容量来自配置，属于装配决定，
+     * 不是解析器的职责。由调用方传入之后，解析器只依赖 {@link AttributionCache} 的
+     * 行为契约，未来换成带过期语义的缓存实现时不必改动解析逻辑。
+     *
      * @param extraSkipPrefixes 配置追加的框架前缀（只加不减）
      * @param maxStackDepth     最大栈深度
-     * @param cacheMaxEntries   归因缓存容量
-     * @param stackCapture      抓栈实现
-     * @param metrics           指标汇点
+     * @param stackCapture      抓栈实现（{@code null} 用默认）
+     * @param metrics           指标汇点（{@code null} 用 NOOP）
+     * @param cache             归因缓存，不得为 {@code null}
+     * @throws IllegalArgumentException {@code maxStackDepth <= 0} 或 {@code cache == null}
      */
     public AttributionResolver(List<String> extraSkipPrefixes,
                                int maxStackDepth,
-                               int cacheMaxEntries,
                                StackCapture stackCapture,
-                               AttributionMetricsSink metrics) {
+                               AttributionMetricsSink metrics,
+                               AttributionCache cache) {
         if (maxStackDepth <= 0) {
             throw new IllegalArgumentException("maxStackDepth 必须为正整数: " + maxStackDepth);
         }
+        if (cache == null) {
+            throw new IllegalArgumentException("cache 不得为 null");
+        }
         this.skipPrefixes = mergeSkipPrefixes(extraSkipPrefixes);
         this.maxStackDepth = maxStackDepth;
-        this.cache = new AttributionCache(cacheMaxEntries);
+        this.cache = cache;
         this.stackCapture = stackCapture == null ? StackCapture.THREAD : stackCapture;
         this.metrics = SafeMetrics.forAttribution(metrics);
     }
@@ -131,23 +137,31 @@ public final class AttributionResolver {
      */
     public Attribution resolve(DbType dbType, long configVersion, String fingerprint) {
         try {
-            String key = AttributionCache.buildKey(dbType, configVersion, fingerprint);
+            final String key = AttributionCache.buildKey(dbType, configVersion, fingerprint);
+            final AtomicBoolean loaded = new AtomicBoolean(false);
 
-            // 快路径 + 慢路径合并在一个 synchronized 块内：
-            // 快路径命中直接返回；未命中则在同一临界区里抓栈并写入，
-            // 保证并发首命中只抓一次栈（AC-2.5）。
-            synchronized (cache) {
-                Attribution cached = cache.get(key);
-                if (cached != null) {
-                    metrics.onCacheHit();
-                    return cached;
+            // 把「查缓存 → 抓栈 → 写缓存」整体交给 getOrLoad，由缓存在自己的锁内串行化。
+            // 先前是 synchronized (cache) 包着 cache.get()/cache.put()：能工作，但依赖
+            // "调用方拿到的锁对象恰好就是缓存内部的锁"这个未写进任何签名的巧合 ——
+            // get/put 各自 synchronized，嵌套重入之所以安全只因为监视器同源。
+            // 缓存若改成分段锁，那段代码会静默失去原子性（并发下重复抓栈），不会有任何告警。
+            // 现在只依赖 getOrLoad 的契约。
+            Attribution result = cache.getOrLoad(key, new LruCache.Loader<Attribution>() {
+                @Override
+                public Attribution load() {
+                    long start = System.nanoTime();
+                    Attribution resolved = captureAndResolve();
+                    metrics.onStackCaptured(System.nanoTime() - start);
+                    loaded.set(true);
+                    return resolved;
                 }
-                long start = System.nanoTime();
-                Attribution resolved = captureAndResolve();
-                metrics.onStackCaptured(System.nanoTime() - start);
-                cache.put(key, resolved);
-                return resolved;
+            });
+
+            // loader 未被执行 ⇒ 本次是缓存命中（与原实现 cached != null 分支同义）
+            if (!loaded.get()) {
+                metrics.onCacheHit();
             }
+            return result == null ? Attribution.UNKNOWN : result;
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 归因是旁路能力，内部异常一律降级为 UNKNOWN
             // 归因失败绝不影响业务：降级为 UNKNOWN
             metrics.onError(t);
@@ -234,12 +248,7 @@ public final class AttributionResolver {
         StackTraceElement[] capture();
 
         /** 默认实现：抓当前线程栈 */
-        StackCapture THREAD = new StackCapture() {
-            @Override
-            public StackTraceElement[] capture() {
-                return Thread.currentThread().getStackTrace();
-            }
-        };
+        StackCapture THREAD = () -> Thread.currentThread().getStackTrace();
     }
 
 }

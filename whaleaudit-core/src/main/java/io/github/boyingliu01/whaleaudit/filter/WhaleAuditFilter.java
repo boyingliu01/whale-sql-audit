@@ -8,6 +8,7 @@ import com.alibaba.druid.proxy.jdbc.ConnectionProxy;
 import com.alibaba.druid.proxy.jdbc.DataSourceProxy;
 import com.alibaba.druid.proxy.jdbc.StatementProxy;
 import io.github.boyingliu01.whaleaudit.attribution.Attribution;
+import io.github.boyingliu01.whaleaudit.attribution.AttributionCache;
 import io.github.boyingliu01.whaleaudit.attribution.AttributionResolver;
 import io.github.boyingliu01.whaleaudit.attribution.SqlMarking;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
@@ -15,11 +16,9 @@ import io.github.boyingliu01.whaleaudit.cache.TemplateCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.config.AttributionConfig;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
-import io.github.boyingliu01.whaleaudit.explain.ExplainConfig;
 import io.github.boyingliu01.whaleaudit.explain.ExplainSidecar;
 import io.github.boyingliu01.whaleaudit.explain.PlanCollectorFactory;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
-import io.github.boyingliu01.whaleaudit.explain.PlanEvidence;
 import io.github.boyingliu01.whaleaudit.explain.PlanMetrics;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
 import io.github.boyingliu01.whaleaudit.governance.GovernanceController;
@@ -181,8 +180,7 @@ public class WhaleAuditFilter extends FilterAdapter {
             RuleAuditHook.setListener(this.auditHookKey, new UnknownNodeListener(m));
 
             initScheduler(ac);
-            initPlanCollection(dataSource, jdbcParams, dsId);
-            initAttribution(ac);
+            initSidecars(ac, dataSource, jdbcParams, dsId);
 
             LOG.info("whaleAudit filter 初始化完成: {}", ac);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：初始化失败也绝不打断连接池
@@ -228,15 +226,39 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /**
-     * 装配归因与染色（init 阶段，v0.5.0）。
+     * 装配全部观察旁路（init 阶段）：计划采集（REQ-E1）与归因/染色（v0.5.0）。
      *
-     * <p>归因关闭时<b>不创建任何对象</b>：一个永远不被调用的解析器只会白占内存，
+     * <p><b>为什么合并成一个方法</b>：两者都是「按配置决定是否挂上旁路」的装配动作，
+     * 且都不影响主链路 —— 失败各自降级或保持未启用。分开写会让 init 里出现两个
+     * 形状相同的调用，读者还得自己确认它们的失败语义是否一致。
+     *
+     * <p>归因关闭时<b>不创建解析器</b>：一个永远不被调用的解析器只会白占内存，
      * 还会让排查「为什么没归因」的人怀疑是解析器坏了。{@code null} 是明确的「未启用」。
-     *
-     * <p>染色对象即使关闭也会创建：它的 {@code apply} 在关闭时直接原样返回，
+     * 染色对象即使关闭也会创建：它的 {@code apply} 在关闭时直接原样返回，
      * 让调用点无需判空——少一处判空就少一处「忘了判空」的机会。
+     *
+     * <p>注意传入的是 {@code dataSource} 原始对象（类型 {@code DataSourceProxy}），
+     * 由工厂内部判定它是否实现了 {@code javax.sql.DataSource} ——
+     * 这正是不在 Filter 里直接调 {@code getConnection()} 的原因（HC-9）。
      */
-    private void initAttribution(AuditConfig ac) {
+    private void initSidecars(AuditConfig ac, DataSourceProxy dataSource, Properties jdbcParams, String dsId) {
+        PlanCollectorFactory.Assembly assembly =
+                PlanCollectorFactory.assemble(dataSource, jdbcParams, dsId);
+        if (assembly.isAvailable()) {
+            this.planSidecar = assembly.getSidecar();
+            this.planMetrics = assembly.getMetrics();
+            // 佐证器：查询入口只暴露「按 sqlDigest 查」这个窄接口，
+            // 将来换 JMX 或别的来源不必改佐证器本身。
+            // 记忆否决必须由佐证器自己判定 ——「记忆命中则不降级」是 REQ-E7 硬约束。
+            final ExplainSidecar sidecar = assembly.getSidecar();
+            this.corroborator = new PlanCorroborator(sidecar.getConfig().isCorroborate(),
+                    sqlDigest -> sidecar.findPlanByDigest(sqlDigest),
+                    sqlDigest -> sidecar.isDowngradeSuppressed(sqlDigest));
+        } else if (LOG.isDebugEnabled()) {
+            // 不可用是常态（默认关闭），只在 debug 记录原因，避免默认配置下产生噪声
+            LOG.debug("whaleAudit 计划采集未启用: {}", assembly.getUnavailabilityReason());
+        }
+
         AttributionConfig cfg = ac.getAttributionConfig();
         this.attributionMetrics = new AttributionMetrics();
         this.sqlMarking = new SqlMarking(cfg.isMarkingEffective(),
@@ -250,69 +272,14 @@ public class WhaleAuditFilter extends FilterAdapter {
             }
             return;
         }
-        this.attributionResolver = new AttributionResolver(cfg.getSkipPackages(),
-                cfg.getMaxStackDepth(), cfg.getCacheMaxEntries(),
-                AttributionResolver.StackCapture.THREAD, attributionMetrics);
+        this.attributionResolver = new AttributionResolver(cfg.getSkipPackages(), cfg.getMaxStackDepth(),
+                AttributionResolver.StackCapture.THREAD, attributionMetrics,
+                new AttributionCache(cfg.getCacheMaxEntries()));
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit 归因已启用: cacheMaxEntries={}, maxStackDepth={}, 染色={}",
                     cfg.getCacheMaxEntries(), cfg.getMaxStackDepth(),
                     cfg.isMarkingEffective() ? "开启(" + cfg.getMarkingDialects() + ")" : "关闭");
         }
-    }
-
-    /**
-     * 装配执行计划采集旁路（init 阶段，REQ-E1）。
-     *
-     * <p>本方法刻意<b>不写任何 try/catch</b>：所有失败都已由
-     * {@code PlanCollectorFactory.assemble} 内部降级为「不可用」并返回，
-     * 而它自己又保证永不抛异常。若在这里再包一层 catch，就等于承认工厂可能抛异常 ——
-     * 那会让后续维护者以为「这里有失败可能」，从而在别处也加防御，最终到处都是 try/catch。</p>
-     *
-     * <p>注意传入的是 {@code dataSource} 原始对象（类型 {@code DataSourceProxy}），
-     * 由工厂内部判定它是否实现了 {@code javax.sql.DataSource} ——
-     * 这正是不在 Filter 里直接调 {@code getConnection()} 的原因（HC-9）。</p>
-     */
-    private void initPlanCollection(DataSourceProxy dataSource, Properties jdbcParams, String dsId) {
-        PlanCollectorFactory.Assembly assembly =
-                PlanCollectorFactory.assemble(dataSource, jdbcParams, dsId);
-        if (assembly.isAvailable()) {
-            this.planSidecar = assembly.getSidecar();
-            this.planMetrics = assembly.getMetrics();
-            this.corroborator = buildCorroborator(assembly.getSidecar());
-        } else if (LOG.isDebugEnabled()) {
-            // 不可用是常态（默认关闭），只在 debug 记录原因，避免默认配置下产生噪声
-            LOG.debug("whaleAudit 计划采集未启用: {}", assembly.getUnavailabilityReason());
-        }
-    }
-
-    /**
-     * 构建 WH006 计划佐证器（REQ-E7）。
-     *
-     * <p>{@code corroborate} 默认 false：此时佐证器恒返回「不降级」，行为与 v0.3.4
-     * 完全一致，连计划缓存都不会去查（见 {@link PlanCorroborator#evaluate}）。</p>
-     *
-     * <p>查询入口做成 lambda 而非直接持有 sidecar：佐证器只会「按 key 查缓存」，
-     * 给它一个更窄的接口，将来若要把查询换成 JMX 或别的来源，不必改佐证器。</p>
-     */
-    private static PlanCorroborator buildCorroborator(final ExplainSidecar sidecar) {
-        ExplainConfig cfg = sidecar.getConfig();
-        PlanCorroborator.PlanLookup lookup = new PlanCorroborator.PlanLookup() {
-            @Override
-            public PlanEvidence find(String sqlDigest) {
-                // 按指纹查（不是按缓存键）：佐证只有 sqlDigest，拼不出
-                // dbType|sqlDigest|schemaVersion|configVersion 四元组键
-                return sidecar.findPlanByDigest(sqlDigest);
-            }
-        };
-        // 记忆否决必须交给佐证器自己判定，不能指望调用方记得查：
-        // 「记忆命中则不降级」是 REQ-E7 硬约束，留在外层就留了漏报口子
-        PlanCorroborator.MemoryProbe memory = new PlanCorroborator.MemoryProbe() {
-            @Override
-            public boolean suppress(String sqlDigest) {
-                return sidecar.isDowngradeSuppressed(sqlDigest);
-            }
-        };
-        return new PlanCorroborator(cfg.isCorroborate(), lookup, memory);
     }
 
     /**

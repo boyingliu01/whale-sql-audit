@@ -1,0 +1,46 @@
+{
+  "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java": {
+    "totalWarnings": 1,
+    "lastAnalyzed": "2026-10-26T13:27:43.053Z"
+  },
+  "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java": {
+    "totalWarnings": 1,
+    "lastAnalyzed": "2026-10-26T13:27:43.059Z"
+  },
+  "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java": {
+    "totalWarnings": 15,
+    "lastAnalyzed": "2026-10-27T06:39:51.963Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java": {
+    "totalWarnings": 15,
+    "lastAnalyzed": "2026-10-26T13:27:43.059Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java": {
+    "totalWarnings": 12,
+    "lastAnalyzed": "2026-10-26T13:27:43.059Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java": {
+    "totalWarnings": 4,
+    "lastAnalyzed": "2026-10-26T13:27:43.059Z"
+  },
+  "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolver.java": {
+    "totalWarnings": 1,
+    "lastAnalyzed": "2026-10-27T06:39:51.960Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/LruCacheTest.java": {
+    "totalWarnings": 14,
+    "lastAnalyzed": "2026-10-27T06:39:51.963Z"
+  },
+  "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/AttributionCache.java": {
+    "totalWarnings": 1,
+    "lastAnalyzed": "2026-10-27T03:47:32.193Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolverTest.java": {
+    "totalWarnings": 28,
+    "lastAnalyzed": "2026-10-27T07:01:34.572Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java": {
+    "totalWarnings": 13,
+    "lastAnalyzed": "2026-10-27T07:01:34.579Z"
+  }
+}

@@ -36,8 +36,31 @@ class AttributionResolverTest {
 
 
 
+    /**
+     * 构造被测解析器（测试专用装配点）。
+     *
+     * <p>生产代码里缓存实例由调用方（{@code WhaleAuditFilter}）装配 —— 解析器本身不创建缓存。
+     * 测试沿用原来的「容量」参数形态，由本方法把容量变成缓存实例，
+     * 这样每个用例仍然只表达自己关心的维度（前缀、深度、抓栈、指标）。
+     *
+     * @param extraSkipPrefixes 配置追加的框架前缀
+     * @param maxStackDepth     最大栈深度
+     * @param cacheMaxEntries   归因缓存容量
+     * @param capture           抓栈实现
+     * @param metrics           指标汇点
+     * @return 组装好的解析器
+     */
+    private static AttributionResolver newResolver(List<String> extraSkipPrefixes,
+                                                   int maxStackDepth,
+                                                   int cacheMaxEntries,
+                                                   AttributionResolver.StackCapture capture,
+                                                   AttributionMetricsSink metrics) {
+        return new AttributionResolver(extraSkipPrefixes, maxStackDepth, capture, metrics,
+                new AttributionCache(cacheMaxEntries));
+    }
+
     private static AttributionResolver resolverWith(AttributionResolver.StackCapture capture) {
-        return new AttributionResolver(Collections.<String>emptyList(),
+        return newResolver(Collections.<String>emptyList(),
                 AttributionResolver.DEFAULT_MAX_STACK_DEPTH,
                 AttributionResolver.DEFAULT_CACHE_MAX_ENTRIES,
                 capture, null);
@@ -82,7 +105,7 @@ class AttributionResolverTest {
     @Test
     void returnsUnknownWhenOnlyFrameworkFrames() {
         RecordingMetrics metrics = new RecordingMetrics();
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Collections.<String>emptyList(), 64, 100,
                 new CountingCapture(
                         frame("io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter", "a"),
@@ -99,7 +122,7 @@ class AttributionResolverTest {
     @Test
     void emptyOrNullStackYieldsUnknown() {
         RecordingMetrics metrics = new RecordingMetrics();
-        AttributionResolver emptyResolver = new AttributionResolver(
+        AttributionResolver emptyResolver = newResolver(
                 Collections.<String>emptyList(), 64, 100,
                 new AttributionResolver.StackCapture() {
                     @Override
@@ -127,7 +150,7 @@ class AttributionResolverTest {
 
     @Test
     void extraSkipPrefixesAreApplied() {
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Collections.singletonList("com.custom.framework."), 64, 100,
                 new CountingCapture(
                         frame("com.custom.framework.Proxy", "invoke"),
@@ -140,7 +163,7 @@ class AttributionResolverTest {
     @Test
     void defaultSkipPrefixesCannotBeRemovedByConfig() {
         // 只传自定义前缀，Druid/whaleAudit 等默认项仍必须生效
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Collections.singletonList("com.custom."), 64, 100,
                 new CountingCapture(
                         frame("com.alibaba.druid.pool.DruidDataSource", "stillSkipped"),
@@ -154,7 +177,7 @@ class AttributionResolverTest {
 
     @Test
     void nullAndEmptyExtraPrefixesAreIgnored() {
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Arrays.asList(null, "", "com.custom."), 64, 100,
                 new CountingCapture(
                         frame("com.custom.P", "x"),
@@ -166,7 +189,7 @@ class AttributionResolverTest {
 
     @Test
     void nullExtraPrefixListIsTolerated() {
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 null, 64, 100,
                 new CountingCapture(frame("com.biz.RealDao", "target")), null);
 
@@ -185,9 +208,9 @@ class AttributionResolverTest {
                 frame("com.biz.RealDao", "target"),
         };
 
-        Attribution shallow = new AttributionResolver(Collections.<String>emptyList(), 3, 100,
+        Attribution shallow = newResolver(Collections.<String>emptyList(), 3, 100,
                 new CountingCapture(frames), null).resolve(DbType.mysql, 1L, "fp-shallow");
-        Attribution deep = new AttributionResolver(Collections.<String>emptyList(), 10, 100,
+        Attribution deep = newResolver(Collections.<String>emptyList(), 10, 100,
                 new CountingCapture(frames), null).resolve(DbType.mysql, 1L, "fp-deep");
 
         assertThat(shallow.isKnown()).as("深度限制内无业务帧 → UNKNOWN").isFalse();
@@ -196,7 +219,7 @@ class AttributionResolverTest {
 
     @Test
     void rejectsNonPositiveMaxStackDepth() {
-        assertThatThrownBy(() -> new AttributionResolver(Collections.<String>emptyList(), 0, 100, null, null))
+        assertThatThrownBy(() -> newResolver(Collections.<String>emptyList(), 0, 100, null, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("maxStackDepth");
     }
@@ -255,7 +278,7 @@ class AttributionResolverTest {
         RecordingMetrics metrics = new RecordingMetrics();
         CountingCapture capture = new CountingCapture(
                 frame("com.alibaba.druid.pool.DruidDataSource", "a"));
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Collections.<String>emptyList(), 64, 100, capture, metrics);
 
         resolver.resolve(DbType.mysql, 1L, "fp");
@@ -393,7 +416,7 @@ class AttributionResolverTest {
     @Test
     void captureExceptionIsSwallowedAndReturnsUnknown() {
         RecordingMetrics metrics = new RecordingMetrics();
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Collections.<String>emptyList(), 64, 100,
                 new AttributionResolver.StackCapture() {
                     @Override
@@ -411,7 +434,7 @@ class AttributionResolverTest {
     @Test
     void cacheFailureIsSwallowedAndReturnsUnknown() {
         // 容量非法会让 AttributionCache 构造抛异常；这里用 maxEntries=0 触发
-        assertThatThrownBy(() -> new AttributionResolver(
+        assertThatThrownBy(() -> newResolver(
                 Collections.<String>emptyList(), 64, 0, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -419,7 +442,7 @@ class AttributionResolverTest {
     @Test
     void metricsRecordStackCaptureAndHits() {
         RecordingMetrics metrics = new RecordingMetrics();
-        AttributionResolver resolver = new AttributionResolver(
+        AttributionResolver resolver = newResolver(
                 Collections.<String>emptyList(), 64, 100,
                 new CountingCapture(frame("com.biz.RealDao", "target")), metrics);
 
@@ -432,8 +455,13 @@ class AttributionResolverTest {
     }
 
     @Test
-    void defaultConstructorWorks() {
-        AttributionResolver resolver = new AttributionResolver();
+    void defaultsWorkWithoutExplicitConfig() {
+        // 全部走默认值：空前缀、默认深度、默认容量、真实抓栈、空指标。
+        // 缓存实例在生产代码里由调用方装配，这里由 newResolver 按默认容量提供。
+        AttributionResolver resolver = newResolver(Collections.<String>emptyList(),
+                AttributionResolver.DEFAULT_MAX_STACK_DEPTH,
+                AttributionResolver.DEFAULT_CACHE_MAX_ENTRIES,
+                AttributionResolver.StackCapture.THREAD, null);
         // 用真实 Thread.currentThread().getStackTrace()，这里必然能归到 junit/测试类之外或本类
         Attribution a = resolver.resolve(DbType.mysql, 1L, "fp-real");
 
