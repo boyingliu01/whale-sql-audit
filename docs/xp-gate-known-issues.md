@@ -28,9 +28,11 @@ issue 关闭后在此登记并注明「已修复于哪个版本」。
 | 8 | Gate 3 `--all` 命令被截断 | [#589](https://github.com/boyingliu01/xp-gate/issues/589) 相关 | 全仓复杂度扫描不可用 | 项目侧 `scripts/ccn-report.cjs` 兜底 |
 | 9 | Gate 4 `--all` 命令超长 | [#586](https://github.com/boyingliu01/xp-gate/issues/586) | 全仓原则扫描不可用 | 项目侧本地 tsx 分批调 |
 | 10 | Gate 3 撞上 vendored JS | [#617](https://github.com/boyingliu01/xp-gate/issues/617) | `--all` 可能假 BLOCK | 提交时按 diff 运行，不受影响 |
+| 11 | pre-commit 慢：约 83% 时间在工具冷启动与全量重跑 | [#640](https://github.com/boyingliu01/xp-gate/issues/640) | 每次提交 7.3 分钟 | 接受（不阻断，仅耗时）。详细实测见 [性能分析](xp-gate-perf-issue-2026-10-27.md) |
 
 **当前净影响**：Gate 0–12 全部可正常判定，**无一阻断提交**。
 第 1–3 条只影响 Gate 4 报告的可读性（判定仍是 0 error / PASS）。
+第 11 条只影响提交耗时，不影响判定正确性。
 
 ---
 
