@@ -33,6 +33,14 @@ replay_pid*.log
 # 因此不放在忽略列表里。升级 xp-gate 时若需替换，按普通文件改动提交即可。
 # 它不参与本项目的 CCN 扫描：其中 parseCsvLine(12)/verifyRowCcn(11) 是第三方
 # 代码的既有复杂度，不是本项目改动引入的（已登记在 .ccn-baseline.json）。
+# xp-gate 的 init 生成的项目本地 hook 副本（githooks/ 下 27 个文件）。
+# 与 ~/.config/xp-gate/hooks/ 的全局安装逐字节相同，是工具产物而非本项目源码，
+# 因此不入库——入库只会带来「本地 hook 版本与全局安装不一致」的假改动。
+# 上游 xp-gate 对自己的仓库也是同样处理（.gitignore 里标注
+# "Init-generated adapter copies and per-project configs"）。
+# 需要时用 `xp-gate init` 重新生成即可。
+githooks/
+
 node_modules/
 commit-msg.txt
 cm*.txt
