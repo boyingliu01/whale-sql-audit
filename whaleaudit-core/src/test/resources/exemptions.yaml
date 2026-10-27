@@ -1345,3 +1345,12 @@
   rule: "CloseResource"
   reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
   reviewBy: "2027-10-26"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/LruCacheTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "并发测试的工作线程需兜住 Error，否则线程静默死亡会导致用例永久挂起而非明确失败"
+  reviewBy: "2027-10-27"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/LruCacheTest.java"
+  rule: "CloseResource"
+  reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
+  reviewBy: "2027-10-27"

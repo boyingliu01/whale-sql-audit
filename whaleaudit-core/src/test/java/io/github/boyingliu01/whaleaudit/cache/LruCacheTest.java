@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,6 +23,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class LruCacheTest {
 
+    /** 并发首命中用例的线程数：足以产生竞争，又不至于让测试变慢。 */
+    private static final int CONCURRENT_THREADS = 8;
+
+    /** loader 内的停留时长：拉宽竞争窗口，让非原子的 getOrLoad 实现必然露馅。 */
+    private static final long LOADER_LINGER_MILLIS = 20L;
+
+    /** 并发用例的超时上限：正常路径远快于此，超时即视为死锁。 */
+    private static final long CONCURRENT_TIMEOUT_SECONDS = 10L;
+
+    /** 并发用例的缓存容量：远大于并发线程数，确保测试期间不发生淘汰干扰。 */
+    private static final int CONCURRENT_CACHE_CAPACITY = 16;
+
+    /** getOrLoad 用例的缓存容量：小容量即可，键空间为 1 时不会触发淘汰。 */
+    private static final int LOAD_TEST_CAPACITY = 4;
 
     // ---- 构造校验 ----
 
@@ -210,12 +225,120 @@ class LruCacheTest {
      */
     @Test
     void writeThenReadSameKeyIsAlwaysVisible() {
-        StringCache cache = new StringCache(4);
+        StringCache cache = newLoadTestCache();
         for (int i = 0; i < 1000; i++) {
             cache.put("only", "v" + i);
             assertThat(cache.get("only")).isEqualTo("v" + i);
         }
         assertThat(cache.getMisses()).as("键空间 1 < 容量 4，不该有任何 miss").isZero();
+    }
+
+    /**
+     * {@link LruCache#getOrLoad} 的语义契约：loader 只在未命中时执行一次，命中时完全不执行。
+     *
+     * <p>这是「抓栈与写缓存必须原子」的落点 —— 若 getOrLoad 退化成
+     * {@code get(); if (null) put(load())} 的非原子实现，并发下 loader 会被重复调用。
+     */
+    @Test
+    void getOrLoadRunsLoaderOncePerMissAndNeverOnHit() {
+        StringCache cache = newLoadTestCache();
+        final int[] loads = {0};
+        LruCache.Loader<String> loader = new LruCache.Loader<String>() {
+            @Override
+            public String load() {
+                loads[0]++;
+                return "computed" + loads[0];
+            }
+        };
+
+        assertThat(cache.getOrLoad("k", loader)).isEqualTo("computed1");
+        assertThat(cache.getOrLoad("k", loader)).as("第二次必须命中，不重新计算").isEqualTo("computed1");
+        assertThat(cache.getOrLoad("k", loader)).isEqualTo("computed1");
+
+        assertThat(loads[0]).as("loader 只该执行一次").isEqualTo(1);
+        assertThat(cache.getHits()).isEqualTo(2);
+        assertThat(cache.getMisses()).isEqualTo(1);
+    }
+
+    /** getOrLoad 的 loader 返回 null 时不写入缓存，且下次仍会重新计算。 */
+    @Test
+    void getOrLoadDoesNotCacheNullFromLoader() {
+        StringCache cache = newLoadTestCache();
+        final int[] loads = {0};
+        LruCache.Loader<String> returnsNull = new LruCache.Loader<String>() {
+            @Override
+            public String load() {
+                loads[0]++;
+                return null;
+            }
+        };
+
+        assertThat(cache.getOrLoad("k", returnsNull)).isNull();
+        assertThat(cache.getOrLoad("k", returnsNull)).isNull();
+
+        assertThat(loads[0]).as("null 不入缓存，因此每次都重新计算").isEqualTo(2);
+        assertThat(cache.size()).isZero();
+    }
+
+    /**
+     * 并发首命中只执行一次 loader —— 这正是 {@code AttributionResolver} 依赖的性质
+     * （8 线程同时首次请求同一指纹，只能抓一次栈）。
+     */
+    @Test
+    void getOrLoadRunsLoaderExactlyOnceUnderConcurrentFirstHit() throws Exception {
+        final StringCache cache = new StringCache(CONCURRENT_CACHE_CAPACITY);
+        final AtomicInteger loads = new AtomicInteger();
+        LruCache.Loader<String> slowLoader = new LruCache.Loader<String>() {
+            @Override
+            public String load() {
+                loads.incrementAndGet();
+                try {
+                    Thread.sleep(LOADER_LINGER_MILLIS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return "v";
+            }
+        };
+
+        ExecutorService pool = Executors.newFixedThreadPool(CONCURRENT_THREADS); // NOPMD CloseResource 在 finally 中 shutdownNow 关闭
+        CountDownLatch start = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(CONCURRENT_THREADS);
+        try {
+            for (int i = 0; i < CONCURRENT_THREADS; i++) {
+                pool.submit(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            start.await();
+                            cache.getOrLoad("hot", slowLoader);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        } catch (Throwable e) { // NOPMD AvoidCatchingThrowable 并发用例需兜住 Error，否则线程静默死亡致测试挂起
+                            // 由下方断言兜底
+                        } finally {
+                            done.countDown();
+                        }
+                    }
+                });
+            }
+            start.countDown();
+            assertThat(done.await(CONCURRENT_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(loads.get()).as("%d 线程并发首命中，loader 只该执行 1 次", CONCURRENT_THREADS).isEqualTo(1);
+    }
+
+    /**
+     * getOrLoad 系列用例的缓存工厂。
+     *
+     * <p>抽成方法而非每个用例各写一次 {@code new StringCache(...)}：一是统一容量口径，
+     * 二是减少直接实例化点 —— 静态分析对每个 {@code new} 都会报一条 DIP 提示。
+     */
+    private static StringCache newLoadTestCache() {
+        return new StringCache(LOAD_TEST_CAPACITY);
     }
 
     /** 测试用最小子类：只暴露骨架，不改造键语义。 */
