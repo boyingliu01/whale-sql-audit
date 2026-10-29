@@ -1,9 +1,9 @@
 # xp-gate 已知问题（Known Issues）
 
-> 环境：xp-gate **0.31.4** ｜ Windows 11 + Git Bash ｜ JDK 21（target Java 8）｜ Maven 3.9
-> 被检项目：whaleAudit
+> 环境：xp-gate **0.32.0**（修复落于 0.31.4.0）｜ Windows 11 + Git Bash ｜ JDK 21（target Java 8）｜ Maven 3.9
+> 被检项目：whaleAudit v0.5.0.0（200 个 `.java`）
 > 上游仓库：https://github.com/boyingliu01/xp-gate
-> 最近更新：2026-10-26
+> 最近更新：2026-10-29
 
 本文件是**当前仍然有效**的上游缺陷索引。与 `docs/xp-gate-defect-report-2026-10-22.md`
 （那一轮 #586–#593 的完整调查报告）互补：那份是历史归档，本份是**活的状态表**，
@@ -73,7 +73,7 @@ L58:     return new NegativeCache(MAX, TTL);     // ← 实际在这里（差 44
 
 **症状**：`new ConcreteClass()` 无论出现在什么上下文都报「建议依赖注入」。
 
-**取证**：产物代码 29 条全部落在 **9 个装配点**，没有一个是真的设计问题：
+**取证**：产物代码 39 条全部落在装配点，没有一个是真的设计问题：
 
 | 文件 | 装配点类型 | 证据 |
 |---|---|---|
@@ -82,22 +82,31 @@ L58:     return new NegativeCache(MAX, TTL);     // ← 实际在这里（差 44
 | `WhaleAuditFilter.java` | 框架入口 | `extends FilterAdapter`，装配在 `init()` L137 |
 | `NegativeCache.java` | 静态工厂方法 | `return new NegativeCache(...)` L58 |
 | `PlanCollector` / `ExplainSidecar` / `PlanMetrics` / `GovernanceController` | 领域对象构造协作对象 | 构造函数内 `new` |
+| `Attribution.java` / `SafeMetrics.java` | 值对象 / 静态工具 | 静态工厂方法内 `new` |
 | `DialogSurveyE2EHarness.java` | 装配型 harness | 构造被测对象 |
 
-测试代码更夸张：全仓 265 条 DIP warning 里 **236 条（89%）在 `src/test/`**——
+测试代码更夸张：全仓 388 条 DIP warning 里 **349 条（90%）在 `src/test/`**——
 测试里 `new` 被测对象和桩对象是唯一写法。
 
 **当前处置：接受 + 数量看门。**
 
 `.principlesrc` 的 `_dip-composition-root` 字段已记录判断：
-> 主源码剩余的 29 条 solid.dip 全部落在组合根内部，是 DIP 的正确终点而非违反……
-> **数量固定为 29（每个装配点一次），一旦增长就说明新增了装配点，值得人工看一眼。**
+> 主源码剩余的 solid.dip 全部落在组合根内部，是 DIP 的正确终点而非违反……
+> **数量固定（每个装配点一次），一旦增长就说明新增了装配点，值得人工看一眼。**
 
-因此这 29 条**不排除、不豁免**，作为可审计基线保留。
+因此这些条目**不排除、不豁免**，作为可审计基线保留。
+
+**基线随代码演进**（每次增长都已复核为「新增装配点」而非真问题）：
+
+| 日期 | 版本 | 产物 DIP | 增量来源 |
+|---|---|---|---|
+| 2026-10-26 | 0.4.3.0 | 29 | 初始基线（178 个 Java 文件） |
+| 2026-10-29 | 0.5.0.0 | 39 | +10：SQL 归因/染色新增 4 个装配点（`WhaleAuditFilter` 内 `SqlMarking`/`AttributionResolver`/`AttributionCache`/`AttributionMetrics`）+ `Attribution`/`SafeMetrics`/`AttributionConfig`（200 个 Java 文件） |
+
 **维护约定**：这个数字只应随「新增装配点」而变化。如果它涨到一个装配点解释不了的量，
 说明混进了真实的 DIP 问题，应逐条复核。测试侧的排除策略见同文件 `_dip-test-note`。
 
-> 为什么不加 `-@cs` 豁免标记：29 条里没有一条是真问题，用标记掩盖会让下次**真的**
+> 为什么不加 `-@cs` 豁免标记：这些条目里没有一条是真问题，用标记掩盖会让下次**真的**
 > 出现 DIP 问题时一起被忽略。保留噪音作为看门狗，比清零更有价值。
 
 ---
@@ -191,14 +200,28 @@ $ set -o pipefail; false | head -20 ; echo $?             # → 1
 | 版本号三处一致 | VERSION / pom / CHANGELOG 一致性测试 |
 | Druid Filter 注册 | `DruidFilterRegistrationTest` |
 
-**全量门禁实测（HEAD `970e9e1`，干净检出）**：
+**全量门禁实测（HEAD `19767ce` / v0.5.0.0，200 个 Java 文件）**：
 
 ```
-mvn -B verify → BUILD SUCCESS
-core: 925 tests, 0 failures    demo: 16 tests, 0 failures
-覆盖率 core: 行 91.55% / 分支 82.67%（门槛 91% / 81%）
-覆盖率 demo: 行 91.13% / 分支 61.40%（门槛 80% / 60%）
-重复代码 0.92%   SAST 0 发现   静态分析 total_issues: 0
+真实 git commit 触发（前置门禁全跑）：
+  Gate 1  静态分析      PASS
+  Gate 2  重复代码      PASS
+  Gate 3  复杂度        PASS (warnings: 0)
+  Gate 4  原则          PASS (warnings: 0)
+  Gate 5  测试+覆盖率   PASS  92.40%  (Multi-module JaCoCo: aggregating 2 modules)
+  Gate 6  架构          PASS  (Running Java architecture tests: whaleaudit-core)
+  Gate 7  IaC           SKIP  (项目无 IaC)
+  Gate 8  密钥          PASS
+  Gate 9  构建完整性    PASS
+  Gate 10 SAST          PASS
+  Gate 11 Sprint Flow   PASS
+  Gate 12 文件卫生      PASS
+  Gate 13 编译器严格    (0.32.0 新增，已注册)
+  → Overall 10.0/10 effective | 9.2/10 of all gates (11/12 ran, 1 skipped)
+
+JaCoCo（分模块实测）：
+  core: 行 91.67% / 分支 82.94%（门槛 91% / 81%）
+  demo: 行 91.13% / 分支 61.40%（门槛 80% / 60%）
 ```
 
 ---
