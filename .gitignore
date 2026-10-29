@@ -46,3 +46,6 @@ commit-msg.txt
 cm*.txt
 .commit-msg*.txt
 commit-msg*.txt
+
+# sprint-flow worktrees (isolated per-sprint checkouts)
+.worktrees/
