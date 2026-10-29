@@ -71,7 +71,7 @@ All notable changes to whaleAudit will be documented in this file.
 
 ### Tests
 
-- **1076 例通过**（0.4.3.0 为 939 例，新增 137 例）。
+- **1095 例通过**（core 1079 + demo 16；0.4.3.0 为 942 例，新增 153 例）。
 - 新增测试类：`AttributionTest`(14)、`AttributionResolverTest`(24)、`AttributionCacheTest`(7)、
   `SqlMarkingTest`(32)、`AttributionConfigTest`(11)、`AttributionConfigLoadingTest`(12)、
   `AttributionMetricsTest`(8)、`AttributionFailOpenTest`(10)、`LruCacheTest`(13)、
