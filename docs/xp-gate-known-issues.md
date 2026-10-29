@@ -29,10 +29,12 @@ issue 关闭后在此登记并注明「已修复于哪个版本」。
 | 9 | Gate 4 `--all` 命令超长 | [#586](https://github.com/boyingliu01/xp-gate/issues/586) | 全仓原则扫描不可用 | 项目侧本地 tsx 分批调 |
 | 10 | Gate 3 撞上 vendored JS | [#617](https://github.com/boyingliu01/xp-gate/issues/617) | `--all` 可能假 BLOCK | 提交时按 diff 运行，不受影响 |
 | 11 | pre-commit 慢：约 83% 时间在工具冷启动与全量重跑 | [#640](https://github.com/boyingliu01/xp-gate/issues/640) | 每次提交 7.3 分钟 | 接受（不阻断，仅耗时）。详细实测见 [性能分析](xp-gate-perf-issue-2026-10-27.md) |
+| 12 | CLI `check` 不设 `GATE_DIR`，Gate 3 `--all` 在无 `githooks/lib/` 的项目上假 BLOCK | [#660](https://github.com/boyingliu01/xp-gate/issues/660) | **`xp-gate check --all` 误报 Gate 3 失败** | 项目侧单行绕过（见 §2.4）；`git commit` 不受影响 |
 
 **当前净影响**：Gate 0–12 全部可正常判定，**无一阻断提交**。
 第 1–3 条只影响 Gate 4 报告的可读性（判定仍是 0 error / PASS）。
 第 11 条只影响提交耗时，不影响判定正确性。
+第 12 条只影响 **CLI 的 `--all` 模式**（手动跑的质量体检），`git commit` 前置门禁完全正常。
 
 ---
 
@@ -132,6 +134,58 @@ L58:     return new NegativeCache(MAX, TTL);     // ← 实际在这里（差 44
 > 不匹配规则的 `new (\w+)\s*\(`，裸 `new Foo()` 可触发
 
 这解释了为什么 DIP 报告的行为看起来奇怪——它连检测范围都是不完整的。
+
+---
+
+### 2.4 CLI `check` 不设 `GATE_DIR`，Gate 3 `--all` 假 BLOCK（#660）
+
+**症状**：跑全量体检时 Gate 3 报阻断，但库文件明明装着：
+
+```bash
+$ xp-gate check . --all
+❌ BLOCKED - complexity ratchet library unavailable (ccn-ratchet.sh).
+Expected at $GATE_DIR/lib/ccn-ratchet.sh or <repo>/githooks/lib/ccn-ratchet.sh.
+[xp-gate check --all] 6 passed / 1 failed / 8 skipped / 15 total
+```
+
+**根因**：`gate-3.sh:414-415` 按两条路径找库：
+
+```sh
+RATCHET_LIB="$GATE_DIR/lib/ccn-ratchet.sh"
+[ -f "$RATCHET_LIB" ] || RATCHET_LIB="$(git rev-parse --show-toplevel)/githooks/lib/ccn-ratchet.sh"
+```
+
+`GATE_DIR` **只在 `hooks/pre-commit:210` 被解析**；CLI 的 `buildPreamble()`
+（`lib/gate-runner.js`）组装 `bash -c` 脚本时设了 `GATE_SCOPE`、`CHANGED_FILES`、
+`now_ms` 等，**唯独没有 `GATE_DIR`**（`grep -c GATE_DIR lib/gate-runner.js` → `0`）。
+于是第一条路径展开成 `/lib/ccn-ratchet.sh`，只能靠仓库自带 `githooks/lib/` 兜底。
+
+本项目按 `.gitignore` 规范**不 vendor `githooks/`**（install 产物不入库），兜底路径
+不存在，于是一个装好的健康库被报成缺失。
+
+**A/B 取证**（同一二进制、同一仓库、同一批文件，只差 `GATE_DIR`）：
+
+```bash
+$ xp-gate check . --gates 3 --all
+[xp-gate check --all] 6 passed / 1 failed / 8 skipped / 15 total     # ❌
+$ GATE_DIR=~/.config/xp-gate/hooks xp-gate check . --gates 3 --all
+[xp-gate check --all] 7 passed / 8 skipped / 15 total                # ✅
+```
+
+**当前处置：项目侧绕过。** 跑全量体检时显式传 `GATE_DIR`：
+
+```bash
+GATE_DIR=~/.config/xp-gate/hooks xp-gate check . --all
+```
+
+实测 **7 passed / 0 failed**。`git commit` 的前置门禁走 `hooks/pre-commit`，
+`GATE_DIR` 由 `_hook_resolve_dir` 正常解析，**完全不受影响**——所以这只是
+「手动体检」的使用姿势问题，不影响提交与发版。
+
+> 与 [#615](https://github.com/boyingliu01/xp-gate/issues/615) 不是同一缺陷：#615 的
+> 安装侧（`copyAdapters` 复制 `hooks/lib`）与 fail-closed 守卫都已修好并实测生效
+> （`adapters/lib/`、`hooks/lib/` 均有 `ccn-ratchet.sh`）。#660 是「装好了但 CLI 找不到」，
+> 恰好是 #615 的镜像：后者把坏了报成好的，前者把好的报成坏的。
 
 ---
 
