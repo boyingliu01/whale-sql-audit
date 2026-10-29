@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.5.0
+#    io.github.boyingliu01:whaleaudit-core:0.5.1
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -86,6 +86,15 @@ druid.filters=stat,whaleAudit,wall
   让 DBA 在 `performance_schema` 里一眼看出慢 SQL 的来源方法（**默认关闭**）。
   染色有运行时高熵值拦截，防止每请求变化的注释打爆 `max_prepared_stmt_count`。
 
+  ```properties
+  whale.audit.attribution.enabled=true        # 归因（默认 true）
+  whale.audit.attribution.marking.enabled=true  # 染色（默认 false，会改写业务 SQL）
+  ```
+
+  其余 6 个键（`cacheMaxEntries` / `maxStackDepth` / `skipPackages` / `marking.dialects` /
+  `marking.maxLength` / `marking.dml`）见手册 §9.3；
+  运行时指标见 JMX `whale.audit:type=Attribution,ds="<dsId>"`（手册 §9.6）。
+
 ## 诚实的边界
 
 这个工具**不宣称**能覆盖一切，文档里也照实写：
@@ -106,7 +115,7 @@ druid.filters=stat,whaleAudit,wall
 | [试用指引-产品线](docs/试用指引-产品线-2026-10-25.md) | **要把本工具推给别的团队试用时从这里开始**：不接业务库先看效果、接入步骤、试用期盯什么、能验证/不能验证什么 |
 | [使用手册](docs/whaleaudit-使用手册.md) | 安装、接入、开关、治理、排障——**接入方从这里开始** |
 | [设计-执行计划慢SQL审计](docs/设计-执行计划慢SQL审计-2026-10-22.md) | 0.4 执行计划能力的完整设计 |
-| [设计-SQL归因与染色](.sprint-state/design.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
+| [设计-SQL归因与染色](docs/设计-SQL染色归因-2026-10-26.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
 | [社区分享-大厂慢SQL治理实践](docs/社区分享-大厂慢SQL治理实践-2026-10-26.md) | 腾讯/阿里/字节/京东/美团等 11 家公司的慢 SQL 治理方案调研，含横向对比与团队自查清单 |
 | [CONTEXT.md](CONTEXT.md) | 项目上下文与决策记录 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发、本地门禁怎么跑 |
@@ -126,7 +135,7 @@ druid.filters=stat,whaleAudit,wall
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.5.0</version>
+  <version>0.5.1</version>
 </dependency>
 ```
 
@@ -416,8 +425,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.5.0），而 VERSION 是四段式（0.5.0.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.5.0.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.5.1），而 VERSION 是四段式（0.5.1.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.5.1.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）

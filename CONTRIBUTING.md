@@ -25,13 +25,27 @@ mvn -B -ntp -pl whaleaudit-core test
 ## 3. 项目结构
 
 ```
-whaleaudit-core/   # Filter/SPI/规则/缓存/配置/指标（运行时库）
-whaleaudit-demo/   # Spring Boot 2.7 + H2 可重放 harness（6 场景，CI 可跑）
-docs/              # 使用手册
+whaleaudit-core/                  # 运行时库（接入方唯一依赖的 jar）
+  src/main/java/.../whaleaudit/
+    api/                          # SPI 契约 + 值对象（叶子层，零内部依赖）
+    config/                       # 配置加载、G1 环境防护、归因配置
+    cache/                        # 模板缓存 / 负缓存 / LruCache 骨架
+    fingerprint/                  # SQL 指纹（归在 cache 层，不单列）
+    sql/                          # 解析入口、方言盲区恢复
+    rules/                        # WH001–WH008 规则（纯 AST，零 DB 依赖）
+    probe/                        # dbType 探测降级链
+    metrics/                      # JMX 指标与周期汇总日志
+    governance/                   # 分阶段治理（模式/基线/rollup/热操作）
+    explain/                      # 执行计划采集与佐证（旁路异步，fail-open）
+    attribution/                  # SQL 归因（抓栈）与染色（注释标记）
+    filter/                       # Druid Filter 入口，唯一允许依赖所有层的编排层
+whaleaudit-demo/                  # Spring Boot 2.7 + H2 可重放 harness（6 场景，CI 可跑）
+docs/                             # 使用手册与设计/评估文档
 ```
 
-- 架构分层约束见 `architecture.yaml`（api / config / cache / rules / … 各层 allowed_imports）。
-  其中 `fingerprint` 包归在 `cache` 层，不单列。
+- 架构分层约束见 `architecture.yaml`（11 个层，每层声明 allowed_imports），
+  由 `ArchitectureConstraintTest` 强制执行。**新增包必须先归层**，否则该测试直接失败——
+  历史上 `sql` 层曾存在 3 个月却未声明，期间没有门禁能发现。
 - 各规则一个类（`Whale001~008` 前缀，如 `Whale001NoWhereUpdateDelete`），互不依赖；新增规则请遵循同模式并同步使用手册。
 
 ## 4. 本项目的特殊门禁（提交前必读）

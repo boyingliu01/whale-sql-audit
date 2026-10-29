@@ -7,9 +7,9 @@
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.5.0.0` | `VERSION` ↔ pom `0.5.0` |
+| 版本 | `0.5.1.0` | `VERSION` ↔ pom `0.5.1` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS |
-| 测试 | ✅ **1095 例全绿** | core 1079 + demo 16 |
+| 测试 | ✅ **1100 例全绿** | core 1084 + demo 16 |
 | 覆盖率 | ✅ **行 91.67% / 分支 82.94%** | 棘轮水位 0.91 / 0.81 |
 | 静态分析 | ✅ **0 problem** | `wc-java-lint check`（34 info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 6 项 + 解析器 13 例 |
@@ -25,6 +25,7 @@
 | 0.4.2.0 | 把「声明」变成「门禁」 | 架构分层约束测试 + 关键路径测试补强 |
 | 0.4.3.0 | 还技术债 + 拧紧棘轮 | fail-open 安全网首次被测；覆盖率水位 0.85/0.70 → 0.91/0.81 |
 | 0.5.0.0 | SQL 归因与染色 | 违规日志直接说出 `类名#方法名`；染色默认关闭；抓栈缓存按指纹 + configVersion 失效 |
+| 0.5.1.0 | 补上漏注册的 JMX | `AttributionMetrics` 有 13 个计数器却从未注册 MBean；补 `AttributionMXBean` + 三条生命周期路径 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -127,7 +128,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1095 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1100 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
