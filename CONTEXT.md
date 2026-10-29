@@ -7,14 +7,14 @@
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.4.3.0` | `VERSION` ↔ pom `0.4.3` |
+| 版本 | `0.5.0.0` | `VERSION` ↔ pom `0.5.0` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS |
-| 测试 | ✅ **942 例全绿** | core 926 + demo 16 |
-| 覆盖率 | ✅ **行 91.6% / 分支 82.79%** | 棘轮水位 0.91 / 0.81 |
+| 测试 | ✅ **1095 例全绿** | core 1079 + demo 16 |
+| 覆盖率 | ✅ **行 91.67% / 分支 82.94%** | 棘轮水位 0.91 / 0.81 |
 | 静态分析 | ✅ **0 problem** | `wc-java-lint check`（34 info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 6 项 + 解析器 13 例 |
 | 工作区 | ✅ 干净 | `git status` 空 |
-| 远端 | origin ✅ / rdc ✅ **已同步** | 三方均为同一提交 |
+| 远端 | origin ✅ / rdc ✅ **均已同步** | 三方均为 `082076e`，tag `v0.5.0.0` 已推双远端 |
 
 ## 二、版本演进（0.4.x）
 
@@ -24,10 +24,11 @@
 | 0.4.1.0 | 纯重构，零行为变化 | 拆 12 个 god class；JMX MBean 按维度拆分 |
 | 0.4.2.0 | 把「声明」变成「门禁」 | 架构分层约束测试 + 关键路径测试补强 |
 | 0.4.3.0 | 还技术债 + 拧紧棘轮 | fail-open 安全网首次被测；覆盖率水位 0.85/0.70 → 0.91/0.81 |
+| 0.5.0.0 | SQL 归因与染色 | 违规日志直接说出 `类名#方法名`；染色默认关闭；抓栈缓存按指纹 + configVersion 失效 |
 
 ## 三、架构约束（新特性必须遵守）
 
-`architecture.yaml` 声明 10 个层，由 `ArchitectureConstraintTest` 强制执行。
+`architecture.yaml` 声明 11 个层，由 `ArchitectureConstraintTest` 强制执行。
 **这是 fail-closed 门禁，不是文档**——已实测：向 `SqlParser.java` 注入一句
 `import ...rules.WhaleRules`（`sql` 层只允许 `[api]`），测试立刻报
 `sql -> rules (…SqlParser.java:2)`。
@@ -39,6 +40,7 @@
 | `metrics` | `[api, cache]` |
 | `governance` | `[api, config, metrics]` |
 | `explain` | `[api, config, cache, sql, probe, metrics]` |
+| `attribution` | `[api, config, cache, sql]` |
 | `filter` | 其余全部（唯一允许依赖所有层的编排层） |
 
 6 项检查：无越层依赖 / 无未归层的包 / 无空转的层 / 层图无环 / `api` 是叶子 / 声明自洽。
@@ -94,7 +96,7 @@
 3. **Gate 6 (archlint) 对 Java 空转**（上游缺陷 xp-gate#590）：
    171 个 `.java` 只分析 1 个却给 10.0 满分。**架构合规要看 `ArchitectureConstraintTest`，
    不要信 Gate 6 的绿。**
-4. **覆盖率剩 305 个未覆盖分支**，抽样约 19% 是纯防御性空检查
+4. **覆盖率剩 346 个未覆盖分支**，抽样约 19% 是纯防御性空检查
    （`loader == null` / `metrics == null` / `ObjectName` 构造兜底 / `LOG.isXxxEnabled()`），
    正常装配下不可达。**已决定不追**——为它们写测试只能靠反射改 final 字段，
    测的是反射而不是行为。改哪块就在哪块随改随补，不要为凑数字写假测试。
@@ -125,7 +127,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 942 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1095 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
