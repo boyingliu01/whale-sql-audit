@@ -5,6 +5,51 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.5.1.0] - 2026-10-29
+
+> **本版本核心**：修一个「文档说得到、代码做不到」的缺陷——归因指标声称可经 JMX 查看，
+> 实际从未注册。零新增功能、零行为变更（除多出一个 MBean），默认配置下与 0.5.0.0 完全一致。
+
+### Fixed
+
+- **`AttributionMetrics` 实现了 13 个计数器却从未注册到 JMX**。
+  生产代码里没有 `new ObjectName("whale.audit:type=Attribution,…")`，
+  只在 `WhaleAuditFilter` 被 `new` 出来供 `AttributionResolver` 计数——
+  **计数完全不可观测**。用 jconsole 搜文档写的 ObjectName 什么也搜不到。
+
+  这个缺陷能长期存在，是因为三处「看起来对」掩盖了它：
+  类的 Javadoc 写着「JMX 可读」、getter 注释写着「JMX 属性」、
+  设计文档验收标准 #5 和 CHANGELOG 也都在讲怎么看这些指标。
+  计数器逻辑有单测覆盖，**注册这一步没有测试**，于是没人发现。
+
+  现补 `AttributionMXBean` 接口 + `register()` / `unregister()`，并在
+  `WhaleAuditFilter` 的 init / destroy / 初始化失败回收三条路径上接入。
+  **只当归因或染色任一启用时注册**——两者都关时计数器恒为 0，注册出来只会误导。
+  注册失败按旁路降级（记一行 WARN），归因与染色不依赖 JMX，照常工作。
+
+  回归测试 5 例（`AttributionMetricsTest`），其中
+  `registerExposesMBeanWithExpectedObjectName` 已用变异验证：把 `register()` 改成不注册，
+  该测试立即失败。
+
+- **ObjectName 拼写错误**：使用手册写的是 `whale.audit:type=AttributionMetrics`，
+  而实际注册为 `whale.audit:type=Attribution`（与 Metrics / Governance / PlanMetrics
+  保持单数名词的命名一致性）。按错误的名字找不到 MBean。
+
+### Docs
+
+- **使用手册 §6.1 JMX 入口表补全**：原先只列 2 个 ObjectName，
+  实际共有 4 个（含 `PlanMetrics` 与新增的 `Attribution`），并标注各自的注册条件。
+  另补一句 `ds` 值带双引号（`ObjectName.quote()`）的说明——
+  不带引号在 jconsole 里搜不到，这是实际排查中最容易踩的一步。
+
+- **使用手册新增 §4.7「缓存与解析容错参数」**：补上此前完全未记录、
+  但用户确实可配的 4 个键——`cacheMaxEntries` / `negativeCacheMaxEntries` /
+  `negativeCacheTtlSeconds` / `parseFailAction`（含 `BLOCK` 的使用警告）。
+
+### Tests
+
+- **1100 例通过**（core 1084 + demo 16；0.5.0.0 为 1095 例，新增 5 例）。
+
 ## [0.5.0.0] - 2026-10-26
 
 > **本版本核心**：新增 P0「SQL 归因与染色」——让违规日志直接说出**是哪个 DAO 方法**发的 SQL，

@@ -42,5 +42,9 @@
   "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java": {
     "totalWarnings": 13,
     "lastAnalyzed": "2026-10-27T07:01:34.579Z"
+  },
+  "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/metrics/AttributionMetricsTest.java": {
+    "totalWarnings": 15,
+    "lastAnalyzed": "2026-10-29T11:30:21.011Z"
   }
 }

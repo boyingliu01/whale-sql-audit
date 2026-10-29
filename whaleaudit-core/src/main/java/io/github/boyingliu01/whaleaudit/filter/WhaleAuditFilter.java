@@ -260,7 +260,8 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
 
         AttributionConfig cfg = ac.getAttributionConfig();
-        this.attributionMetrics = new AttributionMetrics();
+        this.attributionMetrics = new AttributionMetrics(dsId);
+        registerAttributionJmx(cfg);
         this.sqlMarking = new SqlMarking(cfg.isMarkingEffective(),
                 cfg.isMarkingAllowNonSelect(), cfg.getMarkingDialects(),
                 cfg.getMaxLength(), attributionMetrics);
@@ -283,6 +284,20 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     /**
+     * 注册归因指标 MBean（仅当归因或染色实际启用时——两者都关时这些计数器恒为 0，注册出来只会误导）。
+     *
+     * <p>注册失败是纯旁路降级：归因与染色不依赖 JMX，看不见指标不等于能力不可用。</p>
+     */
+    private void registerAttributionJmx(AttributionConfig cfg) {
+        if (!cfg.isEnabled() && !cfg.isMarkingEffective()) {
+            return;
+        }
+        if (attributionMetrics.register() && LOG.isInfoEnabled()) {
+            LOG.info("whaleAudit 归因指标 JMX 注册成功: {}", attributionMetrics.getObjectName());
+        }
+    }
+
+    /**
      * 初始化失败回收（M4/fail-open）：按创建的逆序不留半初始化对象——
      * 调度线程池关闭、治理控制器与 metrics MBean 注销、静态 listener 清空，
      * 所有字段回到「未初始化 → 回调直接放行」状态。
@@ -297,21 +312,39 @@ public class WhaleAuditFilter extends FilterAdapter {
         // 计划采集旁路一并回收：它是在 initScheduler 之后创建的，
         // 若初始化在更后面的步骤失败，不回收就会留下一条没有 owner 的采样线程
         destroyPlanCollection();
-        // 治理控制器一并回收（fail-open 不留半初始化对象）
+        // 治理控制器、metrics 与归因指标 MBean、归因/染色对象一并回收
+        // （fail-open：不留半初始化对象，也不留已注册的 MBean）
+        teardownInMemoryState();
+        releaseAuditHook();
+        // 初始化失败 → 全量 fail-open：所有回调直接放行
+        this.loader = null;
+    }
+
+    /**
+     * 回收内存态与已注册 MBean（destroy / 初始化失败共用）。
+     *
+     * <p>两个调用点原先各写一遍「取出字段 → 判空 → unregister → 置空」，
+     * 既重复又让两个方法的圈复杂度都顶到阈值。抽出来既消重复也留出复杂度余量。</p>
+     */
+    private void teardownInMemoryState() {
         GovernanceController gc = this.governanceController;
         this.governanceController = null;
         if (gc != null) {
             gc.unregister();
         }
-        // 已注册的 metrics MBean 与静态 listener 同步回收，防泄漏（盲评 m4）
-        AuditMetrics m0 = this.metrics;
-        if (m0 != null) {
-            m0.unregister();
-        }
+        AuditMetrics m = this.metrics;
         this.metrics = null;
-        releaseAuditHook();
-        // 初始化失败 → 全量 fail-open：所有回调直接放行
-        this.loader = null;
+        if (m != null) {
+            m.unregister();
+        }
+        // 归因/染色本身无外部资源（纯内存缓存），但归因指标 MBean 需注销，否则泄漏
+        AttributionMetrics am = this.attributionMetrics;
+        this.attributionMetrics = null;
+        if (am != null) {
+            am.unregister();
+        }
+        this.attributionResolver = null;
+        this.sqlMarking = null;
     }
 
     /**
@@ -337,20 +370,7 @@ public class WhaleAuditFilter extends FilterAdapter {
             s.shutdownNow();
         }
         destroyPlanCollection();
-        GovernanceController gc = this.governanceController;
-        this.governanceController = null;
-        if (gc != null) {
-            gc.unregister();
-        }
-        AuditMetrics m = this.metrics;
-        if (m != null) {
-            m.unregister();
-        }
-        this.metrics = null;
-        // 归因/染色无外部资源需要释放（纯内存缓存），置空即可让 GC 回收并明确标记为「不可用」
-        this.attributionResolver = null;
-        this.sqlMarking = null;
-        this.attributionMetrics = null;
+        teardownInMemoryState();
         releaseAuditHook();
         LOG.info("whaleAudit filter 已销毁");
     }

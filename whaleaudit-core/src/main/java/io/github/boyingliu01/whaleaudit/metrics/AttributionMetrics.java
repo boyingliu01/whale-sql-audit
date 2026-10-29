@@ -3,7 +3,14 @@ package io.github.boyingliu01.whaleaudit.metrics;
 import io.github.boyingliu01.whaleaudit.api.AttributionMetricsSink;
 import io.github.boyingliu01.whaleaudit.api.MarkingMetricsSink;
 
+import java.lang.management.ManagementFactory;
 import java.util.concurrent.atomic.AtomicLong;
+
+import javax.management.MBeanServer;
+import javax.management.ObjectName;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 归因与染色的运行指标（JMX 可读）。
@@ -18,8 +25,20 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p><b>全部用原子计数器</b>：这些指标在业务线程里更新，必须是无锁的。
  * 计数最终一致即可，不需要跨字段的强一致性。
+ *
+ * <p><b>JMX 注册 fail-open</b>：注册失败（权限 / ObjectName 冲突 / 实现类不合规）只记 WARN，
+ * 不阻断审计主流程——与 {@code AuditMetrics} / {@code GovernanceController} 同一约定。
+ * 归因与染色本身不依赖 JMX，指标看不见不等于能力不能用。
  */
-public final class AttributionMetrics implements AttributionMetricsSink, MarkingMetricsSink {
+public final class AttributionMetrics implements AttributionMetricsSink, MarkingMetricsSink, AttributionMXBean {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AttributionMetrics.class);
+
+    /** JMX 标识前缀；与 Metrics / Governance / PlanMetrics 共享 whale.audit 域。 */
+    private static final String OBJECT_NAME_PREFIX = "whale.audit:type=Attribution,ds=";
+
+    private final String dataSourceId;
+    private final ObjectName objectName;
 
     private final AtomicLong stackCaptureCount = new AtomicLong();
     private final AtomicLong stackCaptureNanosTotal = new AtomicLong();
@@ -34,6 +53,72 @@ public final class AttributionMetrics implements AttributionMetricsSink, Marking
     private final AtomicLong alreadyMarkedCount = new AtomicLong();
     private final AtomicLong highEntropyRejectedCount = new AtomicLong();
     private final AtomicLong invalidTextCount = new AtomicLong();
+
+    /**
+     * @param dataSourceId 数据源标识，用于 ObjectName 区分多数据源；空/null 归一为 {@code default}
+     *                     （与 {@code AuditMetrics} 一致，避免出现 {@code ds=""} 这种不可读的 ObjectName）
+     */
+    public AttributionMetrics(String dataSourceId) {
+        this.dataSourceId = dataSourceId == null || dataSourceId.isEmpty() ? "default" : dataSourceId;
+        ObjectName name = null;
+        try {
+            name = new ObjectName(OBJECT_NAME_PREFIX + ObjectName.quote(this.dataSourceId));
+        } catch (Exception e) {
+            // 理论不可达（quote 后必合法）；保底走 null，register 时降级为不暴露 JMX
+            name = null;
+        }
+        this.objectName = name;
+    }
+
+    // ---- JMX 生命周期 ----
+
+    /**
+     * 注册到平台 MBeanServer。
+     *
+     * @return true 注册成功；false 已存在/权限不足/实现类不合规——调用方应视为「指标不可见」而非错误
+     */
+    public boolean register() {
+        if (objectName == null) {
+            return false;
+        }
+        try {
+            MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+            if (server.isRegistered(objectName)) {
+                if (LOG.isWarnEnabled()) {
+                    LOG.warn("whaleAudit 归因指标 MBean 已注册（ObjectName 冲突），本次不再注册: {}", objectName);
+                }
+                return false;
+            }
+            server.registerMBean(this, objectName);
+            return true;
+        } catch (Exception e) {
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("whaleAudit 归因指标 JMX 注册失败（不影响归因与染色）: {}", e.toString());
+            }
+            return false;
+        }
+    }
+
+    /** 注销（幂等）；destroy / 初始化失败路径调用。 */
+    public synchronized void unregister() {
+        if (objectName == null) {
+            return;
+        }
+        try {
+            MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+            if (server.isRegistered(objectName)) {
+                server.unregisterMBean(objectName);
+            }
+        } catch (Exception e) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit 归因指标 JMX 注销失败（已忽略）: {}", e.toString());
+            }
+        }
+    }
+
+    public ObjectName getObjectName() {
+        return objectName;
+    }
 
     // ---- AttributionResolver.AttributionMetricsSink ----
 

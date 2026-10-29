@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.5.0.0（SQL 归因与染色）· 更新日期：2026-10-26
+> 版本：0.5.1.0（SQL 归因与染色 + JMX 指标修正）· 更新日期：2026-10-29
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.5.0/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.5.1/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.5.0.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.5.1.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.5.0</version>
+    <version>0.5.1</version>
 </dependency>
 ```
 
@@ -69,7 +69,7 @@ mvn install -DskipTests
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.5.0），而 VERSION 是四段式（0.5.0.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.5.1），而 VERSION 是四段式（0.5.1.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 6 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -230,6 +230,26 @@ try {
 }
 ```
 
+### 4.7 缓存与解析容错参数（很少需要改）
+
+这几个键决定「同一个 SQL 会不会被重复解析」以及「解析不了时怎么办」。
+**默认值适用于绝大多数场景，只有在指标显示异常时才需要调。**
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `whale.audit.cacheMaxEntries` | `10000` | 审计结论缓存条数（LRU）。**远小于峰值 SQL 模板数会推高重复解析率**，表现为 CPU 升高而 `TotalEvaluations` 正常 |
+| `whale.audit.negativeCacheMaxEntries` | `1000` | 负缓存条数：记住「解析失败过」的 SQL 模板，避免反复解析同一个坏 SQL |
+| `whale.audit.negativeCacheTtlSeconds` | `300` | 负缓存存活秒数。到期后重新尝试解析——所以修好方言配置后**最多 5 分钟生效**，不必重启 |
+| `whale.audit.parseFailAction` | `ALLOW` | 解析失败时的动作：`ALLOW`（放行并打 WARN）或 `BLOCK`（阻断）。**默认放行**——不认识语法就拦业务是误伤 |
+
+> **`parseFailAction=BLOCK` 请慎用**：它会让「whaleAudit 解析不了的 SQL」直接失败。
+> 只在你能确认识别覆盖足够（`ParseFailRate` 长期 < 1%）时才考虑，
+> 且要在 dev/test 验证过全部业务 SQL 形态。配成 `BLOCK` 后
+> 归因与染色也拿不到可解析的 SQL（染色要求 `isParsable`），行为会叠加变化。
+
+> 这三个缓存都是**有界 LRU**，不会无限增长。若 `NegativeCacheTtlSeconds` 调得过大，
+> 修复方言配置后的生效时间也会相应变长。
+
 ---
 
 ## 5. 分阶段治理（0.2 新功能）：先告警 → 归并 → 清除 → 阻断
@@ -303,10 +323,17 @@ off 模式下调用 `setRuleGovernance(...)` 设置 `baseline`/`enforced` 会**�
 
 ### 6.1 JMX 入口
 
-| ObjectName | 用途 |
-|---|---|
-| `whale.audit:type=Metrics,ds="<dsId>"` | 指标（只读属性）+ `logSummary()`（立即输出一次汇总日志） |
-| `whale.audit:type=Governance,ds="<dsId>"` | 治理四步操作（§5） |
+whaleAudit 一共只注册 **3 个 ObjectName**（`ds` 值带双引号，见下方说明）：
+
+| ObjectName | 用途 | 何时注册 |
+|---|---|---|
+| `whale.audit:type=Metrics,ds="<dsId>"` | 审计指标（只读属性）+ `logSummary()`（立即输出一次汇总日志） | 总是 |
+| `whale.audit:type=Governance,ds="<dsId>"` | 治理四步操作（§5） | 总是 |
+| `whale.audit:type=PlanMetrics,ds="<dsId>"` | 执行计划采集指标（§8.5） | `explain.enabled=true` |
+| `whale.audit:type=Attribution,ds="<dsId>"` | 归因与染色指标（§9.6） | 归因或染色启用时 |
+
+> **`ds` 值带双引号**：代码用 `ObjectName.quote()` 生成，实际是 `ds="myapp"`。
+> 用 `ds=myapp`（不带引号）在 jconsole 里**搜不到**——两者是不同的 ObjectName。
 
 > **JMX 上没有热加载操作。** `AuditMetricsMXBean` 只暴露只读属性与 `logSummary()`，
 > 不提供 `reload()`。热加载请调用 Java API `WhaleAuditFilter.reload()`
@@ -723,7 +750,10 @@ SELECT SQL_TEXT FROM performance_schema.events_statements_current;
 
 ### 9.6 指标（JMX）
 
-开启归因后注册 MBean：`whale.audit:type=AttributionMetrics,ds="<数据源ID>"`
+当归因**或**染色任一启用时注册 MBean：`whale.audit:type=Attribution,ds="<数据源ID>"`
+
+> 两者都关闭时不注册（计数器恒为 0，注册出来只会误导）。
+> 注册失败只记一行 WARN 并降级为「指标不可见」——**归因与染色本身不依赖 JMX，照常工作**。
 
 | 属性 | 含义 | 排查意义 |
 |---|---|---|
