@@ -365,6 +365,87 @@ class RuleConfigLoaderTest {
         assertThat(loader.load().getAuditConfig().isSummaryLogEnabled()).isFalse();
     }
 
+    // ---------- current() 的 DCL 并发语义 ----------
+
+    /**
+     * {@code current()} 用了双重检查锁定（{@code current} 字段 volatile + 锁内二次读），
+     * PMD 的 {@code DoubleCheckedLocking} 规则在这里是<b>误报</b>（该规则针对的是漏写
+     * volatile 的旧式 DCL），因此生产代码里对该规则挂了抑制标记。
+     *
+     * <p>但「我们认为是误报」不能只写在注释里 —— 抑制一个并发规则检查，必须有用例
+     * 证明并发下真的正确，否则抑制就等于永久放弃检查。本用例并发调用 {@code current()}，
+     * 断言：</p>
+     * <ol>
+     *   <li>所有线程都拿到<b>非 null</b>结果（不会有人看到半构造对象）；</li>
+     *   <li>所有线程拿到的是<b>同一个实例</b>（首次加载只发生一次，没有重复加载）；</li>
+     *   <li>不发生异常。</li>
+     * </ol>
+     */
+    @Test
+    void currentIsThreadSafeUnderConcurrentFirstAccess() throws Exception {
+        final int threads = 16;
+        final RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+        final java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads); // NOPMD CloseResource 池在 finally 中无条件 shutdownNow
+        final java.util.concurrent.CountDownLatch start =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.List<RuleConfigLoader.LoadedConfig> seen =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<RuleConfigLoader.LoadedConfig>());
+        final java.util.concurrent.atomic.AtomicInteger failures =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        try {
+            for (int i = 0; i < threads; i++) {
+                pool.submit(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            start.await();
+                            seen.add(loader.current());
+                        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 测试需捕获任何异常并计数
+                            failures.incrementAndGet();
+                        }
+                    }
+                });
+            }
+            start.countDown();
+            pool.shutdown();
+            assertThat(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("并发首次访问应在 30s 内完成").isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(failures.get()).as("并发 current() 不得抛异常").isZero();
+        assertThat(seen).as("每个线程都应拿到结果").hasSize(threads);
+        assertThat(seen).as("DCL 下不得返回 null（不能看到半构造对象）").doesNotContainNull();
+        // 全部线程必须看到同一个实例：若 DCL 写错（如缺 volatile），
+        // 可能出现多个线程各自 load 出不同对象，进而导致配置版本视图分裂
+        assertThat(seen.get(0))
+                .as("并发首次访问应只加载一次，所有线程共享同一 LoadedConfig")
+                .isSameAs(seen.get(threads - 1));
+        for (RuleConfigLoader.LoadedConfig c : seen) {
+            assertThat(c).as("所有线程必须看到同一实例").isSameAs(seen.get(0));
+        }
+    }
+
+    /**
+     * {@code current()} 在已有配置时不加锁直接返回（热路径），且重复调用稳定返回同一实例。
+     * 这条守住「DCL 的锁外快路径确实生效且正确」—— 若有人把实现改成每次都加锁，
+     * 功能仍对但性能退化；若改成不加 volatile 的裸检查，则并发可见性失效。
+     */
+    @Test
+    void currentReturnsStableInstanceOnHotPath() {
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+
+        RuleConfigLoader.LoadedConfig first = loader.current();
+        RuleConfigLoader.LoadedConfig second = loader.current();
+        RuleConfigLoader.LoadedConfig third = loader.current();
+
+        assertThat(first).as("首次访问应触发加载").isNotNull();
+        assertThat(second).as("热路径应返回同一实例（不重复加载）").isSameAs(first);
+        assertThat(third).isSameAs(first);
+    }
+
     // ---------- helpers ----------
 
     private static final String RULE_KEY_PREFIX = RuleConfigLoader.RULE_KEY_PREFIX;

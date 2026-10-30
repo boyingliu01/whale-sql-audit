@@ -1384,3 +1384,53 @@
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTableTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTableTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "并发用例需捕获工作线程抛出的任何 Throwable 并计入失败计数，否则线程内异常会被静默吞掉导致假绿"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTableTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "第二个并发用例（换表竞争）同样需要捕获任意 Throwable 以区分「线程抛错」与「断言失败」"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanMetricsLifecycleTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainSidecarMetricsTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "DCL 并发用例需捕获工作线程的任何 Throwable 并计数，避免线程内异常被静默吞掉"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnosticsTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTableTest.java"
+  rule: "CloseResource"
+  reason: "ExecutorService 在 finally 块中无条件 shutdownNow()，PMD 认不出 try/finally 的成对释放"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanFingerprintTableTest.java"
+  rule: "CloseResource"
+  reason: "第二个并发用例的线程池同样在 finally 中 shutdownNow()"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderTest.java"
+  rule: "CloseResource"
+  reason: "DCL 并发用例的线程池在 finally 块中 shutdownNow()，PMD 认不出 try/finally 成对释放"
+  reviewBy: "2027-10-30"

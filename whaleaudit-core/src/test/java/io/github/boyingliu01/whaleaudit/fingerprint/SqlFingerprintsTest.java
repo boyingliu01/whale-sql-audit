@@ -65,4 +65,28 @@ class SqlFingerprintsTest {
         assertThat(k1).isEqualTo(k2);
         assertThat(k1).isNotEqualTo(k3);
     }
+
+    @Test
+    void parameterizeExceptionReturnsNull() {
+        // Druid 1.2.25 实测：null 输入抛 NPE，残缺注释（SELECT /*+ */）抛 EOFParserException。
+        // 这两类都会进入 parameterize 的 catch 分支返回 null —— 调用方据此走负缓存路径。
+        // 若不返回 null 而是把异常抛出去，一条畸形 SQL 就会打断整条审计链路。
+        assertThat(SqlFingerprints.parameterize((String) null, DbType.mysql))
+                .as("null SQL 应被吞掉返回 null，而非抛 NPE")
+                .isNull();
+        assertThat(SqlFingerprints.parameterize("SELECT /*+ */", DbType.mysql))
+                .as("Druid 解析异常应被吞掉返回 null")
+                .isNull();
+    }
+
+    @Test
+    void sha256HexOfEmptyAndUnicodeAreStable() {
+        // 空串与多字节字符都要得到确定的 64 hex：SHA-256 不依赖具体字节内容
+        assertThat(SqlFingerprints.sha256Hex("")).hasSize(64).matches("[0-9a-f]{64}");
+        assertThat(SqlFingerprints.sha256Hex("SELECT * FROM 表 WHERE 名 = '中文'"))
+                .hasSize(64)
+                .matches("[0-9a-f]{64}");
+        // 空串与任意非空串必须不同（负缓存键的唯一性前提）
+        assertThat(SqlFingerprints.sha256Hex("")).isNotEqualTo(SqlFingerprints.sha256Hex(" "));
+    }
 }

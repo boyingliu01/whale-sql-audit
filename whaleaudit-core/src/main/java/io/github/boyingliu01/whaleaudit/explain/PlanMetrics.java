@@ -84,7 +84,9 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
      * 构造指标。
      *
      * @param dataSourceId 数据源标识
-     * @param enabled      采集是否启用（关闭态时 JMX 属性恒 0，便于运维区分「没开」与「开了但没采到」）
+     * @param enabled      采集是否启用（仅作配置意图的只读快照，供 {@link #isEnabled()}
+     *                     与摘要日志标注；<b>不</b>拦截 sink 计数 —— 关闭态下采集链路本身
+     *                     不产生调用，计数自然为 0，热路径无需再加一个分支）
      */
     public PlanMetrics(String dataSourceId, boolean enabled) {
         this.dataSourceId = dataSourceId == null || dataSourceId.isEmpty() ? "default" : dataSourceId;
