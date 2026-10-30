@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ViolationDisposerTest {
 
     private static final String FINGERPRINT = "SELECT * FROM T WHERE ID = ?";
+    private static final SqlContext CTX = new SqlContext(FINGERPRINT, "sha256:test");
 
     @Test
     @DisplayName("PROD 环境即使 shadow=false 也不阻断（只计数并上报）")
@@ -47,7 +48,7 @@ class ViolationDisposerTest {
 
         SQLException block = disposer.dispose(
                 Collections.singletonList(errorViolation("WH001")),
-                loaded(), prod, FINGERPRINT);
+                loaded(), prod, CTX);
 
         assertThat(block == null).as("PROD 恒不阻断（G1 fail-closed）").isTrue();
     }
@@ -60,7 +61,7 @@ class ViolationDisposerTest {
 
         SQLException block = disposer.dispose(
                 Collections.singletonList(errorViolation("WH001")),
-                loaded(), dev, FINGERPRINT);
+                loaded(), dev, CTX);
 
         assertThat(block != null).as("非 PROD 且非 shadow 时应阻断").isTrue();
     }
@@ -73,7 +74,7 @@ class ViolationDisposerTest {
 
         SQLException block = disposer.dispose(
                 Collections.singletonList(errorViolation("WH001")),
-                loaded(), shadow, FINGERPRINT);
+                loaded(), shadow, CTX);
 
         assertThat(block == null).as("shadow 模式只观测不阻断").isTrue();
     }
@@ -91,7 +92,7 @@ class ViolationDisposerTest {
         // 未声明 governance 的规则默认 ENFORCED（见 GovernanceController.effectiveGovernance）
         SQLException block = disposer.dispose(
                 Collections.singletonList(errorViolation("WH001")),
-                baselineStaged(), baseline, FINGERPRINT);
+                baselineStaged(), baseline, CTX);
 
         assertThat(block == null)
                 .as("BASELINE 下 baseline 阶段规则的 ERROR 封顶 WARN，不应阻断业务")
@@ -109,7 +110,7 @@ class ViolationDisposerTest {
 
         SQLException block = disposer.dispose(
                 Collections.singletonList(errorViolation("WH001")),
-                loaded(), baseline, FINGERPRINT);
+                loaded(), baseline, CTX);
 
         assertThat(block != null)
                 .as("缺省 governance 视为已启用（fail-closed），BASELINE 模式不应静默放行")
@@ -127,7 +128,7 @@ class ViolationDisposerTest {
                 errorViolation("WH001"),
                 errorViolation("WH003"));
 
-        SQLException block = disposer.dispose(violations, loaded(), dev, FINGERPRINT);
+        SQLException block = disposer.dispose(violations, loaded(), dev, CTX);
 
         assertThat(block != null).as("应返回阻断异常").isTrue();
         assertThat(metrics.getViolationCounts().values().stream().mapToLong(Long::longValue).sum())
@@ -143,7 +144,7 @@ class ViolationDisposerTest {
 
         SQLException block = disposer.dispose(
                 Collections.singletonList(warnViolation("WH002")),
-                loaded(), dev, FINGERPRINT);
+                loaded(), dev, CTX);
 
         assertThat(block == null).as("WARN 不阻断").isTrue();
     }
@@ -153,7 +154,7 @@ class ViolationDisposerTest {
     void emptyViolationsReturnNull() {
         ViolationDisposer disposer = disposer(null, null);
         SQLException block = disposer.dispose(Collections.<Violation>emptyList(),
-                loaded(), config(AuditConfig.Env.DEV, false), FINGERPRINT);
+                loaded(), config(AuditConfig.Env.DEV, false), CTX);
         assertThat(block == null).as("无违规时不应阻断").isTrue();
     }
 
@@ -163,7 +164,7 @@ class ViolationDisposerTest {
         ViolationDisposer disposer = disposer(null, null);
         SQLException block = disposer.dispose(
                 Collections.singletonList(errorViolation("WH999")),
-                loaded(), config(AuditConfig.Env.DEV, false), FINGERPRINT);
+                loaded(), config(AuditConfig.Env.DEV, false), CTX);
         assertThat(block == null).as("规则无配置时不构成阻断依据").isTrue();
     }
 

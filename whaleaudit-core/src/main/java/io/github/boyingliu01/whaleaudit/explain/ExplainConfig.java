@@ -38,6 +38,9 @@ public final class ExplainConfig {
     public static final String KEY_NEGATIVE_MEMORY_TTL_SECONDS = PREFIX + "negative-memory-ttl-seconds";
     public static final String KEY_MAX_TRACKED_FINGERPRINTS = PREFIX + "max-tracked-fingerprints";
 
+    /** WH009 全表扫描告警的行数阈值（REQ-004）。 */
+    public static final String KEY_RULE_FULL_SCAN_ROWS_THRESHOLD = PREFIX + "rule.full-scan-rows-threshold";
+
     /** 唯一支持的方言（DR-001：MySQL 做深，其余显式不支持，不静默降级）。 */
     public static final String DEFAULT_DIALECT = "mysql";
     public static final int DEFAULT_SAMPLE_THRESHOLD = 10;
@@ -47,6 +50,8 @@ public final class ExplainConfig {
     public static final int DEFAULT_CACHE_MAX_ENTRIES = 2000;
     public static final long DEFAULT_NEGATIVE_MEMORY_TTL_SECONDS = 1800L;
     public static final int DEFAULT_MAX_TRACKED_FINGERPRINTS = 10000;
+    /** WH009 全表扫描告警行数阈值默认值（保守：小表全扫不告警）。 */
+    public static final long DEFAULT_FULL_SCAN_ROWS_THRESHOLD = 10_000L;
 
     private final boolean enabled;
     private final boolean corroborate;
@@ -58,6 +63,8 @@ public final class ExplainConfig {
     private final int cacheMaxEntries;
     private final long negativeMemoryTtlSeconds;
     private final int maxTrackedFingerprints;
+    /** WH009 全表扫描行数阈值。 */
+    private final long fullScanRowsThreshold;
 
     /**
      * 从 Builder 快照构造（唯一构造入口）。
@@ -77,6 +84,7 @@ public final class ExplainConfig {
         this.cacheMaxEntries = v.cacheMaxEntries;
         this.negativeMemoryTtlSeconds = v.negativeMemoryTtlSeconds;
         this.maxTrackedFingerprints = v.maxTrackedFingerprints;
+        this.fullScanRowsThreshold = v.fullScanRowsThreshold;
     }
 
     public static Builder builder() {
@@ -110,6 +118,8 @@ public final class ExplainConfig {
                 DEFAULT_NEGATIVE_MEMORY_TTL_SECONDS));
         b.maxTrackedFingerprints(ExplainConfigValues.readPositiveInt(props, KEY_MAX_TRACKED_FINGERPRINTS,
                 DEFAULT_MAX_TRACKED_FINGERPRINTS));
+        b.fullScanRowsThreshold(ExplainConfigValues.readPositiveLong(props, KEY_RULE_FULL_SCAN_ROWS_THRESHOLD,
+                DEFAULT_FULL_SCAN_ROWS_THRESHOLD));
         return b.build();
     }
 
@@ -163,6 +173,11 @@ public final class ExplainConfig {
         return maxTrackedFingerprints;
     }
 
+    /** WH009 全表扫描告警的行数阈值（默认 10000）。 */
+    public long getFullScanRowsThreshold() {
+        return fullScanRowsThreshold;
+    }
+
     @Override
     public String toString() {
         return "ExplainConfig{enabled=" + enabled + ", corroborate=" + corroborate
@@ -191,6 +206,7 @@ public final class ExplainConfig {
         private int cacheMaxEntries = DEFAULT_CACHE_MAX_ENTRIES;
         private long negativeMemoryTtlSeconds = DEFAULT_NEGATIVE_MEMORY_TTL_SECONDS;
         private int maxTrackedFingerprints = DEFAULT_MAX_TRACKED_FINGERPRINTS;
+        private long fullScanRowsThreshold = DEFAULT_FULL_SCAN_ROWS_THRESHOLD;
 
         private Builder() {
         }
@@ -247,6 +263,15 @@ public final class ExplainConfig {
             return this;
         }
 
+        /**
+         * WH009 全表扫描行数阈值；{@code <= 0} 时收敛为默认值（fail-safe，避免 0 行误报）。
+         */
+        public Builder fullScanRowsThreshold(long fullScanRowsThreshold) {
+            this.fullScanRowsThreshold = fullScanRowsThreshold > 0L
+                    ? fullScanRowsThreshold : DEFAULT_FULL_SCAN_ROWS_THRESHOLD;
+            return this;
+        }
+
         public ExplainConfig build() {
             // 只传一个快照对象而非 10 个参数：ExplainConfig 有 10 个字段，
             // 若摊成 10 参构造器会触发 Checkstyle ParameterNumberCheck（max=10），
@@ -272,6 +297,7 @@ public final class ExplainConfig {
         private final int cacheMaxEntries;
         private final long negativeMemoryTtlSeconds;
         private final int maxTrackedFingerprints;
+        private final long fullScanRowsThreshold;
 
         private Values(Builder b) {
             this.enabled = b.enabled;
@@ -284,6 +310,7 @@ public final class ExplainConfig {
             this.cacheMaxEntries = b.cacheMaxEntries;
             this.negativeMemoryTtlSeconds = b.negativeMemoryTtlSeconds;
             this.maxTrackedFingerprints = b.maxTrackedFingerprints;
+            this.fullScanRowsThreshold = b.fullScanRowsThreshold;
         }
     }
 }

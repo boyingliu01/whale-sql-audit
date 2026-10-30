@@ -663,6 +663,11 @@ final class PlanTestFixtures {
             events.add("planDowngraded:" + delta);
         }
 
+        @Override
+        public void planRuleViolations(long delta) {
+            events.add("planRuleViolations:" + delta);
+        }
+
         /** 某方法被调用时累计的 delta 之和。 */
         long deltaOf(String method) {
             long total = 0L;

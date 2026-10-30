@@ -222,7 +222,7 @@ class GovernanceControllerTest {
         assertThat(s1.getCleared()).isTrue();
         assertThat(s1.getGovernancePhase()).isEqualTo("BASELINE");
         assertThat(s1.getEffectiveLevel()).isEqualTo(ViolationLevel.WARN);
-        assertThat(captured.getClearedCount()).isEqualTo(8); // 8 条规则全部无新增
+        assertThat(captured.getClearedCount()).isEqualTo(9); // 9 条规则全部无新增（WH001-WH009）
 
         metrics.incViolation("WH001", ViolationLevel.WARN);
         metrics.incViolation("WH001", ViolationLevel.WARN);
@@ -250,7 +250,7 @@ class GovernanceControllerTest {
         assertThat(s.getCleared()).isNull(); // N/A
         assertThat(rollup.getEnforcedCount()).isEqualTo(1);
         // clearedCount 不含 enforced 规则（WH004 increment=0 但为 N/A）
-        assertThat(rollup.getClearedCount()).isEqualTo(7);
+        assertThat(rollup.getClearedCount()).isEqualTo(8);
     }
 
     @Test

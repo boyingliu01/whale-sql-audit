@@ -19,7 +19,9 @@ import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.explain.ExplainSidecar;
 import io.github.boyingliu01.whaleaudit.explain.PlanCollectorFactory;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
+import io.github.boyingliu01.whaleaudit.explain.PlanEvidenceQuery;
 import io.github.boyingliu01.whaleaudit.explain.PlanMetrics;
+import io.github.boyingliu01.whaleaudit.explain.PlanRuleEvaluator;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
 import io.github.boyingliu01.whaleaudit.governance.GovernanceController;
 import io.github.boyingliu01.whaleaudit.metrics.AttributionMetrics;
@@ -128,6 +130,16 @@ public class WhaleAuditFilter extends FilterAdapter {
      * 留一个「永远查不到证据」的对象只会让调用方误以为降级能力已就绪。</p>
      */
     private volatile PlanCorroborator corroborator;
+    /**
+     * 计划采集供给（主路径把可采样 SQL 交给旁路）。默认 {@link PlanFeed#noop()}（关闭态零成本）。
+     *
+     * <p>与 {@link #planSidecar} 同生共死：装配成功时替换为 sidecar 适配实现，destroy 时复位 noop。</p>
+     */
+    private volatile PlanFeed planFeed = PlanFeed.noop();
+    /** WH009 全表扫描判定器；仅在采集装配成功时创建，destroy 时置空。 */
+    private volatile PlanRuleEvaluator planRuleEvaluator;
+    /** 计划证据只读查询（供 WH009 取证据）；未装配时为 {@link PlanEvidenceQuery#none()}。 */
+    private volatile PlanEvidenceQuery planEvidenceQuery = PlanEvidenceQuery.none();
     private volatile ScheduledExecutorService scheduler;
     private volatile String druidVersion = VERSION.getVersionNumber();
     /** 周期汇总日志任务是否已调度（F5 开关观测口） */
@@ -254,6 +266,13 @@ public class WhaleAuditFilter extends FilterAdapter {
             this.corroborator = new PlanCorroborator(sidecar.getConfig().isCorroborate(),
                     sqlDigest -> sidecar.findPlanByDigest(sqlDigest),
                     sqlDigest -> sidecar.isDowngradeSuppressed(sqlDigest));
+            // 采集供给：主路径把可采样 SQL 交给旁路（关闭态 sidecar 内部会忽略，isEnabled 亦为 false）
+            this.planFeed = new SidecarPlanFeed(sidecar);
+            // WH009 判定器：恒启用，最终产出由实时规则配置（WH009 level，默认 off）在处置层判定，
+            // 使 WH009 开关可随配置热加载生效而无需重建本对象。
+            this.planRuleEvaluator = new PlanRuleEvaluator(sidecar.getConfig().getFullScanRowsThreshold());
+            // 计划证据只读查询（供 WH009 取证据），与佐证同一来源。
+            this.planEvidenceQuery = sidecar::findPlanByDigest;
         } else if (LOG.isDebugEnabled()) {
             // 不可用是常态（默认关闭），只在 debug 记录原因，避免默认配置下产生噪声
             LOG.debug("whaleAudit 计划采集未启用: {}", assembly.getUnavailabilityReason());
@@ -389,9 +408,27 @@ public class WhaleAuditFilter extends FilterAdapter {
         this.corroborator = corroborator;
     }
 
+    /**
+     * 仅供测试：注入一个"已启用"的采集供给，使主路径计算内容摘要并按 contentDigest 走佐证/WH009。
+     *
+     * <p>真实启用 explain 会拉起采样线程并连数据源；而「佐证接线」这类用例只想验证
+     * 「证据 → 级别改写」，不希望旁路线程介入。注入一个 {@code isEnabled()==true} 但
+     * {@code submit} 为空实现的供给，即可在不触发采集的前提下让 contentDigest 被计算，
+     * 从而驱动注入的桩佐证器 / 桩证据查询。</p>
+     *
+     * @param planFeed 测试供给；null 视为 {@link PlanFeed#noop()}
+     */
+    void setPlanFeedForTest(PlanFeed planFeed) {
+        this.planFeed = planFeed == null ? PlanFeed.noop() : planFeed;
+    }
+
     /** 释放计划采集资源（destroy 阶段）：先停旁路线程再摘 JMX，顺序不可反。 */
     private void destroyPlanCollection() {        // 佐证器先置空：它引用 sidecar，留着就多一条「旁路已停但佐证还在」的错配状态
         this.corroborator = null;
+        // 采集供给与 WH009 判定也一并复位：feed 引用 sidecar，留着会在旁路已停后仍被主路径调用
+        this.planFeed = PlanFeed.noop();
+        this.planRuleEvaluator = null;
+        this.planEvidenceQuery = PlanEvidenceQuery.none();
         ExplainSidecar sidecar = this.planSidecar;
         this.planSidecar = null;
         if (sidecar != null) {
@@ -834,7 +871,7 @@ public class WhaleAuditFilter extends FilterAdapter {
                     public ViolationDisposer create() {
                         return disposer();
                     }
-                });
+                }, planFeed);
     }
 
     /** 覆盖盲区计数（fail-open 判空守卫） */
@@ -854,7 +891,7 @@ public class WhaleAuditFilter extends FilterAdapter {
      */
     private ViolationDisposer disposer() {
         return new ViolationDisposer(reporter, metrics, governanceController, corroborator, planMetrics,
-                attributionResolver);
+                planRuleEvaluator, planEvidenceQuery, attributionResolver);
     }
 
     /** fail-open 统一出口：放行 + 计数 + 日志，绝不让审计器自身故障影响业务 SQL */

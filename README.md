@@ -7,7 +7,7 @@
 > **把 SQL 规范检查从「代码评审时靠人看」变成「运行时由连接池自动拦」。**
 
 whaleAudit 是一个 **Druid Filter 形态的 SQL 审计组件**：挂在连接池 filter 链上，
-对**程序侧真实执行的 SQL** 做 AST 级规范检查（WH001–WH008），
+对**程序侧真实执行的 SQL** 做 AST 级规范检查（WH001–WH009），
 在脏 SQL 到达数据库**之前**就把它拦住或记录下来。
 
 ```java
@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.5.1
+#    io.github.boyingliu01:whaleaudit-core:0.6.0
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -69,9 +69,9 @@ druid.filters=stat,whaleAudit,wall
 
 ## 能力一览
 
-- **8 条规则**：无 WHERE 的 UPDATE/DELETE、裸 `SELECT *`、JOIN 缺 ON、LIKE 前导通配符、
-  深分页、WHERE 列被函数包裹、IN/ANY/ALL 子查询、OR 连接条件。
-  默认级别 WH001/WH003=error，其余 warn，WH008=off。
+- **9 条规则**：无 WHERE 的 UPDATE/DELETE、裸 `SELECT *`、JOIN 缺 ON、LIKE 前导通配符、
+  深分页、WHERE 列被函数包裹、IN/ANY/ALL 子查询、OR 连接条件、全表扫描（执行计划）。
+  默认级别 WH001/WH003=error，其余 warn，WH008/WH009=off。
 - **三种处置**：WARN 记日志（带 5 分钟窗口限流）、shadow 计数、ERROR 抛 93001/WA001 阻断。
 - **与 WallFilter 互补**：whaleAudit 管「SQL 写得规范不规范」，wall 管「注入攻击」，
   职责不重叠。建议链序 `stat,whaleAudit,wall`。
@@ -94,6 +94,13 @@ druid.filters=stat,whaleAudit,wall
   其余 6 个键（`cacheMaxEntries` / `maxStackDepth` / `skipPackages` / `marking.dialects` /
   `marking.maxLength` / `marking.dml`）见手册 §9.3；
   运行时指标见 JMX `whale.audit:type=Attribution,ds="<dsId>"`（手册 §9.6）。
+- **0.6 新增 —— 基于执行计划的深度分析（WH009，默认关闭）**：不止看 SQL 怎么写，
+  还看数据库**实际怎么执行**。WH009 依据 `EXPLAIN` 的 `type` 列判定**全表扫描**：
+  `type=ALL` 且预估行数 ≥ 阈值（默认 10000）时告警 WARN。能发现静态规则看不见的问题
+  （写法规范但没走索引扫大表）。同时修复了「采集供给从未接线」的缺陷——此前 v0.4 的计划
+  采集在生产从未真正提交过 SQL，导致计划缓存恒空、WH006 佐证恒不命中。
+  **双闸门**：`whale.audit.explain.enabled`（采集）与 `whale.audit.rule.WH009.level`
+  （产出）各自独立可回滚，默认均关，零回归。仅支持 MySQL/MariaDB（见手册 §10）。
 
 ## 诚实的边界
 
@@ -135,7 +142,7 @@ druid.filters=stat,whaleAudit,wall
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.5.1</version>
+  <version>0.6.0</version>
 </dependency>
 ```
 
@@ -425,8 +432,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.5.1），而 VERSION 是四段式（0.5.1.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.5.1.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.6.0），而 VERSION 是四段式（0.6.0.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.6.0.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）
