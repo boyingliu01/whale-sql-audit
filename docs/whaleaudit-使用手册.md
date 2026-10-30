@@ -16,7 +16,7 @@
 | `shadow`（影子） | error 级规则只计数、不真实阻断（灰度观测用） |
 | `error`（非 shadow） | 抛 `SQLException`（vendorCode=93001，SQLState=WA001）**真实阻断**该 SQL |
 
-**不是**：值级注入防护（不检查绑定变量值）；防注入归 Druid WallFilter 负责，两者并存互补，推荐链序 `stat,whaleAudit,wall`（whaleAudit 在 wall 之前，wall 拦的 SQL 也先被审计观测）。
+**不是**：值级注入防护（不检查绑定变量值）；防注入归 Druid WallFilter 负责，两者并存互补，推荐链序 `stat,whaleAudit,wall`（whaleAudit 在 wall 之前，wall 拦的 SQL 也先被审计观测）。其中 `stat`/`wall` 是 Druid 扩展短名，需 classpath 上有 `druid-spring-boot-starter` 或全量包；只依赖核心包时用 `whaleAudit` 单挂即可（见 §3.1）。
 
 **覆盖边界**：只覆盖「Java + Druid 连接池」通道的程序侧 SQL。原生 JDBC 直连、非 Java 应用、定时任务/ETL、库内存储过程等**不在覆盖范围**。
 
@@ -93,7 +93,26 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治�
 ```properties
 # 推荐链序：stat,whaleAudit,wall
 druid.filters=stat,whaleAudit,wall
+# Druid 默认 testWhileIdle=true 但无 validationQuery，会打 ERROR；补上这一行
+druid.validation-query=SELECT 1
 ```
+
+> **`stat` / `wall` 并非总是可用。** 它们属于 Druid 的扩展模块，只有引入
+> `druid-spring-boot-starter` 或 `druid` 全量包时才在 classpath 上。
+> 若项目只依赖 `com.alibaba:druid` 核心包，启动时会看到：
+>
+> ```
+> 严重: load filter error, filter not found : stat
+> ```
+>
+> 这不影响 whaleAudit 工作，把不存在的短名去掉即可：
+>
+> ```properties
+> druid.filters=whaleAudit
+> ```
+>
+> 判断办法：看依赖树里有没有 `druid-spring-boot-starter`；
+> 或直接只写 `whaleAudit`——它是本组件自带的，一定存在。
 
 whaleAudit 的配置通过 **Druid ConnectProperties**（连接属性）注入：
 
@@ -110,6 +129,7 @@ spring:
   datasource:
     druid:
       filters: stat,whaleAudit,wall
+      validation-query: SELECT 1
       connection-properties: whale.audit.env=dev;whale.audit.dataSourceId=myapp;whale.audit.rule.WH001.level=warn
 ```
 
@@ -131,7 +151,8 @@ spring:
 public DruidDataSource dataSource() throws SQLException {
     DruidDataSource ds = new DruidDataSource();
     ds.setUrl("jdbc:mysql://..."); ds.setUsername(...); ds.setPassword(...);
-    ds.setFilters("stat,whaleAudit,wall");       // 短名注册，无需手工 addFilter
+    ds.setFilters("whaleAudit");                 // 只挂 whaleAudit：一定存在，无短名缺失风险
+    ds.setValidationQuery("SELECT 1");           // 消除 testWhileIdle 无 validationQuery 的 ERROR
     Properties p = new Properties();
     p.setProperty("whale.audit.env", "dev");                       // 必配：环境
     p.setProperty(WhaleAuditFilter.KEY_DATA_SOURCE_ID, "myapp");   // 可选：JMX 区分多数据源
@@ -142,6 +163,10 @@ public DruidDataSource dataSource() throws SQLException {
 }
 ```
 
+> 需要 Druid 自带的统计/防火墙时再加回短名：
+> `ds.setFilters("stat,whaleAudit,wall")`——前提是 classpath 上有
+> `druid-spring-boot-starter` 或 `druid` 全量包，否则 `stat` 会加载失败（见 3.1 说明）。
+
 等价写法：`new WhaleAuditFilter()` 后 `druidDataSource.addFilter(filter)` 手工挂链（适合需要自定义 filter 顺序的场景）。
 
 ### 3.4 接入验证清单
@@ -149,9 +174,17 @@ public DruidDataSource dataSource() throws SQLException {
 启动应用后逐项确认：
 
 - [ ] 启动无 `whale.audit` 相关 ERROR 日志（非法配置会 **fail-fast 拒绝启动**，报错信息会指明哪个键非法）；
+- [ ] 启动无 `filter not found` 报错（有的话见 3.1，把缺失的短名去掉）；
+- [ ] 启动无 `testWhileIdle is true, validationQuery not set`（补 `validationQuery` 即可）；
 - [ ] JMX（jconsole → MBean 页）能看到 `whale.audit:type=Metrics,ds="<dataSourceId>"`；
 - [ ] 触发一条已知违规 SQL（如无 WHERE 的 UPDATE），WARN 日志 `whale.audit.violation` 出现；
 - [ ] 5 分钟一次的汇总日志 `whaleAudit metrics[ds=...]` 正常输出。
+
+> **看到 `dbType 探测不匹配` 怎么办**：这是 WARN，不是故障。
+> 它表示 `whale.audit.dbtype` 配置值与数据库实际产品不符（如配置 `mysql` 实际是 `H2`）。
+> 常见于「用 H2 先跑通链路、生产再切 MySQL」的接入做法与单元测试环境。
+> 处置：确认该配置项是否写错；若确实要用 H2/PG 等跑，把 `whale.audit.dbtype` 改成对应值。
+> 不影响启动与连接，也不影响 whaleAudit 按配置的方言做解析。
 
 ---
 
@@ -425,7 +458,8 @@ whaleAudit 一共只注册 **3 个 ObjectName**（`ds` 值带双引号，见下�
 ```properties
 # 1. pom 加依赖（§2.3）
 # 2. Druid 配置加一行 filter + 两个必读键：
-druid.filters=stat,whaleAudit,wall
+druid.filters=whaleAudit                     # 只挂 whaleAudit 最稳；要 stat/wall 需 starter
+druid.validation-query=SELECT 1              # 消除 testWhileIdle 的 ERROR（Druid 自身行为）
 whale.audit.env=dev                          # 显式声明环境
 whale.audit.shadow=true                      # 默认就是 true，先影子观测
 # 3. 启动，按 §3.4 清单验证

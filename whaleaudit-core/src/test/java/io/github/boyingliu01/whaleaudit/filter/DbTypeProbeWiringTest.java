@@ -95,16 +95,28 @@ class DbTypeProbeWiringTest {
 
         assertThat(filter.getMetrics().getProbeMismatchCount()).isEqualTo(1L);
 
-        // 归属 MISMATCHED 的 ERROR 日志（非 UNKNOWN/WARN）
+        // 归属 MISMATCHED 的 WARN 日志（非 UNKNOWN 的单次 WARN，消息体不同）。
+        // 级别为 WARN 而非 ERROR：探测不匹配不影响启动/连接，用 ERROR 会让接入方
+        // 误判为故障（见 runDbTypeProbe 的 javadoc）。
+        List<ILoggingEvent> warns = new ArrayList<ILoggingEvent>();
+        for (ILoggingEvent e : appender.list) {
+            if (e.getLevel() == Level.WARN && e.getFormattedMessage().contains("dbType 探测不匹配")) {
+                warns.add(e);
+            }
+        }
+        assertThat(warns).hasSize(1);
+        assertThat(warns.get(0).getFormattedMessage()).contains("配置 dbType=mysql");
+        assertThat(warns.get(0).getFormattedMessage()).contains("H2");
+        assertThat(warns.get(0).getFormattedMessage()).contains("不影响启动/连接");
+
+        // 反向断言：此路径不得产出 ERROR 日志（回归防护，防级别被改回去）
         List<ILoggingEvent> errors = new ArrayList<ILoggingEvent>();
         for (ILoggingEvent e : appender.list) {
             if (e.getLevel() == Level.ERROR && e.getFormattedMessage().contains("dbType 探测不匹配")) {
                 errors.add(e);
             }
         }
-        assertThat(errors).hasSize(1);
-        assertThat(errors.get(0).getFormattedMessage()).contains("配置 dbType=mysql");
-        assertThat(errors.get(0).getFormattedMessage()).contains("H2");
+        assertThat(errors).isEmpty();
     }
 
     // ---------- 探测 SQL 跳过自审计与指标计数 ----------
