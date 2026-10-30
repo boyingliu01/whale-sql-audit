@@ -177,6 +177,26 @@ public final class ExplainSidecar {
     }
 
     /**
+     * 用<b>本 sidecar 注入的时钟</b>打时间戳后提交（供 {@code filter} 层的旁路适配调用）。
+     *
+     * <p>存在理由：{@link PlanRequest#observedAtNanos()} 的语义是「提交时刻」，且
+     * {@link PlanEvidence} 的 TTL 判定与 {@link PlanCache} 用同一个 {@link NanoClock}。
+     * 若调用方自行取 {@code System.nanoTime()}，就绕过了可注入时钟 —— 测试注入假时钟时，
+     * 证据时间戳会与判定时钟不同源。把取时刻收在本类内，时钟来源只有一处。</p>
+     *
+     * @param sqlDigest     内容摘要（计划缓存键）
+     * @param dbType        方言名，可为 null
+     * @param schemaVersion planKey 的 schema 段，可为空串
+     * @param configVersion 配置版本
+     * @param sql           原始 SQL
+     */
+    public void submitWithClock(String sqlDigest, String dbType, String schemaVersion,
+                                String configVersion, String sql) {
+        submit(new PlanRequest(sqlDigest, dbType, schemaVersion, configVersion, sql,
+                clock.nanoTime()));
+    }
+
+    /**
      * 是否处于「已启动且未关闭」的可入队状态。
      *
      * <p>{@code enabled=false} 时 {@code queue == null}，本方法恒 false —— 这是

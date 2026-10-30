@@ -151,6 +151,39 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         assertThat(queried[0]).as("无摘要时不查证据（零 I/O）").isFalse();
     }
 
+    @Test
+    @DisplayName("WH009=off 且有全表扫描证据 → 零产出、零指标、且不查证据（关闭态零成本）")
+    void wh009OffWithFullScanEvidenceProducesNothing() {
+        List<Violation> reported = new ArrayList<Violation>();
+        AuditMetrics metrics = new AuditMetrics("wh009off");
+        io.github.boyingliu01.whaleaudit.explain.PlanMetrics planMetrics =
+                new io.github.boyingliu01.whaleaudit.explain.PlanMetrics("wh009off", true);
+        AtomicReference<String> queriedKey = new AtomicReference<String>();
+        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), metrics, null,
+                null, planMetrics, new PlanRuleEvaluator(10_000L),
+                digest -> {
+                    queriedKey.set(digest);
+                    return fullScanEvidence(50_000L);
+                }, null);
+
+        // loaded() 未设置 WH009.level → 取 DEFAULT_RULE_LEVELS 中的 OFF（默认关闭）。
+        disposer.dispose(Collections.<Violation>emptyList(), loaded(), dev(),
+                new SqlContext("SELECT * FROM T", DIGEST));
+
+        assertThat(reported)
+                .as("WH009=off 时即使计划是全表扫描也必须零产出（AC-007）")
+                .isEmpty();
+        assertThat(planMetrics.getRuleViolations())
+                .as("WH009=off 时 RuleViolations 必须恒为 0，不得虚增（AC-007/AC-009）")
+                .isEqualTo(0L);
+        assertThat(metrics.getViolationCounts().keySet())
+                .as("WH009=off 时不得污染按级别统计的违规计数（键形如 ruleId|LEVEL）")
+                .noneMatch(k -> k.endsWith("|OFF"));
+        assertThat(queriedKey.get())
+                .as("规则关闭时连证据查询都不应发生（避免热路径持锁扫 PlanCache）")
+                .isNull();
+    }
+
     // ---------- 夹具 ----------
 
     private static Violation wh006Warn() {

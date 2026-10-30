@@ -185,7 +185,8 @@ public final class ExplainConfig {
                 + ", rateLimitPerSecond=" + rateLimitPerSecond + ", queueSize=" + queueSize
                 + ", cacheTtlSeconds=" + cacheTtlSeconds + ", cacheMaxEntries=" + cacheMaxEntries
                 + ", negativeMemoryTtlSeconds=" + negativeMemoryTtlSeconds
-                + ", maxTrackedFingerprints=" + maxTrackedFingerprints + '}';
+                + ", maxTrackedFingerprints=" + maxTrackedFingerprints
+                + ", fullScanRowsThreshold=" + fullScanRowsThreshold + '}';
     }
 
     /**

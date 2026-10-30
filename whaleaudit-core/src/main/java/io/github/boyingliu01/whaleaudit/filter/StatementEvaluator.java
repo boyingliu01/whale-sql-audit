@@ -120,8 +120,12 @@ final class StatementEvaluator {
      */
     SQLException evaluate(String rawSql, List<SQLStatement> statements, DbType dbType,
                           RuleConfigLoader.LoadedConfig lc, AuditConfig ac) {
+        // 采集供给按「一次执行」提交一次：多语句共用同一份原文/摘要，逐语句提交会让
+        // 同一 digest 的采样计数被放大 N 倍；且 EXPLAIN 不允许多语句（必记 COLLECT_ERROR），
+        // 故多语句直接不采样（宁缺不脏）。
+        String sharedDigest = submitOnce(rawSql, statements, dbType, ac);
         for (SQLStatement st : statements) {
-            SQLException block = evaluateOne(rawSql, st, dbType, lc, ac);
+            SQLException block = evaluateOne(st, dbType, lc, ac, sharedDigest);
             if (block != null) {
                 return block;
             }
@@ -129,11 +133,35 @@ final class StatementEvaluator {
         return null;
     }
 
-    /** 单条语句：参数化 → 采集供给 → 缓存查询 → 规则评估 → 处置。 */
-    private SQLException evaluateOne(String rawSql, SQLStatement st, DbType dbType,
-                                     RuleConfigLoader.LoadedConfig lc, AuditConfig ac) {
+    /**
+     * 本次执行是否/如何提交采集；返回各语句共享的内容摘要（未启用或多语句时为 null）。
+     *
+     * <p><b>关闭态零成本</b>：{@code isEnabled()==false} 时连 SHA-256 都不算、连 submit 都不调用，
+     * 与 0.5.x 行为完全一致。</p>
+     */
+    private String submitOnce(String rawSql, List<SQLStatement> statements, DbType dbType,
+                              AuditConfig ac) {
+        if (!planFeed.isEnabled()) {
+            return null;
+        }
+        if (statements != null && statements.size() > 1) {
+            // 多语句：EXPLAIN 无法执行，采样必然失败并污染 COLLECT_ERROR 计数
+            return null;
+        }
+        String contentDigest = computeContentDigest(rawSql);
+        if (contentDigest == null) {
+            return null;
+        }
+        planFeed.submit(rawSql, contentDigest, dbType, String.valueOf(ac.getConfigVersion()));
+        return contentDigest;
+    }
+
+    /** 单条语句：参数化 → 缓存查询 → 规则评估 → 处置（采集已由 {@link #submitOnce} 统一提交）。 */
+    private SQLException evaluateOne(SQLStatement st, DbType dbType,
+                                     RuleConfigLoader.LoadedConfig lc, AuditConfig ac,
+                                     String contentDigest) {
         String fingerprint = SqlFingerprints.parameterize(st, dbType);
-        SqlContext ctx = feedPlan(rawSql, fingerprint, dbType, ac);
+        SqlContext ctx = new SqlContext(fingerprint, contentDigest);
         if (fingerprint == null) {
             // 参数化失败（罕见）：不缓存，直接实判
             List<Violation> violations = runRules(st, dbType, lc, false, new ArrayList<Violation>());
@@ -174,24 +202,6 @@ final class StatementEvaluator {
             return null;
         }
         return PlanCache.sqlDigest(rawSql);
-    }
-
-    /**
-     * 计算内容摘要并（在采集启用时）提交一次采集，返回本次语句的 {@link SqlContext}。
-     *
-     * <p>把「是否启用 / 是否算摘要 / 是否提交」这三件相关判断收在一处，避免散落在
-     * {@code evaluateOne} 主流程里累积分支复杂度；主流程只需一次调用即可拿到 {@code ctx}。</p>
-     *
-     * <p><b>关闭态零成本</b>：{@code isEnabled()==false} 时连 SHA-256 都不算、连 submit 都不调用，
-     * 与 0.5.x 行为完全一致。</p>
-     */
-    private SqlContext feedPlan(String rawSql, String fingerprint, DbType dbType, AuditConfig ac) {
-        if (!planFeed.isEnabled()) {
-            return new SqlContext(fingerprint, null);
-        }
-        String contentDigest = computeContentDigest(rawSql);
-        planFeed.submit(rawSql, contentDigest, dbType, String.valueOf(ac.getConfigVersion()));
-        return new SqlContext(fingerprint, contentDigest);
     }
 
     /** 用<b>当前</b>装配构造处置器并处置（见 {@link DisposerFactory}）。 */
