@@ -68,6 +68,20 @@ class PlanFeedSupplyTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         assertThat(feed.lastDigest).startsWith("sha256:");
     }
 
+    @Test
+    @DisplayName("多语句 SQL：一次执行至多提交一次（不按语句数放大采样计数）")
+    void multiStatementSqlSubmitsAtMostOnce() throws Exception {
+        RecordingFeed feed = new RecordingFeed(true);
+        StatementEvaluator evaluator = evaluator(feed);
+        String sql = "select id from t where id = 1; select id from t where id = 2";
+
+        evaluate(evaluator, sql);
+
+        assertThat(feed.submitCount)
+                .as("多语句共用同一份原文与摘要，逐语句提交会把同一 digest 的采样计数放大 N 倍")
+                .isLessThanOrEqualTo(1);
+    }
+
     // ---------- 夹具 ----------
 
     private static StatementEvaluator evaluator(PlanFeed feed) {

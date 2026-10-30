@@ -159,6 +159,9 @@ final class ViolationDisposer {
             if (metrics != null) {
                 metrics.incViolation(violation.getRuleId(), effective);
             }
+            // WH009 命中护栏指标：只在规则<b>实际生效</b>（治理后级别非 OFF）时计一次。
+            // 与 AST 规则同口径（level=off 的规则在预过滤阶段就不产违规），避免关闭态指标虚增。
+            countPlanRuleHit(violation, effective);
             Violation enriched = withFingerprint(violation, ctx.parameterizedFingerprint(), effective,
                     corroboration.evidence, attribution);
             if (isReportable(effective)) {
@@ -192,6 +195,12 @@ final class ViolationDisposer {
         if (planRuleEvaluator == null || ctx.contentDigest() == null) {
             return;
         }
+        // 规则级门控：WH009 默认 OFF。关闭时连证据都不查（省一次缓存查找），
+        // 与 AST 规则「level=off 在预过滤阶段即跳过」的口径一致。
+        RuleConfig wh009 = loadedConfig.getRuleConfig(PlanRuleEvaluator.RULE_ID);
+        if (wh009 == null || !wh009.isEnabled() || wh009.getLevel() == ViolationLevel.OFF) {
+            return;
+        }
         PlanEvidence evidence;
         try {
             evidence = planEvidenceQuery.find(ctx.contentDigest());
@@ -205,15 +214,28 @@ final class ViolationDisposer {
         if (!decision.violated()) {
             return;
         }
-        RuleConfig ruleConfig = loadedConfig.getRuleConfig(PlanRuleEvaluator.RULE_ID);
-        ViolationLevel level = ruleConfig == null ? ViolationLevel.WARN : ruleConfig.getLevel();
         work.add(Violation.builder()
                 .ruleId(PlanRuleEvaluator.RULE_ID)
-                .level(level)
+                .level(wh009.getLevel())
                 .dbType(auditConfig.getDbType())
                 .violationDesc("执行计划显示大表全表扫描: " + decision.evidenceText())
                 .build());
-        if (planMetrics != null) {
+    }
+
+    /**
+     * WH009 命中护栏指标自增（{@code RuleViolations}）。
+     *
+     * <p>只在「违规属于 WH009 + 治理后级别非 OFF + 指标存在」时计一次：WH009 默认 off，
+     * 关闭态必须<b>指标恒 0</b>（否则「规则没开但指标在涨」会误导排障）。</p>
+     *
+     * @param violation 待处置的违规
+     * @param effective 治理/降级后的最终级别
+     */
+    private void countPlanRuleHit(Violation violation, ViolationLevel effective) {
+        if (planMetrics == null || effective == ViolationLevel.OFF) {
+            return;
+        }
+        if (PlanRuleEvaluator.RULE_ID.equals(violation.getRuleId())) {
             planMetrics.planRuleViolations(1L);
         }
     }
