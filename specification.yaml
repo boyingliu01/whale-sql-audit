@@ -1,0 +1,100 @@
+specification:
+  sprint_id: sprint-20261029-06
+  issue: "#11"
+  version_target: 0.6.0.0
+  summary: >
+    issue #11 下一阶段：在既有 explain 层之上闭合计划采集供给、统一计划证据命名空间，
+    并新增基于执行计划的全表扫描告警规则 WH009。默认关闭、fail-open、遵守 architecture.yaml 分层。
+
+  requirements:
+    - id: REQ-001
+      title: 采集供给闭合（R1）
+      priority: critical
+      description: >
+        audit() 主路径对已成功解析的语句，在零 I/O、O(1) 非阻塞前提下调用
+        ExplainSidecar.submit(PlanRequest)，使 PlanCache 生产可用。仅 explain.enabled=true 时提交；
+        关闭态零状态变化；队列满丢弃并计数，不阻塞、不抛异常。
+      acceptance_criteria:
+        - id: AC-001
+          criteria: explain.enabled=false 时行为与 0.5.1.0 完全一致（零新增线程/连接/I/O，getSubmitted()==0）
+          test_type: integration
+        - id: AC-002
+          criteria: enabled=true 时 H2 集成测试中主路径执行后 planSubmitted 增长，PlanCache 出现对应 contentDigest 证据
+          test_type: integration
+        - id: AC-003
+          criteria: 主路径提交为 O(1) 非阻塞，不引入同步 DB 访问，队列满丢弃不阻塞
+          test_type: unit
+
+    - id: REQ-002
+      title: 计划证据命名空间统一（R3）
+      priority: high
+      description: >
+        在 audit() 中对解析成功的语句计算 contentDigest = PlanCache.sqlDigest(rawSql)，
+        并沿评估/处置链路用包内 SqlContext 透传；WH006 佐证与 WH009 都按 contentDigest 查询
+        PlanEvidenceQuery。不改公共 DTO（Violation 等），不改公开 API 签名。
+      acceptance_criteria:
+        - id: AC-004
+          criteria: WH006 佐证与 WH009 均通过 contentDigest 命中同一份缓存证据；参数化指纹变化不影响计划命中
+          test_type: unit
+
+    - id: REQ-003
+      title: 新规则 WH009 全表扫描告警（R2）
+      priority: high
+      description: >
+        filter 层 PlanRuleEvaluator（与 PlanCorroborator 同构，非 WhaleRule）判定：
+        SELECT 且计划 accessType==ALL 且 estimatedRows>=阈值 → WARN 级 WH009。
+        无证据/方言不支持/未采样 → 不产出（fail-open）。ruleId=WH009 登记
+        RuleConfigLoader.DEFAULT_RULE_LEVELS 默认 off，用于配置/治理/计数；不进入 WhaleRules.defaults()。
+      acceptance_criteria:
+        - id: AC-005
+          criteria: type=ALL 且 rows>=阈值 时产出 WARN；type!=ALL、rows<阈值、无证据、UNKNOWN 时不产出
+          test_type: unit
+        - id: AC-006
+          criteria: 证据文本脱敏，不含原始 SQL 或字面量
+          test_type: unit
+        - id: AC-007
+          criteria: WH009 默认 off；关闭时零产出、零行为变化；不改变 WH001-WH008 既有结论
+          test_type: integration
+
+    - id: REQ-004
+      title: 阈值与配置（R4）
+      priority: medium
+      description: >
+        新增 whale.audit.explain.rule.full-scan-rows-threshold（默认 10000，正 long，非法回落默认 fail-safe）。
+        WH009 级别走既有 whale.audit.rule.WH009.level（默认 off）。
+      acceptance_criteria:
+        - id: AC-008
+          criteria: 阈值默认 10000；非法值回落默认不抛异常；level=off 零产出
+          test_type: unit
+
+    - id: REQ-005
+      title: 指标（R5）
+      priority: medium
+      description: PlanMetrics 增加 planRuleViolations（WH009 命中），仅 explain 启用时随 MBean 注册。
+      acceptance_criteria:
+        - id: AC-009
+          criteria: explain.enabled=true 时 MBean 暴露 RuleViolations 且随 WH009 命中增长；false 时不注册
+          test_type: integration
+
+    - id: REQ-006
+      title: 文档与版本（R6）
+      priority: medium
+      description: 更新使用手册规则表、README 能力一览、CHANGELOG(0.6.0.0)、版本号升至 0.6.0.0。
+      acceptance_criteria:
+        - id: AC-010
+          criteria: 手册/README/CHANGELOG 与代码同源一致；VERSION=0.6.0.0，pom=0.6.0；DocNumericConsistency 通过
+          test_type: unit
+
+  design_decisions:
+    - id: DD-001
+      decision: WH009 为 filter 层 PlanRuleEvaluator 后处理，而非新 WhaleRule
+      rationale: 不改 SPI、rules 层保持纯 AST 零 DB 依赖；与 PlanCorroborator 同构；ruleId 仅作配置/治理/计数
+      alternatives_considered: 新 WhaleRule+改 SPI（违反分层）；新建 planrule 层（过度设计）
+    - id: DD-002
+      decision: 计划证据统一按 contentDigest = SHA-256(空白归一化全文) 查询
+      rationale: 修复既有 WH006 佐证用参数化指纹查询导致恒 miss 的缺陷
+      alternatives_considered: 给 PlanCache 加指纹二级索引（复杂且语义错配）
+    - id: DD-003
+      decision: 采集供给在 StatementEvaluator.evaluateOne 解析成功后、规则评估前提交，关闭态短路
+      rationale: 主路径 O(1) 非阻塞；仅启用时构造 PlanRequest
+      alternatives_considered: 在 Filter 回调层提交（重复且易漏）

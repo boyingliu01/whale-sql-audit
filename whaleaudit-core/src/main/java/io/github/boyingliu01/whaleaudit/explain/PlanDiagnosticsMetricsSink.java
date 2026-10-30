@@ -44,4 +44,12 @@ public interface PlanDiagnosticsMetricsSink {
      * 需要人工复核是不是采样/解析出了问题 —— 否则 WH006 会静悄悄地失效。</p>
      */
     void planDowngraded(long delta);
+
+    /**
+     * WH009 因全表扫描判定命中的次数（REQ-005 指标护栏）。
+     *
+     * <p>与 {@link #planDowngraded(long)} 同属「采集影响了审计结论」的一组：
+     * 这里不是静音告警，而是<b>新增</b>一条告警。持续增长说明大表全表扫描在扩散。</p>
+     */
+    void planRuleViolations(long delta);
 }

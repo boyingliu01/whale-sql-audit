@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.5.1.0（SQL 归因与染色 + JMX 指标修正）· 更新日期：2026-10-29
+> 版本：0.6.0.0（执行计划深度分析 WH009）· 更新日期：2026-10-29
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -8,7 +8,7 @@
 
 ## 1. whaleAudit 是什么 / 不是什么
 
-**是**：Druid 连接池 Filter 形态的 SQL 审计组件。它挂在 Druid filter 链上，对**程序发出的 SQL** 做语法树（AST）级形态检查（规则 WH001–WH008），支持三种处置：
+**是**：Druid 连接池 Filter 形态的 SQL 审计组件。它挂在 Druid filter 链上，对**程序发出的 SQL** 做语法树（AST）级形态检查（规则 WH001–WH009），支持三种处置：
 
 | 级别 | 行为 |
 |---|---|
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.5.1/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.6.0/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.5.1.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.6.0.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.5.1</version>
+    <version>0.6.0</version>
 </dependency>
 ```
 
@@ -69,7 +69,7 @@ mvn install -DskipTests
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.5.1），而 VERSION 是四段式（0.5.1.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.6.0），而 VERSION 是四段式（0.6.0.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 6 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -202,7 +202,7 @@ whale.audit.rule.WH005.maxOffset=10000     # 规则参数（示例：深分页�
 
 热加载：外部配置文件 30s 自动检测；也可在代码中调 `WhaleAuditFilter.reload()` 立即生效（**JMX 未暴露该操作**）。
 
-### 4.5 规则清单（WH001–WH008）
+### 4.5 规则清单（WH001–WH009）
 
 | 规则 | 检查内容 | 默认级别 |
 |---|---|---|
@@ -214,6 +214,13 @@ whale.audit.rule.WH005.maxOffset=10000     # 规则参数（示例：深分页�
 | WH006 | WHERE 列被函数包裹（索引失效） | warn |
 | WH007 | IN/ANY/ALL 子查询 | warn |
 | WH008 | OR 连接条件 | off |
+| WH009 | 全表扫描（基于 EXPLAIN 执行计划） | off |
+
+> **WH009 说明**：与 WH001–WH008 的**纯静态**判定不同，WH009 依据**真实执行计划**
+> （`EXPLAIN` 的 `type` 列）判定：`type=ALL`（全表扫描）且预估行数 ≥ 阈值时告警。
+> 它需要旁路采集开启（`whale.audit.explain.enabled=true`）才可能产出；采集关闭时恒不产出。
+> 默认 `off`，与采集开关构成**双闸门**：采集供给 与 规则产出 各自独立可回滚。
+> 详见 §4.7「基于执行计划的深度分析（WH009）」。
 
 ### 4.6 应用侧如何区分「审计阻断」和「数据库故障」
 
@@ -476,6 +483,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | `whale.audit.explain.cache-max-entries` | `2000` | 计划缓存条目上限 |
 | `whale.audit.explain.negative-memory-ttl-seconds` | `1800` | 悲观记忆有效期（30 分钟），**必须 > cache-ttl-seconds** |
 | `whale.audit.explain.max-tracked-fingerprints` | `10000` | 指纹表容量上限 |
+| `whale.audit.explain.rule.full-scan-rows-threshold` | `10000` | **WH009 阈值**：全表扫描预估行数 ≥ 此值才告警（≤0 收敛为默认）。非正数按默认处理 |
 
 > **TTL 约束不放宽，但失败方式是 fail-open 而非启动失败**：
 > 若 `negative-memory-ttl-seconds <= cache-ttl-seconds`，装配阶段会抛
@@ -796,3 +804,73 @@ SELECT SQL_TEXT FROM performance_schema.events_statements_current;
 
 ---
 
+
+## 10. 基于执行计划的深度分析（0.6 新功能，WH009 默认关闭）
+
+WH001–WH008 都是**纯静态**规则：只看 SQL 文本形态，不看数据库实际怎么执行。
+WH009 则依据**真实执行计划**（`EXPLAIN` 的 `type` 列）判定「是否全表扫描」——
+这能发现静态规则看不见的问题：一条写得「很规范」的 SQL，只要没走索引、又扫了大表，
+WH009 就会告警。
+
+### 10.1 它解决什么问题
+
+静态规则判「写法」，执行计划判「实际」。二者互补：
+
+- 静态规则漏报的例子：`SELECT id FROM t WHERE status = 1`，写法挑不出毛病，
+  但 `status` 没索引 → `type=ALL` 全表扫描百万行。WH001–WH008 全部沉默，WH009 命中。
+- 执行计划误报的例子：`WHERE DATE(created_at) = ?` 静态看是 WH006，但数据库可能
+  已经把条件下推、`type=range, key=idx_created`，索引实际有效（这正是 §8 的降级机制）。
+
+WH009 只做**加法**（多报一类真实问题），不改动任何静态规则的判定。
+
+### 10.2 双闸门（两个开关，缺一不可）
+
+WH009 要产出违规，必须**同时**满足：
+
+1. **采集供给开**：`whale.audit.explain.enabled=true`（§8.3），否则没有计划可查；
+2. **规则产出开**：`whale.audit.rule.WH009.level=warn`（或 `error`），默认 `off`。
+
+这两个开关**独立回滚**：可以先开采集、观察计划质量，再单独决定是否让 WH009 产出；
+出问题时可只关其中一个，不影响另一个。
+
+### 10.3 判定规则（只有一种情况告警）
+
+| 观测到的计划 | 是否告警 WH009 | 理由 |
+|---|---|---|
+| `type=ALL` **且** 预估行数 ≥ 阈值 | **是** | 真·全表扫描且扫描量大 |
+| `type=ALL` 但预估行数 < 阈值 | 否 | 小表全扫无所谓，避免噪声 |
+| `type` ∈ ref/range/eq_ref/const/system 等 | 否 | 走了索引，不是全表扫描 |
+| `UNKNOWN`（方言不支持 / 解析不出 `type` 列） | 否 | **拿不到可信证据就不报**（fail-open） |
+| 无证据（未采样 / 缓存未命中） | 否 | 同上，没有证据绝不臆测 |
+
+> **为什么 `UNKNOWN` 不告警**：只有 MySQL 的 `EXPLAIN` 才有 `type` 列。H2、Oracle、
+> PostgreSQL 等方言解析不出 `type` 时，`accessType` 是 `UNKNOWN`。若把 `UNKNOWN`
+> 当作「全表扫描」，会在所有非 MySQL 库上系统性误报。所以判据**严格要求 `type=ALL`**，
+> `UNKNOWN` 一律不产出。这是「宁可漏报，不可误报」的取舍。
+
+### 10.4 指标（JMX）
+
+WH009 命中数计入既有 `PlanMetrics` MBean 的 `RuleViolations` 属性
+（`whale.audit:type=PlanMetrics,ds="<数据源ID>"`，见 §8.5）：
+
+| 属性 | 含义 | 怎么看 |
+|---|---|---|
+| `RuleViolations` | WH009 累计命中数 | 从 0 稳步上升说明确有全表扫描；突增需排查是否有新 SQL 未加索引 |
+
+> 该计数只增不减（进程生命周期内累计）。重置需重启数据源。
+
+### 10.5 上线建议
+
+1. 先按 §8 打开 `enabled=true`，观察一两天计划采集质量（`Failed=0`）；
+2. 保持 `WH009=off`，用 JMX 观察 `RuleViolations` 是否会命中（此时恒 0，因为规则没开）——
+   这一步是确认采集本身健康；
+3. 设 `whale.audit.rule.WH009.level=warn`，观察 `RuleViolations` 增长与日志里 WH009 的内容，
+   逐条核对是否属实；
+4. 确认无误后，可纳入 §5 的分阶段治理流程（先告警、后阻断）。
+
+### 10.6 已知局限
+
+1. **仅 MySQL/MariaDB 有效**。其它方言解析不出 `type` 列 → `UNKNOWN` → 永不产出。
+2. **依赖采样**。同一 SQL 模板要被观测到 `sample-threshold` 次后才会采集计划，
+   低频 SQL 可能长期采不到。
+3. **只判「全表扫描」一种形态**。`type=index`（全索引扫描）刻意不报（见 §8.4 同理）。

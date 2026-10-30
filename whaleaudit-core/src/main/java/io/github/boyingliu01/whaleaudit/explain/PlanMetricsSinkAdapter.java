@@ -173,4 +173,9 @@ final class PlanMetricsSinkAdapter implements PlanMetricsSink {
     public void planDowngraded(long delta) {
         diagnostics.addDowngraded(delta);
     }
+
+    @Override
+    public void planRuleViolations(long delta) {
+        diagnostics.addRuleViolations(delta);
+    }
 }
