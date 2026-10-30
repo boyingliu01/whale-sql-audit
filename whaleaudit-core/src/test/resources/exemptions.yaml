@@ -1434,3 +1434,13 @@
   rule: "CloseResource"
   reason: "DCL 并发用例的线程池在 finally 块中 shutdownNow()，PMD 认不出 try/finally 成对释放"
   reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "dbType 探测不匹配告警的日志实参为配置项与数据库自报产品名，内部来源，无日志注入面"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "GuardLogStatement"
+  reason: "logProbeMismatch 方法开头已 early-return 判过 LOG.isWarnEnabled()，PMD 未识别守卫与日志调用之间的 return 分支；内联 if 会抬高 runDbTypeProbe 的 CCN"
+  reviewBy: "2027-10-30"

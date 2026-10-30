@@ -516,7 +516,17 @@ public class WhaleAuditFilter extends FilterAdapter {
         return conn;
     }
 
-    /** 首连 dbType 校验：MISMATCHED → ERROR 日志 + 指标告警计数（不拒绝启动）；UNKNOWN 单次 WARN（probe 内部） */
+    /**
+     * 首连 dbType 校验：MISMATCHED → WARN 日志 + 指标告警计数（不拒绝启动）；
+     * UNKNOWN 单次 WARN（probe 内部）。
+     *
+     * <p><b>为什么是 WARN 而不是 ERROR</b>：配置方言与实际产品不符时，whaleAudit
+     * 仍然正常工作——AST 解析走配置的方言，只是「解析口径与真实库可能不同」这一
+     * 可能性被记录下来。用 ERROR 输出一条明写「不影响启动/连接」的消息，会让接入方
+     * 误判为故障并去排查一个不存在的问题（实测在合法场景下就会触发：用 H2 先跑通
+     * 链路、生产再切 MySQL 的常见做法，以及单元测试环境）。统观测信号由
+     * {@code ProbeMismatchCount} 指标承担，不依赖日志级别。</p>
+     */
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
     private void runDbTypeProbe(com.alibaba.druid.proxy.jdbc.ConnectionProxy conn) {
         if (conn == null || loader == null) {
@@ -529,11 +539,29 @@ public class WhaleAuditFilter extends FilterAdapter {
             if (m != null) {
                 m.incProbeMismatch();
             }
-            LOG.error("whaleAudit dbType 探测不匹配: 配置 dbType={}, 实际产品=\"{}\", 探测方式={}, "
-                            + "解析方言与真实库可能不符（仅告警，不影响启动/连接）",
-                    dbType, result.getProductName(), result.getMethod());
+            logProbeMismatch(dbType, result);
         }
         // UNKNOWN 的降级链与单次 WARN 由 DbTypeProbe 内部处理
+    }
+
+    /**
+     * 输出「配置方言与真实产品不符」的告警。
+     *
+     * <p>单独成方法而不是内联：消息含 3 个参数与字符串拼接，需要日志级别守卫
+     * （低于 WARN 时不该付出求值成本），但把守卫内联进探测主流程会给它平白增加
+     * 一个分支——探测逻辑本身与「这条日志是否输出」是两件事。</p>
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    private static void logProbeMismatch(DbType dbType, DbTypeProbe.ProbeResult result) {
+        // PMD 只认「LOG.xxx 外层包一个 if」，认不出 early-return 形式的守卫，故显式抑制。
+        // 本方法开头就是守卫，且方法只做这一件事——内联 if 反而会抬高 runDbTypeProbe 的 CCN。
+        if (!LOG.isWarnEnabled()) {
+            return;
+        }
+        LOG.warn("whaleAudit dbType 探测不匹配: 配置 dbType={}, 实际产品=\"{}\", 探测方式={}, " // NOPMD GuardLogStatement 本方法第 557 行已 early-return 守卫
+                        + "解析方言与真实库可能不符（仅告警，不影响启动/连接；"
+                        + "请确认 whale.audit.dbtype 配置是否正确）",
+                dbType, result.getProductName(), result.getMethod());
     }
 
     // ---- PreparedStatement 创建 ----

@@ -39,7 +39,18 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
+druid.validation-query=SELECT 1
 ```
+
+> **关于 `filters=` 里的其他短名**：`stat` 与 `wall` 来自 Druid 自身的扩展模块，
+> 只有在引入 `druid-spring-boot-starter`（或 `druid` 全量包）时才可用。
+> 若你的项目只依赖 `com.alibaba:druid` 核心包，启动时会看到
+> `load filter error, filter not found : stat` —— 此时把 `stat` / `wall` 去掉即可，
+> 只留 `druid.filters=whaleAudit`，whaleAudit 的功能不受影响。
+>
+> **`validation-query`**：Druid 默认 `testWhileIdle=true` 但未配 `validationQuery`，
+> 启动时会打一条 `testWhileIdle is true, validationQuery not set` 的 ERROR。
+> 这是 Druid 自身的行为，补上上面那行即可消除。
 
 **出厂默认 `shadow=true`（只观测、不阻断）**，接入后行为可控、零风险。
 观察一段时间确认无误后，再按「四步收敛」逐个规则开启阻断。
@@ -74,7 +85,8 @@ druid.filters=stat,whaleAudit,wall
   默认级别 WH001/WH003=error，其余 warn，WH008/WH009=off。
 - **三种处置**：WARN 记日志（带 5 分钟窗口限流）、shadow 计数、ERROR 抛 93001/WA001 阻断。
 - **与 WallFilter 互补**：whaleAudit 管「SQL 写得规范不规范」，wall 管「注入攻击」，
-  职责不重叠。建议链序 `stat,whaleAudit,wall`。
+  职责不重叠。建议链序 `stat,whaleAudit,wall`（`stat`/`wall` 需 classpath 上有
+  `druid-spring-boot-starter` 或全量包，否则去掉它们、只留 `whaleAudit`）。
 - **3 级配置覆盖**：classpath → 外部文件（热加载 30s 检测）→ JDBC 参数。
 - **JMX 指标**：命中率、解析失败率、**审计盲区计数**（`UnknownNodeCounts` / `CallbackCoverageGapCount`）。
   最后两个是本项目最特别的地方——它不只报「发现了什么」，还报「**没看到什么**」。
@@ -165,7 +177,13 @@ core 的 `META-INF/druid-filter.properties` 已注册短名 `whaleAudit`，任�
 ```properties
 # Druid 数据源配置（推荐链序：whaleAudit 在 wall 之前，wall 阻断的 SQL 也先被审计观测）
 druid.filters=stat,whaleAudit,wall
+druid.validation-query=SELECT 1
 ```
+
+> 若项目只依赖 `com.alibaba:druid` 核心包（没有 starter/全量包），`stat` 会加载失败并打印
+> `load filter error, filter not found : stat`。此时改用 `druid.filters=whaleAudit` 即可，
+> whaleAudit 功能不受影响。`validation-query` 用于消除 Druid 默认
+> `testWhileIdle=true` 却无校验语句产生的 ERROR。详见使用手册 §3.1。
 
 JDBC 参数（ConnectProperties）注入配置（三级覆盖中优先级最高，见 §4）：
 
@@ -182,7 +200,8 @@ whale.audit.rule.WH001.level=warn    # 可选：规则级别覆盖
 public DruidDataSource dataSource() throws SQLException {
     DruidDataSource ds = new DruidDataSource();
     ds.setUrl(...); ds.setUsername(...); ds.setPassword(...);
-    ds.setFilters("stat,whaleAudit,wall");      // 短名注册，无需手工 addFilter
+    ds.setFilters("whaleAudit");                // 只挂 whaleAudit，无短名缺失风险
+    ds.setValidationQuery("SELECT 1");          // 消除 testWhileIdle 无 validationQuery 的 ERROR
     Properties p = new Properties();
     p.setProperty("whale.audit.env", "dev");
     p.setProperty(WhaleAuditFilter.KEY_DATA_SOURCE_ID, "app1");
