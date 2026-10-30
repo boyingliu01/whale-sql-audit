@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.boyingliu01</groupId>
+        <artifactId>whaleaudit-parent</artifactId>
+        <version>0.6.1</version>
+    </parent>
+
+    <artifactId>whaleaudit-e2e-verify</artifactId>
+    <packaging>jar</packaging>
+
+    <name>whaleAudit E2E 验证程序</name>
+    <description>
+        端到端验证程序：模拟一个「像真实业务」的最小 Java 工程（Druid 数据源 + 手写 DAO
+        + 真实 SQL），验证 whaleAudit 在非单元测试环境下的实际能力 —— 规则能否命中、
+        阻断能否生效、执行计划采集链路能否跑通。
+
+        与单元测试的分工：
+        - whaleaudit-core 的单元测试跑在最小化夹具上，断言的是「某个方法返回什么」；
+        - 本程序跑在真实的 Druid 连接池 + 真实 SQL 上，断言的是「整个组件装进一个
+          应用后还对不对」。单元测试里 mock 掉的 Druid filter 链、JMX 注册、
+          异步旁路线程，在这里全部是真实对象。
+    </description>
+
+    <dependencies>
+        <!-- 被测对象：同一次 reactor 构建产出的核心库 -->
+        <dependency>
+            <groupId>io.github.boyingliu01</groupId>
+            <artifactId>whaleaudit-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <!-- whaleAudit 是 Druid Filter，必须挂在 DruidDataSource 上 -->
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>druid</artifactId>
+        </dependency>
+
+        <!--
+          默认用 H2 跑通链路（MODE=MySQL），无需外部数据库即可验证除「执行计划在真实
+          MySQL 上的判定」之外的全部行为。parent 的 dependencyManagement 把 h2 声明为
+          test scope，这里必须显式覆盖为 runtime —— 本程序在 main 源码里就要用 H2。
+        -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!--
+          用 logback 而不是 slf4j-simple：本程序需要以编程方式挂一个 appender
+          捕获 whale.audit.violation logger 的输出，从而逐条断言「哪条规则真的
+          命中了」。slf4j-simple 没有可编程 appender，做不到这一点；而且只看
+          「SQL 放行」会漏掉「规则根本没看见」的情况（开发时踩过）。
+
+          scope 必须显式写 compile：parent 的 dependencyManagement 把日志实现
+          声明为 test scope，而这些类在本模块的主代码里被直接 import（挂 appender），
+          所以需要编译期可见。compile 同时也进运行时 classpath，一并解决 binder 问题。
+        -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>compile</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+              本模块没有单元测试：它的「测试」就是运行这个程序本身。
+              跳过覆盖率检查，否则 parent 的 jacoco-check（行 >= 91%）会因为
+              「无代码被覆盖」而失败 —— 那不是质量倒退，是模块性质不同。
+            -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.1</version>
+                <configuration>
+                    <archive>
+                        <manifest>
+                            <mainClass>demo.VerifyMain</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+            </plugin>
+
+            <!-- 打 fat jar，方便直接 java -jar 运行，不必手工拼 classpath -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.7.1</version>
+                <configuration>
+                    <descriptorRefs>
+                        <descriptorRef>jar-with-dependencies</descriptorRef>
+                    </descriptorRefs>
+                    <archive>
+                        <manifest>
+                            <mainClass>demo.VerifyMain</mainClass>
+                        </manifest>
+                    </archive>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>make-fat-jar</id>
+                        <phase>package</phase>
+                        <goals><goal>single</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
