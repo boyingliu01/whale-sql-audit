@@ -5,6 +5,40 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [Unreleased]
+
+### 新增：`e2e-verify` 端到端验证程序
+- 新增模块 `e2e-verify`，把 whaleAudit 装进一个「像真实业务」的最小 Java 应用
+  （真实 `DruidDataSource` + 手写 DAO + 真实 SQL）跑一遍，验证整个组件装进应用后
+  还对不对。单元测试里被 mock 掉的 Druid filter 链、JMX 注册、异步旁路线程，
+  在这里全部是真实对象。
+- 四个阶段共 15 条用例 + 16 条断言：规则命中（WH001–WH008）、阻断能力
+  （WH001 enforced）、合规对照（零误报）、执行计划采集（JMX `Sampled > 0`）。
+- **断言的是「规则命中」，不只是「SQL 放行」**：挂 logback appender 捕获
+  `whale.audit.violation`，从 `ruleId=WHxxx` 提取实际命中的规则集合逐条核对。
+  这一条来自开发时的真实教训——把 WH004 样本从字面量 `LIKE '%...%'` 改成
+  参数化 `LIKE ?` 后，规则按设计不判占位符，用例照旧显示「放行」、整体「通过」，
+  但那条规则一次都没命中。只看放行会漏掉这种静默失效。
+- **退出码即结论**：0 = 全部符合期望，1 = 至少一条不符。脚本 / CI 直接看退出码。
+  已实测验证：注入错误期望、或要求一条在 H2 上不可能命中的规则，程序均返回 1
+  并指明是哪一条不符。
+- 不需要外部数据库，默认 H2（`MODE=MySQL`）内存库。
+- **明确的验证边界**：H2 的 `EXPLAIN` 产不出 MySQL 的多列表格，因此本程序
+  **验证不了真实 MySQL 上的执行计划判定**——WH009 在 H2 上结构上命中不了。
+  它能证明的是「采集链路端到端连通」与「缺列时诚实降级为 UNKNOWN」，
+  真机判定仍需按 `docs/验证清单-真实MySQL-2026-10-22.md` 人工执行。
+
+### 修复：真实工程接入时暴露的三处干扰信号
+- `dbType 探测不匹配` 日志级别 `ERROR` → `WARN`。原实现用 ERROR 输出一条明写
+  「不影响启动/连接」的消息，自相矛盾；合法场景（H2 先跑通、生产切 MySQL）
+  就会触发。观测信号由 `ProbeMismatchCount` 指标承担，不依赖日志级别。
+- 文档补充 `druid.filters` 短名可用性：`stat`/`wall` 属 Druid 扩展模块，
+  需 `druid-spring-boot-starter` 或全量包；只依赖核心包时用
+  `druid.filters=whaleAudit` 单挂即可，并给出判断办法。
+- 文档补充 `druid.validation-query`：Druid 默认 `testWhileIdle=true` 却无校验
+  语句会打 ERROR，属 Druid 自身行为，此前容易被误认为 whaleAudit 的问题。
+  §3.4 接入验证清单新增两条自检项与「dbType 探测不匹配怎么办」处置说明。
+
 ## [0.6.1.0] - 2026-10-30
 
 > **本版本核心**：纯质量收敛，**无功能变更、无行为变更、无 API 变更**。

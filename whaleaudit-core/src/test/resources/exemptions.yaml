@@ -1444,3 +1444,13 @@
   rule: "GuardLogStatement"
   reason: "logProbeMismatch 方法开头已 early-return 判过 LOG.isWarnEnabled()，PMD 未识别守卫与日志调用之间的 return 分支；内联 if 会抬高 runDbTypeProbe 的 CCN"
   reviewBy: "2027-10-30"
+
+- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "端到端验证程序的取证需要：用例执行期任何 Throwable（含 Error）都必须被记为「意外异常」并计入失败，而不是中断整轮验证、漏掉后续用例"
+  reviewBy: "2027-10-30"
+
+- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "端到端验证程序取证：执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
+  reviewBy: "2027-10-30"

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  验证程序的日志配置。
+
+  目的只有一个：让 whale.audit.* 的告警（尤其是 whale.audit.violation）
+  打到控制台，成为「规则命中」的可读证据。若配置缺失或级别过高，
+  SLF4J 会静默退化，程序看起来「全部放行」，但实际一条违规都没看见 ——
+  这种假绿比报错更危险，所以这里显式配死。
+-->
+<configuration>
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{HH:mm:ss.SSS} %-5level [%logger{20}] %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- 审计自身的日志：违规 WARN 必须可见 -->
+    <logger name="whale.audit" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+    </logger>
+
+    <root level="WARN">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>
