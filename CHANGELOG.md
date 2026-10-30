@@ -5,6 +5,60 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.6.1.0] - 2026-10-30
+
+> **本版本核心**：纯质量收敛，**无功能变更、无行为变更、无 API 变更**。
+> 运行时行为与 0.6.0.0 完全一致，可直接替换 jar。
+
+### 复杂度
+- **CCN>10 函数清零（3 → 0）**。超阈值的三个函数全部位于质量工具脚本
+  `scripts/ccn-report.cjs`（非业务源码），分别拆出子函数降至阈值内：
+  - `parseCsvLine`（CCN 12）→ 拆出 `stepCsvChar`（CSV 引号状态机单步推进）
+  - `verifyRowCcn`（11）→ 拆出 `recomputeRowCcn`（span 重算逻辑独立）
+  - `stripNonCode`（10）→ 拆出 `skipBlockComment`（块注释跳过）
+
+  棘轮检查：1372 个生产函数全部在基线内，无回归。业务源码最高 CCN 为 9。
+
+### 测试
+- 新增 `scripts/ccn-report.test.cjs`：以上述重构**前的原始实现**为黄金参照，
+  用 22 个 CSV 用例 + 14 个代码剥离用例逐字符比对，锁定「拆函数不改变语义」。
+  这是重构风险的实际控制手段 —— 这三个函数是 Gate 3 棘轮的权威实现，
+  改错会让复杂度度量本身失真，比复杂度超标更严重。
+- core 测试 1113 → **1144**（+31），新增 4 个测试类：
+  - `PlanFingerprintTableTest`：此前该类**零测试**。它是采样阈值的唯一状态载体，
+    内含手写「原子换表 + CAS 单飞」并发协议。覆盖阈值语义、容量守卫、
+    null 容错、并发无损计数、换表竞争下 observe 不阻塞。
+  - `PlanMetricsLifecycleTest`：noop sink 全部 19 个入口零副作用、JMX 注册/注销幂等、
+    同 ds 重复注册降级、MBean 属性可读。
+  - `PlanFailureDiagnosticsTest`：日志 CR/LF 脱敏（防日志注入）、
+    非 MySQL 方言一次性告警、fail-open 不抛异常。
+  - `ExplainSidecarMetricsTest`：关闭态 getter 不 NPE、指纹表淘汰指标**按差值**上报
+    （写成累计值会指数虚高）、downgrade 抑制查询。
+- 补充既有测试：`SqlFingerprintsTest` 覆盖 Druid 解析异常返回 null 的分支；
+  `RuleConfigLoaderTest` 新增 16 线程并发首次访问用例。
+
+### 覆盖率
+| 指标 | 0.6.0.0 | 0.6.1.0 |
+|---|---|---|
+| 行 | 91.63% | **92.69%** |
+| 分支 | 82.36% | **83.11%** |
+| 方法 | 92.94% | **95.04%** |
+| `explain` 包 | 90.2% | **93.2%** |
+| `fingerprint` 包 | 77.8% | **88.9%** |
+
+### 审查
+- 复核 `RuleConfigLoader.current()` 的 `DoubleCheckedLocking` 抑制：**确认为误报**。
+  `current` 字段已 `volatile`，锁内二次读，`doLoad()` 仅被两个 `synchronized` 方法调用。
+  已补并发用例把该语义固定下来，避免抑制标记沦为永久放弃检查。
+- 修正 `PlanMetrics` 构造器注释：`enabled` 只作配置意图快照，**不**拦截 sink 计数
+  （原注释称「关闭态 JMX 属性恒 0」，与实现不符）。仅改注释，不改行为。
+
+### 门禁
+- xp-gate pre-commit **13/13 门全通过**，10.0/10。
+  详见 `docs/xp-gate符合度与技术债全貌-2026-10-30.md`。
+
+---
+
 ## [0.6.0.0] - 2026-10-29
 
 > **本版本核心**：把 0.4 引入的执行计划旁路从「文档里有、生产里空转」修成真正可用，
