@@ -207,6 +207,11 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
         sink.planDowngraded(delta);
     }
 
+    @Override
+    public void planRuleViolations(long delta) {
+        sink.planRuleViolations(delta);
+    }
+
     // ------------------------------------------------------------------
     // JMX 生命周期
     // ------------------------------------------------------------------
@@ -439,6 +444,11 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     @Override
     public long getDowngraded() {
         return diagnostics.downgraded();
+    }
+
+    @Override
+    public long getRuleViolations() {
+        return diagnostics.ruleViolations();
     }
 
     @Override

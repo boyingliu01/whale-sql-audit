@@ -84,6 +84,9 @@ public final class RuleConfigLoader {
         m.put("WH006", ViolationLevel.WARN);
         m.put("WH007", ViolationLevel.WARN);
         m.put("WH008", ViolationLevel.OFF);
+        // WH009 是基于执行计划的规则（filter 层 PlanRuleEvaluator 执行），默认 OFF。
+        // 登记在此使 whale.audit.rule.WH009.* 配置与治理 rollup 自动可用；不进 WhaleRules.defaults()。
+        m.put("WH009", ViolationLevel.OFF);
         DEFAULT_RULE_LEVELS = Collections.unmodifiableMap(m);
     }
 

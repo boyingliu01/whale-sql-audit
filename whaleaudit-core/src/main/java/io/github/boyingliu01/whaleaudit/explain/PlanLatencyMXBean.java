@@ -38,4 +38,12 @@ public interface PlanLatencyMXBean {
      * 应人工复核采样与解析是否正常。</p>
      */
     long getDowngraded();
+
+    /**
+     * WH009 因执行计划判定为全表扫描而产出的违规次数（REQ-005）。
+     *
+     * <p>与 {@link #getDowngraded()} 同属「采集结果反过来影响了审计结论」的护栏：
+     * 该值持续增长说明大表全表扫描在扩散，应检查索引或业务 SQL。</p>
+     */
+    long getRuleViolations();
 }

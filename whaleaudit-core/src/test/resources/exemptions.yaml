@@ -1266,6 +1266,11 @@
   reason: "归因解析失败不得拖垮违规处置：归因是信息增量，缺失时按无归因上报"
   reviewBy: "2027-10-26"
 
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposer.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "WH009 计划证据查询是旁路：查询异常按无证据处理，绝不得拖垮违规处置"
+  reviewBy: "2027-10-30"
+
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
   rule: "GuardLogStatement"
   reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
@@ -1354,3 +1359,28 @@
   rule: "CloseResource"
   reason: "线程池在 finally 中 shutdownNow() 关闭；PMD 未跟踪跨 try/finally 的关闭路径"
   reviewBy: "2027-10-27"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanRuleEvaluatorTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanRuleConfigTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanFeedSupplyTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditPlanIntegrationTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
+  reviewBy: "2027-10-30"
