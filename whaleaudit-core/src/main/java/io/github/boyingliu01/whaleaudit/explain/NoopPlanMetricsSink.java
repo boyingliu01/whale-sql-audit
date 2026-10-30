@@ -116,4 +116,9 @@ final class NoopPlanMetricsSink implements PlanMetricsSink {
     public void planDowngraded(long delta) {
         // 有意为空：同上
     }
+
+    @Override
+    public void planRuleViolations(long delta) {
+        // 有意为空：同上
+    }
 }

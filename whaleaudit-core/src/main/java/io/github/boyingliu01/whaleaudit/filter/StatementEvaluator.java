@@ -10,6 +10,7 @@ import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.cache.TemplateCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
+import io.github.boyingliu01.whaleaudit.explain.PlanCache;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
@@ -53,6 +54,7 @@ final class StatementEvaluator {
     private final String druidVersion;
     private final DisposerFactory disposerFactory;
     private final List<WhaleRule> rules;
+    private final PlanFeed planFeed;
 
     /**
      * @param templateCache   模板缓存
@@ -62,7 +64,7 @@ final class StatementEvaluator {
      */
     StatementEvaluator(TemplateCache templateCache, AuditMetrics metrics,
                        String druidVersion, DisposerFactory disposerFactory) {
-        this(templateCache, metrics, druidVersion, disposerFactory, WhaleRules.defaults());
+        this(templateCache, metrics, druidVersion, disposerFactory, PlanFeed.noop(), WhaleRules.defaults());
     }
 
     /**
@@ -77,10 +79,32 @@ final class StatementEvaluator {
      */
     StatementEvaluator(TemplateCache templateCache, AuditMetrics metrics,
                        String druidVersion, DisposerFactory disposerFactory, List<WhaleRule> rules) {
+        this(templateCache, metrics, druidVersion, disposerFactory, PlanFeed.noop(), rules);
+    }
+
+    /**
+     * 注入采集供给（使用默认规则集）：生产路径。
+     *
+     * @param planFeed 计划采集供给（不可为 null；关闭态用 {@link PlanFeed#noop()}）
+     */
+    StatementEvaluator(TemplateCache templateCache, AuditMetrics metrics,
+                       String druidVersion, DisposerFactory disposerFactory, PlanFeed planFeed) {
+        this(templateCache, metrics, druidVersion, disposerFactory, planFeed, WhaleRules.defaults());
+    }
+
+    /**
+     * 全参构造：注入采集供给（生产路径）。
+     *
+     * @param planFeed 计划采集供给（不可为 null；关闭态用 {@link PlanFeed#noop()}）
+     */
+    StatementEvaluator(TemplateCache templateCache, AuditMetrics metrics,
+                       String druidVersion, DisposerFactory disposerFactory,
+                       PlanFeed planFeed, List<WhaleRule> rules) {
         this.templateCache = templateCache;
         this.metrics = metrics;
         this.druidVersion = druidVersion;
         this.disposerFactory = disposerFactory;
+        this.planFeed = planFeed == null ? PlanFeed.noop() : planFeed;
         this.rules = rules;
     }
 
@@ -96,8 +120,12 @@ final class StatementEvaluator {
      */
     SQLException evaluate(String rawSql, List<SQLStatement> statements, DbType dbType,
                           RuleConfigLoader.LoadedConfig lc, AuditConfig ac) {
+        // 采集供给按「一次执行」提交一次：多语句共用同一份原文/摘要，逐语句提交会让
+        // 同一 digest 的采样计数被放大 N 倍；且 EXPLAIN 不允许多语句（必记 COLLECT_ERROR），
+        // 故多语句直接不采样（宁缺不脏）。
+        String sharedDigest = submitOnce(rawSql, statements, dbType, ac);
         for (SQLStatement st : statements) {
-            SQLException block = evaluateOne(rawSql, st, dbType, lc, ac);
+            SQLException block = evaluateOne(st, dbType, lc, ac, sharedDigest);
             if (block != null) {
                 return block;
             }
@@ -105,14 +133,39 @@ final class StatementEvaluator {
         return null;
     }
 
-    /** 单条语句：参数化 → 缓存查询 → 规则评估 → 处置。 */
-    private SQLException evaluateOne(String rawSql, SQLStatement st, DbType dbType,
-                                     RuleConfigLoader.LoadedConfig lc, AuditConfig ac) {
+    /**
+     * 本次执行是否/如何提交采集；返回各语句共享的内容摘要（未启用或多语句时为 null）。
+     *
+     * <p><b>关闭态零成本</b>：{@code isEnabled()==false} 时连 SHA-256 都不算、连 submit 都不调用，
+     * 与 0.5.x 行为完全一致。</p>
+     */
+    private String submitOnce(String rawSql, List<SQLStatement> statements, DbType dbType,
+                              AuditConfig ac) {
+        if (!planFeed.isEnabled()) {
+            return null;
+        }
+        if (statements != null && statements.size() > 1) {
+            // 多语句：EXPLAIN 无法执行，采样必然失败并污染 COLLECT_ERROR 计数
+            return null;
+        }
+        String contentDigest = computeContentDigest(rawSql);
+        if (contentDigest == null) {
+            return null;
+        }
+        planFeed.submit(rawSql, contentDigest, dbType, String.valueOf(ac.getConfigVersion()));
+        return contentDigest;
+    }
+
+    /** 单条语句：参数化 → 缓存查询 → 规则评估 → 处置（采集已由 {@link #submitOnce} 统一提交）。 */
+    private SQLException evaluateOne(SQLStatement st, DbType dbType,
+                                     RuleConfigLoader.LoadedConfig lc, AuditConfig ac,
+                                     String contentDigest) {
         String fingerprint = SqlFingerprints.parameterize(st, dbType);
+        SqlContext ctx = new SqlContext(fingerprint, contentDigest);
         if (fingerprint == null) {
             // 参数化失败（罕见）：不缓存，直接实判
             List<Violation> violations = runRules(st, dbType, lc, false, new ArrayList<Violation>());
-            return dispose(violations, lc, ac, SqlParseStage.truncate(rawSql));
+            return dispose(violations, lc, ac, ctx);
         }
         String key = TemplateCache.buildKey(dbType, druidVersion, ac.getConfigVersion(), fingerprint);
         List<Violation> cached = templateCache.get(key);
@@ -123,7 +176,7 @@ final class StatementEvaluator {
             }
             List<Violation> all = new ArrayList<Violation>(cached);
             all.addAll(runRules(st, dbType, lc, true, null));
-            return dispose(all, lc, ac, fingerprint);
+            return dispose(all, lc, ac, ctx);
         }
         if (metrics != null) {
             metrics.incCacheMiss();
@@ -136,13 +189,25 @@ final class StatementEvaluator {
         if (metrics != null) {
             metrics.incCacheEviction(templateCache.getEvictions() - evictionsBefore);
         }
-        return dispose(violations, lc, ac, fingerprint);
+        return dispose(violations, lc, ac, ctx);
+    }
+
+    /**
+     * 计算内容摘要（{@code PlanCache.sqlDigest(rawSql)}）；采集关闭或 rawSql 为 null 时返回 null。
+     *
+     * <p>只在启用时算：关闭态若也做 SHA-256，会把「零开销」承诺悄悄变成每条 SQL 一次哈希。</p>
+     */
+    private String computeContentDigest(String rawSql) {
+        if (rawSql == null) {
+            return null;
+        }
+        return PlanCache.sqlDigest(rawSql);
     }
 
     /** 用<b>当前</b>装配构造处置器并处置（见 {@link DisposerFactory}）。 */
     private SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig lc,
-                                 AuditConfig ac, String sqlForLog) {
-        return disposerFactory.create().dispose(violations, lc, ac, sqlForLog);
+                                 AuditConfig ac, SqlContext ctx) {
+        return disposerFactory.create().dispose(violations, lc, ac, ctx);
     }
 
     /**

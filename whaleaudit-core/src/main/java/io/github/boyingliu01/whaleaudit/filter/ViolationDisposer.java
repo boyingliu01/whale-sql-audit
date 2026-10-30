@@ -8,7 +8,10 @@ import io.github.boyingliu01.whaleaudit.attribution.AttributionResolver;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
+import io.github.boyingliu01.whaleaudit.explain.PlanEvidence;
+import io.github.boyingliu01.whaleaudit.explain.PlanEvidenceQuery;
 import io.github.boyingliu01.whaleaudit.explain.PlanMetrics;
+import io.github.boyingliu01.whaleaudit.explain.PlanRuleEvaluator;
 import io.github.boyingliu01.whaleaudit.governance.GovernanceController;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import io.github.boyingliu01.whaleaudit.rules.Whale006FunctionWrappedColumn;
@@ -17,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -65,6 +69,10 @@ final class ViolationDisposer {
     private final GovernanceController governanceController;
     private final PlanCorroborator corroborator;
     private final PlanMetrics planMetrics;
+    /** WH009 全表扫描判定器，可为 null（未启用 explain 或 WH009 关闭 → 不产出 WH009）。 */
+    private final PlanRuleEvaluator planRuleEvaluator;
+    /** 计划证据只读查询（供 WH009 取证据），可为 null（等价无证据）。 */
+    private final PlanEvidenceQuery planEvidenceQuery;
 
     /**
      * 归因解析器，可为 {@code null}（归因未装配或已关闭）。
@@ -96,11 +104,28 @@ final class ViolationDisposer {
                       GovernanceController governanceController,
                       PlanCorroborator corroborator, PlanMetrics planMetrics,
                       AttributionResolver attributionResolver) {
+        this(reporter, metrics, governanceController, corroborator, planMetrics,
+                null, PlanEvidenceQuery.none(), attributionResolver);
+    }
+
+    /**
+     * 全参构造：额外注入 WH009 判定器与证据查询（生产路径）。
+     *
+     * @param planRuleEvaluator  WH009 判定器，可为 null（不产出 WH009）
+     * @param planEvidenceQuery  计划证据只读查询，可为 null（等价无证据）
+     */
+    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
+                      GovernanceController governanceController,
+                      PlanCorroborator corroborator, PlanMetrics planMetrics,
+                      PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
+                      AttributionResolver attributionResolver) {
         this.reporter = reporter;
         this.metrics = metrics;
         this.governanceController = governanceController;
         this.corroborator = corroborator;
         this.planMetrics = planMetrics;
+        this.planRuleEvaluator = planRuleEvaluator;
+        this.planEvidenceQuery = planEvidenceQuery == null ? PlanEvidenceQuery.none() : planEvidenceQuery;
         this.attributionResolver = attributionResolver;
     }
 
@@ -114,32 +139,105 @@ final class ViolationDisposer {
      * @param violations  规则给出的违规（不可为 null，可为空）
      * @param loadedConfig 本 SQL 的规则配置快照
      * @param auditConfig  全局审计配置
-     * @param fingerprint  本次 SQL 的参数化指纹
+     * @param ctx          本次 SQL 的内部上下文（参数化指纹 + 内容摘要）
      * @return 阻断异常（无真实生效 ERROR 时为 null）
      */
     SQLException dispose(List<Violation> violations, RuleConfigLoader.LoadedConfig loadedConfig,
-                         AuditConfig auditConfig, String fingerprint) {
+                         AuditConfig auditConfig, SqlContext ctx) {
         SQLException block = null;
         // 归因对「本批全部违规」是同一个值（同一条 SQL 由同一个方法发出），
         // 所以整批只解析一次：解析器内部有缓存，但这里再省掉 N 次缓存查询。
-        String attribution = resolveAttribution(auditConfig, fingerprint);
-        for (Violation violation : violations) {
+        String attribution = resolveAttribution(auditConfig, ctx.parameterizedFingerprint());
+        List<Violation> work = new ArrayList<Violation>(violations);
+        // WH009：基于执行计划的全表扫描告警，在此与 AST 规则结论汇合。
+        addPlanRuleViolation(work, loadedConfig, auditConfig, ctx);
+        for (Violation violation : work) {
             RuleConfig ruleConfig = loadedConfig.getRuleConfig(violation.getRuleId());
             Corroboration corroboration = corroborateDown(violation,
-                    effectiveLevel(violation, ruleConfig, auditConfig), fingerprint);
+                    effectiveLevel(violation, ruleConfig, auditConfig), ctx.contentDigest());
             ViolationLevel effective = corroboration.level;
             if (metrics != null) {
                 metrics.incViolation(violation.getRuleId(), effective);
             }
-            Violation enriched = withFingerprint(violation, fingerprint, effective,
+            // WH009 命中护栏指标：只在规则<b>实际生效</b>（治理后级别非 OFF）时计一次。
+            // 与 AST 规则同口径（level=off 的规则在预过滤阶段就不产违规），避免关闭态指标虚增。
+            countPlanRuleHit(violation, effective);
+            Violation enriched = withFingerprint(violation, ctx.parameterizedFingerprint(), effective,
                     corroboration.evidence, attribution);
             if (isReportable(effective)) {
                 reporter.report(enriched);
             } else if (effective == ViolationLevel.ERROR && block == null) {
-                block = disposeError(violation, enriched, ruleConfig, auditConfig, fingerprint);
+                block = disposeError(violation, enriched, ruleConfig, auditConfig,
+                        ctx.parameterizedFingerprint());
             }
         }
         return block;
+    }
+
+    /**
+     * WH009 产出：按执行计划判定大表全表扫描，命中则把一条 WARN 级违规加入工作集。
+     *
+     * <p><b>fail-open 边界</b>：判定器缺失 / 证据查询缺失 / 无证据 / 非全表扫 / 未达阈值
+     * 一律<b>不产出</b>（不报，也绝不抛异常打断处置）。判定器内部已处理这些分支，
+     * 这里只做「取证据 → 判定 → 命中则加一条」。</p>
+     *
+     * <p>之所以放在处置循环<b>之前</b>而非混入循环：WH009 不来自 AST 规则集，
+     * 先显式汇入工作集，能让「本次处置涉及哪些规则」一目了然，也保证 WH009 同样走
+     * 治理封顶 / 计数 / 上报的统一处置口径。</p>
+     *
+     * @param work         工作集（就地追加）
+     * @param loadedConfig 本 SQL 的规则配置快照
+     * @param auditConfig  全局审计配置
+     * @param ctx          本次 SQL 上下文
+     */
+    private void addPlanRuleViolation(List<Violation> work, RuleConfigLoader.LoadedConfig loadedConfig,
+                                      AuditConfig auditConfig, SqlContext ctx) {
+        if (planRuleEvaluator == null || ctx.contentDigest() == null) {
+            return;
+        }
+        // 规则级门控：WH009 默认 OFF。关闭时连证据都不查（省一次缓存查找），
+        // 与 AST 规则「level=off 在预过滤阶段即跳过」的口径一致。
+        RuleConfig wh009 = loadedConfig.getRuleConfig(PlanRuleEvaluator.RULE_ID);
+        if (wh009 == null || !wh009.isEnabled() || wh009.getLevel() == ViolationLevel.OFF) {
+            return;
+        }
+        PlanEvidence evidence;
+        try {
+            evidence = planEvidenceQuery.find(ctx.contentDigest());
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 计划查询是旁路，绝不能拖垮处置
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit WH009 计划证据查询异常，按无证据处理: {}", t.getClass().getName());
+            }
+            return;
+        }
+        PlanRuleEvaluator.Decision decision = planRuleEvaluator.evaluate(evidence);
+        if (!decision.violated()) {
+            return;
+        }
+        work.add(Violation.builder()
+                .ruleId(PlanRuleEvaluator.RULE_ID)
+                .level(wh009.getLevel())
+                .dbType(auditConfig.getDbType())
+                .violationDesc("执行计划显示大表全表扫描: " + decision.evidenceText())
+                .build());
+    }
+
+    /**
+     * WH009 命中护栏指标自增（{@code RuleViolations}）。
+     *
+     * <p>只在「违规属于 WH009 + 治理后级别非 OFF + 指标存在」时计一次：WH009 默认 off，
+     * 关闭态必须<b>指标恒 0</b>（否则「规则没开但指标在涨」会误导排障）。</p>
+     *
+     * @param violation 待处置的违规
+     * @param effective 治理/降级后的最终级别
+     */
+    private void countPlanRuleHit(Violation violation, ViolationLevel effective) {
+        if (planMetrics == null || effective == ViolationLevel.OFF) {
+            return;
+        }
+        if (PlanRuleEvaluator.RULE_ID.equals(violation.getRuleId())) {
+            planMetrics.planRuleViolations(1L);
+        }
     }
 
     /**
@@ -216,10 +314,10 @@ final class ViolationDisposer {
      *
      * @param violation   违规
      * @param effective   已算出的有效级别
-     * @param fingerprint SQL 指纹
+     * @param contentDigest SQL 内容摘要（计划缓存键，<b>非</b>参数化指纹）
      * @return 佐证结果；不降级时 {@code level} 等于传入的 {@code effective}
      */
-    private Corroboration corroborateDown(Violation violation, ViolationLevel effective, String fingerprint) {
+    private Corroboration corroborateDown(Violation violation, ViolationLevel effective, String contentDigest) {
         if (corroborator == null || effective != ViolationLevel.WARN) {
             return Corroboration.keep(effective);
         }
@@ -227,7 +325,7 @@ final class ViolationDisposer {
             // 佐证只对 WH006 开放：别的规则的「索引失效」结论不来自这个 AST 判据
             return Corroboration.keep(effective);
         }
-        PlanCorroborator.Decision decision = corroborator.evaluate(fingerprint);
+        PlanCorroborator.Decision decision = corroborator.evaluate(contentDigest);
         if (!decision.downgradable()) {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("whaleAudit WH006 不降级: {}", decision.evidence());

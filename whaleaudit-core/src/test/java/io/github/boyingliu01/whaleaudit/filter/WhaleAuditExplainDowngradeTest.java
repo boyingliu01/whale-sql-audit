@@ -329,6 +329,19 @@ class WhaleAuditExplainDowngradeTest { // NOPMD UseUtilityClass JUnit 测试类�
         filters.add(filter);
         // H2 计划恒为 UNKNOWN/NONE，真实佐证永远不降级；这里注入桩佐证器专测接线
         filter.setCorroboratorForTest(corroborator);
+        // 注入"已启用"供给：使主路径计算 contentDigest（真实启用 explain 会拉采样线程，本类不需要）
+        filter.setPlanFeedForTest(new PlanFeed() {
+            @Override
+            public boolean isEnabled() {
+                return true;
+            }
+
+            @Override
+            public void submit(String rawSql, String contentDigest, com.alibaba.druid.DbType dbType,
+                               String configVersion) {
+                // 空实现：本类只验证佐证接线，不真正采集
+            }
+        });
         metrics = metricsOf(filter);
         return new Harness(ds, metrics);
     }

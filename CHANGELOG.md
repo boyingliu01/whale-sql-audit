@@ -5,6 +5,64 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.6.0.0] - 2026-10-29
+
+> **本版本核心**：把 0.4 引入的执行计划旁路从「文档里有、生产里空转」修成真正可用，
+> 并在其上新增第 9 条规则 **WH009（全表扫描）**。默认配置与 0.5.1.0 完全一致（双闸门皆关，
+> 零线程、零连接、零 I/O、零新增违规），可放心升级。
+
+### Fixed（严重：采集供给从未接线）
+
+- **生产从未调用 `sidecar.submit(...)`，计划采集恒空**。0.4 引入的 `ExplainSidecar`
+  具备完整的线程/队列/缓存能力，但 `WhaleAuditFilter` 的主路径（`StatementEvaluator`）
+  从未把 SQL 提交给它——`PlanCache` 永远是空的。于是 §8 描述的「旁路采集执行计划」在
+  生产上从没真正跑起来，只有单测里手工 `submit` 才能观察到数据。
+
+  现补齐主路径到旁路的**唯一一根线**：`StatementEvaluator` 在解析成功后、规则评估前，
+  通过窄接口 `PlanFeed.submit(rawSql, contentDigest, dbType, configVersion)` 提交一次。
+  该接口由 `filter` 层 `SidecarPlanFeed` 适配到 `ExplainSidecar.submit(PlanRequest)`，
+  `O(1)` 非阻塞入队，队列满按既有 `Dropped` 计数丢弃。**关闭态（`enabled=false`）连
+  内容摘要都不算、连 `submit` 都不调用**，与 0.5.1.0 行为逐字节一致。
+
+- **WH006 佐证恒 miss：查询键与存储键不是同一个命名空间**。`PlanCache` 以
+  `contentDigest = SHA-256(空白归一化全文)` 为键存计划，但 `ViolationDisposer` 却用
+  **参数化指纹**（`WHERE id = ?` 形态）去查——两者永不相等，佐证恒不命中，降级形同虚设。
+
+  现统一为**内容摘要**：`StatementEvaluator` 计算 `contentDigest` 并经新增的
+  `SqlContext(parameterizedFingerprint, contentDigest)` 一路传到 `ViolationDisposer`；
+  计划查询（WH006 佐证、WH009 取证据）一律用 `contentDigest`，而日志/归属仍用
+  参数化指纹（保持可读性）。这直接修复了 WH006 的降级生效路径。
+
+### Added（WH009：基于执行计划的深度分析，默认关闭）
+
+- **新规则 WH009「全表扫描」**：依据 `EXPLAIN` 的 `type` 列判定，仅当
+  `type=ALL`（全表扫描）**且**预估行数 ≥ 阈值（默认 10000，`whale.audit.explain.rule.full-scan-rows-threshold`）
+  时产出 WARN。
+  - **判据从严**：`type=ALL` 是唯一触发条件；`UNKNOWN`（方言不支持 / 解析不出 `type` 列，
+    如 H2/Oracle/PostgreSQL）**一律不报**——避免在非 MySQL 库上系统性误报（fail-open）。
+  - **实现形态**：与 `PlanCorroborator` 同构，作为 `filter` 层判定器 `PlanRuleEvaluator`
+    （不走 `WhaleRule` SPI），只在 `RuleConfigLoader.DEFAULT_RULE_LEVELS` 登记 `WH009=off`。
+  - **双闸门**：`whale.audit.explain.enabled`（采集供给）+ `whale.audit.rule.WH009.level`
+    （规则产出）缺一不产出，可独立回滚。
+- **新 JMX 指标 `RuleViolations`**：`PlanMetrics` MBean 新增 `getRuleViolations()` 与
+  对应 `planRuleViolations(delta)` 写入口，累计 WH009 命中数。
+- **新配置键** `whale.audit.explain.rule.full-scan-rows-threshold`（默认 `10000`，
+  非正数收敛为默认）。
+
+### Docs
+
+- 使用手册新增 **§10「基于执行计划的深度分析（0.6 新功能，WH009 默认关闭）」**：
+  双闸门、判定规则、fail-open 语义、指标、上线建议、已知局限。
+- 手册 §4.5 规则清单补 WH009 行与说明；§8.3 配置表补 `rule.full-scan-rows-threshold`。
+- README「能力一览」补 0.6 条目。
+
+### 兼容性
+
+- 默认配置（`explain.enabled=false` + `WH009=off`）下，行为与 0.5.1.0 **完全一致**：
+  无新增线程/连接、无新增违规、无性能开销。
+- `ViolationDisposer.dispose(...)` 由接收 `String fingerprint` 改为接收包内类型
+  `SqlContext`（包内 API，非公共契约，无二进制兼容问题）。
+
 ## [0.5.1.0] - 2026-10-29
 
 > **本版本核心**：修一个「文档说得到、代码做不到」的缺陷——归因指标声称可经 JMX 查看，

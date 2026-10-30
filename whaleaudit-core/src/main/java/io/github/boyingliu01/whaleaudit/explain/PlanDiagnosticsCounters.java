@@ -22,6 +22,7 @@ final class PlanDiagnosticsCounters {
     private final AtomicLong nonSelectSkipped = new AtomicLong();
     private final AtomicLong sqlUnavailable = new AtomicLong();
     private final AtomicLong downgraded = new AtomicLong();
+    private final AtomicLong ruleViolations = new AtomicLong();
 
     void addCircuitOpen(long delta) {
         circuitOpen.addAndGet(delta);
@@ -76,5 +77,20 @@ final class PlanDiagnosticsCounters {
 
     long downgraded() {
         return downgraded.get();
+    }
+
+    /**
+     * 记 WH009 全表扫描告警命中次数（REQ-005）。
+     *
+     * @param delta 增量；{@code <= 0} 时忽略（与 {@link #addDowngraded(long)} 同口径）
+     */
+    void addRuleViolations(long delta) {
+        if (delta > 0L) {
+            ruleViolations.addAndGet(delta);
+        }
+    }
+
+    long ruleViolations() {
+        return ruleViolations.get();
     }
 }
