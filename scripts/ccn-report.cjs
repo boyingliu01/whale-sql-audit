@@ -76,20 +76,37 @@ function findSourceFiles(root) {
   return out;
 }
 
+// Advance the CSV quote-state machine by one character.
+// Returns { cur, q, skip } — `skip` is how many extra characters to consume
+// (a doubled quote inside a quoted field consumes both).
+function stepCsvChar(ch, next, cur, q) {
+  if (q) {
+    if (ch !== '"') return { cur: cur + ch, q: true, skip: 0 };
+    if (next === '"') return { cur: cur + '"', q: true, skip: 1 };
+    return { cur, q: false, skip: 0 };
+  }
+  if (ch === '"') return { cur, q: true, skip: 0 };
+  return { cur: cur + ch, q: false, skip: 0 };
+}
+
 function parseCsvLine(line) {
   // lizard CSV rows: fields quoted where they contain commas; no embedded newlines.
   const fields = [];
   let cur = '';
   let q = false;
-  for (let i = 0; i < line.length; i++) {
+  let i = 0;
+  while (i < line.length) {
     const ch = line[i];
-    if (q) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') { cur += '"'; i++; } else q = false;
-      } else cur += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === ',') { fields.push(cur); cur = ''; }
-    else cur += ch;
+    if (!q && ch === ',') {
+      fields.push(cur);
+      cur = '';
+      i++;
+      continue;
+    }
+    const step = stepCsvChar(ch, line[i + 1], cur, q);
+    cur = step.cur;
+    q = step.q;
+    i += 1 + step.skip;
   }
   fields.push(cur);
   return fields;
@@ -190,16 +207,23 @@ function skipQuoted(line, i, quote) {
   return line.length;
 }
 
+// Skip a /* ... */ block starting at `i`. Returns the index just past the
+// closing `*/`, or line.length when the block never closes on this line.
+function skipBlockComment(line, i) {
+  const end = line.indexOf('*/', i + 2);
+  return end < 0 ? line.length : end + 2;
+}
+
 function stripNonCode(line) {
   // Remove string/template/comment content so keywords inside them do not count.
   let out = '';
   let i = 0;
   while (i < line.length) {
-    const ch = line[i], nx = line[i + 1];
+    const ch = line[i];
+    const nx = line[i + 1];
     if (ch === '/' && nx === '/') break;
     if (ch === '/' && nx === '*') {
-      const end = line.indexOf('*/', i + 2);
-      i = end < 0 ? line.length : end + 2;
+      i = skipBlockComment(line, i);
       continue;
     }
     if (ch === '"' || ch === "'" || ch === '`') {
@@ -276,6 +300,21 @@ function ccnOfBody(bodyLines) {
   return ccn;
 }
 
+// Recompute a row's CCN over the span it actually occupies.
+// Returns the recomputed value, or null when the span cannot be trusted.
+function recomputeRowCcn(srcLines, name, startLine, reportedSpan) {
+  const body = locateBodyAtRow(srcLines, name, startLine);
+  if (body) {
+    return ccnOfBody(srcLines.slice(body.start, body.end + 1));
+  }
+  if (reportedSpan > 250) {
+    // Unlocatable body AND an implausibly long span: recompute over the
+    // reported window rather than trust a number with a broken span.
+    return ccnOfBody(srcLines.slice(startLine - 1, startLine - 1 + reportedSpan));
+  }
+  return null;
+}
+
 // Shared by the report loop and the Gate 3 csv path (#544): lizard's CCN is
 // only trustworthy after the span has been verified against brace-balanced
 // source. Returns { ccn, inflated, corrected }.
@@ -292,15 +331,8 @@ function verifyRowCcn({ srcLines, name, ccn, lineNo, endNo }) {
   // The cost is one extra body lookup per row, which is what makes the numbers
   // mean anything.
   if (!srcLines || startLine <= 0 || ccn <= 0) return out;
-  const body = locateBodyAtRow(srcLines, name, startLine);
-  let recomputed;
-  if (body) {
-    recomputed = ccnOfBody(srcLines.slice(body.start, body.end + 1));
-  } else if (reportedSpan > 250) {
-    // Unlocatable body AND an implausibly long span: recompute over the
-    // reported window rather than trust a number with a broken span.
-    recomputed = ccnOfBody(srcLines.slice(startLine - 1, startLine - 1 + reportedSpan));
-  } else {
+  const recomputed = recomputeRowCcn(srcLines, name, startLine, reportedSpan);
+  if (recomputed === null) {
     out.unlocatable = true;
     return out;
   }
@@ -922,7 +954,15 @@ async function main() {
 // shell ratchet's awk key derivation agrees with the writer's. Two independent
 // implementations of the same rule is the exact shape of the bug this sprint
 // fixed; making them comparable is what keeps them from drifting again.
-module.exports = { run, measureFileArgs, bucketFor, gateTimingStats, findSourceFiles, findFunctionBody, ccnOfBody, verifyRowCcn, readSourceLines, ratchetFindings, baselineKey, countNames, runLizardOne };
+module.exports = {
+  run, measureFileArgs, bucketFor, gateTimingStats, findSourceFiles, findFunctionBody,
+  ccnOfBody, verifyRowCcn, readSourceLines, ratchetFindings, baselineKey, countNames,
+  runLizardOne,
+  // Exported for the equivalence regression test (scripts/ccn-report.test.cjs).
+  // These were split out of parseCsvLine/stripNonCode to get CCN under the gate
+  // threshold; the test pins that the split did not change behaviour.
+  parseCsvLine, stripNonCode, stepCsvChar, skipBlockComment, recomputeRowCcn,
+};
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
