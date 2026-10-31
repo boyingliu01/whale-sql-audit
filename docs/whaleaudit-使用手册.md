@@ -428,7 +428,7 @@ whaleAudit 一共只注册 **3 个 ObjectName**（`ds` 值带双引号，见下�
 `SQLLiteralExpr`（字面量族，含整型/字符串/十六进制等全部实现）、`SQLIdentifierExpr`（标识符，同时是 `FROM t` 表源叶子的判定域）、`SQLPropertyExpr`（属主引用，同时是 `FROM db.t` 表源叶子的判定域）、`SQLVariantRefExpr`（变量引用）、`SQLAllColumnExpr`（`*` 列）、`SQLDefaultExpr`（DEFAULT）、`SQLBooleanExpr`（布尔字面量）、`OracleOuterExpr`（Oracle `(+)` 外连接标记）。
 <!-- known-leaf:end -->
 
-**未识别容器**（仍计入 unknownNodes，需关注）：上述清单之外的、持有子结构的节点类型——骨架对其「不下降、只计数」，是覆盖观测信号（宁可漏判走观测，不可误判）。典型触发：Druid 升级引入新语法节点。已知不计入的合法容器：`SQLIntervalExpr`（`INTERVAL n UNIT`，0.3.1 起下钻其值子表达式）。
+**未识别容器**（仍计入 unknownNodes，需关注）：上述清单之外的、持有子结构的节点类型——骨架对其「不下降、只计数」，是覆盖观测信号（宁可漏判走观测，不可误判）。典型触发：Druid 升级引入新语法节点。已知不计入的合法容器（作为容器**下钻**，非叶子）：`SQLIntervalExpr`（`INTERVAL n UNIT`，0.3.1 起下钻其值子表达式）、`PGTypeCastExpr`（PG `::type`，经 CAST 条目下钻内部表达式）、`SQLArrayExpr`（PG `ARRAY[...]`，元素按表达式遍历）、LATERAL 表源（`JOIN LATERAL (...)`，下钻其函数参数与子查询）、`SQLInsert` 的 `ON CONFLICT ... DO UPDATE SET/WHERE` 与 RETURNING 表达式。
 
 #### `ProbeMismatchCount` 告警处置 playbook
 
