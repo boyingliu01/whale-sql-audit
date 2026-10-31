@@ -1071,13 +1071,18 @@
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnostics.java"
   rule: "CRLF_INJECTION_LOGS"
-  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 1/2 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
+  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 1/3 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
   reviewBy: "2027-10-22"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnostics.java"
   rule: "CRLF_INJECTION_LOGS"
-  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 2/2 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
+  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 2/3 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
   reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnostics.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "查询超时不受驱动支持的一次性告警参数为超时秒数与驱动消息，驱动消息先过 sanitizeForLog；不含原始 SQL 与口令（同因第 3/3 处）"
+  reviewBy: "2027-10-31"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
   rule: "CT_CONSTRUCTOR_THROW"
