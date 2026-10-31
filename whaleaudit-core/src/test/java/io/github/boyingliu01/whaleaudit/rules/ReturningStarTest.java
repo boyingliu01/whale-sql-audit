@@ -57,13 +57,15 @@ class ReturningStarTest extends RuleTestSupport {
     }
 
     /**
-     * 已知限制：PG DELETE 的 RETURNING 在 AST 上有保留（toString 可见）但无结构化访问器，
-     * 因此 {@code DELETE ... RETURNING *} 目前仍不被告警。锁定当前行为，防止误认为已修复。
+     * DELETE 的 {@code RETURNING *}：Druid 1.2.25 对 DELETE 的 RETURNING 只接受裸
+     * {@code *}（其余投影形态直接解析失败），且 {@code PGDeleteStatement} 只留
+     * {@code isReturning()} 布尔位——据此判定裸 {@code *} 违规。
      */
     @Test
-    void deleteReturningStarRemainsUncheckedKnownLimit() {
+    void deleteReturningStarIsViolation() {
         List<Violation> vs = check(rule,
                 "DELETE FROM t WHERE id = 1 RETURNING *", DbType.postgresql, warnCfg("WH002"));
-        assertThat(vs).as("已知限制：PGDeleteStatement 无 getReturning() 结构化访问点").isEmpty();
+        assertThat(vs).as("DELETE ... RETURNING * 判违规").hasSize(1);
+        assertThat(vs.get(0).getRuleId()).isEqualTo("WH002");
     }
 }

@@ -87,6 +87,18 @@ package io.github.boyingliu01.whaleaudit.rules;
  *   注：非 LATERAL 的 `JOIN b ON true` 仍报 WH003（WH003.ontrue 用例钉住），
  *   豁免范围刻意收窄到 LATERAL 右表同形，不放松到一切恒真条件。—— 已评审
  *
+ * HISTORY（PG 一等公民 M1-C RETURNING 投影文案分家，2026-10-31）：
+ *   diff 为 2 条 DIFF key（`INSERT INTO t (a) VALUES (1) RETURNING *` 与
+ *   `UPDATE u SET a = 1 WHERE id = 2 RETURNING *`），零 STALE、零 MISSING——
+ *   规则判定本身（命中 WH002）未变，只是告警文案由「SELECT 列表存在裸 *」改为
+ *   「RETURNING 列表存在裸 *」。逐条评审结论：
+ *   - 命中与否未变：两条语料的 RETURNING 投影一直是裸 `*`，此前即报 WH002。
+ *   - 文案必须分家：RETURNING 的投影不在 SELECT 列表里，沿用 SELECT 文案会让运维
+ *     去找一条根本不存在的 SELECT 列表（这两条 SQL 里没有 SELECT）。
+ *   - SELECT 列表侧文案一字未改（MySQL 金样 rule-behavior-golden.txt 仍逐字匹配），
+ *     故既有语料的 digest 不受影响，仅这 2 条 RETURNING 语料的 desc 变化。
+ *   结论：属合理的新捕获（文案归位），非误伤，故重生成基线。—— 已评审
+ *
  * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
  * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════
