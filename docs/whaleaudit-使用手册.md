@@ -581,6 +581,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | 保护 | `CircuitOpen`（熔断次数）`RateLimited`（限流跳过） |
 | 跳过原因 | `UnsupportedDialect`（方言不可采集）`NonSelectSkipped`（非 SELECT）`SqlUnavailable`（拿不到 SQL 摘要）`MultiStatementSkipped`（PG 多语句，不提交采集） |
 | 配置问题 | `DialectMismatch`（显式方言与 `dbtype` 冲突）`QueryTimeoutInvalid`（超时键非法） |
+| 护栏失效 | `QueryTimeoutGuardrailDisabled`（超时配了但驱动不接受 `setQueryTimeout`，EXPLAIN 可能长时间跑） |
 | 指纹表 | `FingerprintTableEvicted` `FingerprintCountsDiscarded` |
 | 延迟 | `CollectLatencyCount` `LastCollectLatencyMillis` `AverageCollectLatencyMillis` `P95CollectLatencyMillis` |
 | 降级 | `Downgraded` |
@@ -592,6 +593,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | `DialectMismatch` | **配置冲突**：`whale.audit.explain.dialect` 显式指定了一个与 `whale.audit.dbtype` 不一致的方言 | 改配置，使两者一致（每数据源一次，不会持续增长） |
 | `UnsupportedDialect` | **方言不可采集**：Oracle / SQLServer 等尚未支持采集的方言 | 静态规则不受影响；执行计划侧对这些方言恒不采集 |
 | `QueryTimeoutInvalid` | `whale.audit.explain.query-timeout-seconds` 取值非法，已回落 0 | 改成 `0`（用驱动默认）或 1..86400 的整数（**每 Filter 实例一次**） |
+| `QueryTimeoutGuardrailDisabled` | **超时护栏装不上**：配置本身合法，但驱动拒绝 `setQueryTimeout`（不支持该方法的驱动） | 采集照样成功（不受影响），但 `EXPLAIN` 可能长时间跑、占住采样线程。换驱动/连接池，或把 `whale.audit.explain.query-timeout-seconds` 摘掉改用驱动默认；每次发生计一次（**累计频次**），日志只提示一次 |
 
 周期汇总日志默认每 **5 分钟**输出一次（INFO 级），走 `PlanMetrics` 的类 logger
 （即 `io.github.boyingliu01.whaleaudit.explain.PlanMetrics`）。想单独调它的级别用：
@@ -659,6 +661,7 @@ whaleAudit violation | ruleId=WH006 | level=INFO | fingerprint="..." | dbType=my
 | `UnsupportedDialect` 增长 | 采集方言不可采集（Oracle / SQLServer 等） | **执行计划侧**只支持 MySQL/MariaDB 与 PostgreSQL；其它方言会一直计这个数（静态规则不受影响，见 §11） |
 | `DialectMismatch` > 0 | `whale.audit.explain.dialect` 与 `whale.audit.dbtype` 冲突 | 两者改成一致；未显式配置 `explain.dialect` 时按 `dbtype` 自动推导，不会冲突 |
 | `QueryTimeoutInvalid` > 0 | `whale.audit.explain.query-timeout-seconds` 取值非法 | 改成 `0`（驱动默认）或 1..86400 的整数；该键**不支持热加载**，改后需重建数据源 |
+| `QueryTimeoutGuardrailDisabled` > 0 | 超时配了但驱动不接受 `setQueryTimeout`，护栏没生效 | 采集与审计都不受影响，但 `EXPLAIN` 无超时保护、大计划可能长时间占用采样线程。换驱动/连接池，或摘掉 `whale.audit.explain.query-timeout-seconds` 改用驱动默认 |
 | 一直是 `Sampled=0` | 同 SQL 模板没达到 `sampleThreshold` | 调低阈值，或再多跑一阵 |
 | `Downgraded` 从 0 突增 | 降级面失控（可能解析器异常把计划全判成 `EFFECTIVE`） | 立即 `corroborate=false`，查 `Failed`/解析结果后再开 |
 | 同一 SQL 时而 WARN 时而 INFO | 计划缓存过期但悲观记忆仍在（属设计行为） | 见 §8.4"悲观记忆"；30 分钟内为保守状态，属正常 |

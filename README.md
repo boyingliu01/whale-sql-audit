@@ -385,7 +385,7 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（三段�
 
 **执行计划指标（0.4 新增，仅 `explain.enabled=true` 时注册）**：
 ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
-`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（25 个只读属性）。
+`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（26 个只读属性）。
 重点关注 `Enabled`（是否真的启用）、`Failed`（应恒为 0）、`Downgraded`（降级护栏）、
 `P95CollectLatencyMillis`（采集耗时）。完整清单与排查见使用手册 §8.5 / §8.8。
 

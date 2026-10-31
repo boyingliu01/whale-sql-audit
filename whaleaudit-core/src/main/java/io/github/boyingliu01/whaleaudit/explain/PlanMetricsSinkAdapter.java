@@ -152,6 +152,11 @@ final class PlanMetricsSinkAdapter implements PlanMetricsSink {
     }
 
     @Override
+    public void planQueryTimeoutGuardrailDisabled(long delta) {
+        diagnostics.addQueryTimeoutGuardrailDisabled(delta);
+    }
+
+    @Override
     public void planFingerprintTableEvicted(long delta) {
         cache.addFingerprintTableEvicted(delta);
     }

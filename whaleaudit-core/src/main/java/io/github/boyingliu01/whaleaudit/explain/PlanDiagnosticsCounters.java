@@ -24,6 +24,7 @@ final class PlanDiagnosticsCounters {
     private final AtomicLong sqlUnavailable = new AtomicLong();
     private final AtomicLong dialectMismatch = new AtomicLong();
     private final AtomicLong queryTimeoutInvalid = new AtomicLong();
+    private final AtomicLong queryTimeoutGuardrailDisabled = new AtomicLong();
     private final AtomicLong downgraded = new AtomicLong();
     private final AtomicLong ruleViolations = new AtomicLong();
 
@@ -57,6 +58,20 @@ final class PlanDiagnosticsCounters {
 
     void addQueryTimeoutInvalid(long delta) {
         queryTimeoutInvalid.addAndGet(delta);
+    }
+
+    /**
+     * 记「查询超时护栏没能生效」的次数。
+     *
+     * <p>与 {@link #addQueryTimeoutInvalid(long)} 是<b>两件事</b>：那个说
+     * 「运维把超时秒数写错了」（配置非法，已回落为驱动默认），这个说
+     * 「配置是对的，但驱动不接受 {@code setQueryTimeout}」（护栏真的没装上）。
+     * 后者更危险：EXPLAIN 可能长时间跑，占住采样线程。</p>
+     *
+     * @param delta 增量
+     */
+    void addQueryTimeoutGuardrailDisabled(long delta) {
+        queryTimeoutGuardrailDisabled.addAndGet(delta);
     }
 
     /**
@@ -100,6 +115,10 @@ final class PlanDiagnosticsCounters {
 
     long queryTimeoutInvalid() {
         return queryTimeoutInvalid.get();
+    }
+
+    long queryTimeoutGuardrailDisabled() {
+        return queryTimeoutGuardrailDisabled.get();
     }
 
     long downgraded() {

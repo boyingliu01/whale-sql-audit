@@ -60,6 +60,27 @@ public interface PlanDiagnosticsMetricsSink {
      */
     void planQueryTimeoutInvalid(long delta);
 
+    /**
+     * 查询超时<b>护栏没能生效</b>的次数（配置合法，但驱动拒绝 {@code setQueryTimeout}）。
+     *
+     * <p>与 {@link #planQueryTimeoutInvalid(long)} 是<b>两件事</b>，运维要采取的行动也不同：
+     * <ul>
+     *   <li>本计数 &gt; 0：<b>配置是对的，装不上</b>。每次采集的 EXPLAIN 都可能长时间跑完，
+     *       采样线程被占住的风险真实存在。要么换驱动/连接池，要么把超时键摘掉。</li>
+     *   <li>{@code planQueryTimeoutInvalid} &gt; 0：<b>配置写错了</b>，已回落为驱动默认。</li>
+     * </ul>
+     *
+     * <p>为什么必须有这个计数：护栏失效是一次性 WARN（同一故障会在每条 SQL 上重复触发，
+     * 刷屏毫无信息增量），而 WARN 不带累计次数 —— 运维看得到「有过一次」，却算不出
+     * 「敞口有多大」。</p>
+     *
+     * <p>计数口径：<b>每次护栏失效记一次</b>（不是一次性）。WARN 去重、日志防刷屏，
+     * 计数要如实反映发生频次。</p>
+     *
+     * @param delta 增量
+     */
+    void planQueryTimeoutGuardrailDisabled(long delta);
+
     /** 单个请求的采集耗时（毫秒）；S5 用它维护固定桶直方图（P50/P95/P99/max）。 */
     void planCollectLatency(long millis);
 

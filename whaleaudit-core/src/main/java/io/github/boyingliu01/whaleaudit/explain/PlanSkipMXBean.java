@@ -41,6 +41,14 @@ public interface PlanSkipMXBean {
     /** 查询超时配置非法的次数（配置问题，每实例一次）。 */
     long getQueryTimeoutInvalid();
 
+    /**
+     * 查询超时<b>护栏没能生效</b>的次数（配置合法但驱动拒绝 {@code setQueryTimeout}）。
+     *
+     * <p>与 {@link #getQueryTimeoutInvalid()} 分开：那个是「配置写错」，
+     * 这个是「装不上」—— 后者意味着 EXPLAIN 可能长时间跑、占住采样线程。</p>
+     */
+    long getQueryTimeoutGuardrailDisabled();
+
     /** 按失败分类的计数（键 = {@link PlanCollector.FailureKind} 名字）。 */
     Map<String, Long> getFailedByKind();
 }
