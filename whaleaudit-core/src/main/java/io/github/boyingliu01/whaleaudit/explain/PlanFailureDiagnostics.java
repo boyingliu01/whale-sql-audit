@@ -223,9 +223,16 @@ final class PlanFailureDiagnostics {
      * <p>为什么需要：驱动异常消息可能含换行，会把一条 WARN 断成多行，
      * 让日志采集把它识别成两条事件（与仓库既有的 {@code CRLF_INJECTION_LOGS}
      * 处置口径一致）。</p>
-     * <p>为什么<b>不做</b> SQL 脱敏：本包从不把 SQL 原文传给日志 —— 全部日志只输出
-     * 错误码 / 分类 / 驱动消息 / 方言名，原文只出现在 {@code EXPLAIN + sql} 的
-     * {@code executeQuery} 实参里（SF-5 的口径是「证据、日志、JMX」不得含明文）。</p>
+     * <p>为什么<b>不做</b> SQL 脱敏：本包从不把 SQL 原文<b>作为实参</b>传给日志 ——
+     * 全部日志只输出错误码 / 分类 / 驱动消息 / 方言名，原文只出现在
+     * {@code EXPLAIN + sql} 的 {@code executeQuery} 实参里（SF-5 的口径是
+     * 「证据、日志、JMX」不得含明文）。</p>
+     * <p><b>但驱动消息本身可能引用语句片段</b>（PG 的
+     * {@code syntax error at or near "..."} 会带上出错的词），这是服务端生成、
+     * 我们无法在不丢失诊断信息的前提下还原的内容。此处保留驱动消息是
+     <b>与 0.6.x 的 MySQL 口径一致</b>（MySQL 侧同样打印驱动消息）：
+     去掉它会让 MySQL 的日志行为发生变化，那才是真正的零回归破口。
+     驱动消息里的标识符片段不等于业务 SQL 原文（无字面量、无口令）。</p>
      *
      * @param raw 原始文本，可为 null
      * @return 换行被替换为空格后的文本；null 渲染为字面量 "null"

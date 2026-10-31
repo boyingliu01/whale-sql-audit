@@ -200,7 +200,10 @@ public class PostgresDialectDemoHarness {
      */
     private DruidDataSource createPgDataSource() throws SQLException {
         DruidDataSource ds = new DruidDataSource();
-        ds.setUrl("jdbc:h2:mem:whaleaudit-demo-pg;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        // 库名带实例唯一后缀：DB_CLOSE_DELAY=-1 让内存库活到 JVM 结束，
+        // 固定库名会让「本 JVM 内的另一个 harness 实例」共享同一个库并互相清表。
+        ds.setUrl("jdbc:h2:mem:whaleaudit-demo-pg-" + System.nanoTime()
+                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
         ds.setDriverClassName("org.h2.Driver");
         ds.setUsername("sa");
         ds.setPassword("");
@@ -226,9 +229,8 @@ public class PostgresDialectDemoHarness {
     /**
      * 建最小 schema：PG 语料用到的两张表。
      *
-     * <p>先删后插：内存库在本 JVM 内是常驻的（{@code DB_CLOSE_DELAY=-1}），
-     * 而本场景可能被重放多次（CommandLineRunner 跑一遍 + 测试方法再跑一遍），
-     * 只建表不清理会在第二次撞主键。</p>
+     * <p>先删后插：库名带实例唯一后缀，正常情况下每个实例都是全新空库；
+     * 但同一实例被重复初始化时（重放），不清理就会撞主键。</p>
      */
     private static void initSchema(DruidDataSource ds) throws SQLException {
         try (Connection conn = ds.getConnection(); Statement st = conn.createStatement()) {
@@ -370,23 +372,30 @@ public class PostgresDialectDemoHarness {
      */
     private void assertPlanSampling(DruidDataSource ds, StringBuilder report) throws SQLException {
         Case probe = caseById(PLAN_PROBE_CASE_ID);
+        // 差量口径：JMX 计数是进程级的，同一 JVM 内别的场景（如场景 6 也切 postgresql）
+        // 可能在本场景的窗口内推进同一个计数器。先记基线，断言只看本场景引发的那一段，
+        // 否则「Failed > 0」可能被别的场景满足，断言就失去了区分力。
+        Map<String, Long> before = planSnapshot();
         for (int i = 0; i < PLAN_REPEAT; i++) {
             execute(ds, probe);
         }
-        awaitPlanQuiescence();
-        long submitted = planMetric("Submitted");
-        long eligible = planMetric("Eligible");
-        long sampled = planMetric("Sampled");
-        long succeeded = planMetric("Succeeded");
-        long failed = planMetric("Failed");
-        long unsupported = planMetric("UnsupportedDialect");
-        report.append(String.format("%n[计划采集] Submitted=%d Eligible=%d Sampled=%d Succeeded=%d Failed=%d "
-                + "UnsupportedDialect=%d%n", submitted, eligible, sampled, succeeded, failed, unsupported));
+        awaitPlanQuiescence(before);
+        Map<String, Long> after = planSnapshot();
+        long submitted = delta(before, after, "Submitted");
+        long eligible = delta(before, after, "Eligible");
+        long sampled = delta(before, after, "Sampled");
+        long succeeded = delta(before, after, "Succeeded");
+        long failed = delta(before, after, "Failed");
+        long unsupported = delta(before, after, "UnsupportedDialect");
+        report.append(String.format("%n[计划采集] 本场景增量 Submitted=%d Eligible=%d Sampled=%d Succeeded=%d "
+                + "Failed=%d UnsupportedDialect=%d（进程累计 Submitted=%d Sampled=%d Failed=%d）%n",
+                submitted, eligible, sampled, succeeded, failed, unsupported,
+                after.get("Submitted"), after.get("Sampled"), after.get("Failed")));
         report.append("[计划采集] H2 PG 兼容模式不支持 EXPLAIN (FORMAT JSON)："
                 + "期望「采样发生 + 失败被诚实计数 + 业务不受影响」\n");
         assertThat(sampled)
                 .as("场景7：PG 方言下计划采集应真的发生采样"
-                        + "（读数为 -1 表示指标不可读：计划采集侧路未启用或 MBean 未注册；"
+                        + "（-1 表示指标不可读：计划采集侧路未启用或 MBean 未注册；"
                         + "读数为 0 表示采样确实没发生）")
                 .isGreaterThan(0L);
         assertThat(unsupported).as("场景7：PG 是受支持的采集方言，不应计入不支持").isEqualTo(0L);
@@ -397,6 +406,36 @@ public class PostgresDialectDemoHarness {
                 .as("场景7：H2 不支持 EXPLAIN (FORMAT JSON)，每次采样都应被诚实计为失败"
                         + "（若该断言失败，说明 H2 行为已变，本场景前提需重新标定）")
                 .isGreaterThan(0L);
+    }
+
+    /** 计划采集计数器快照（未注册或读不到时为 -1）。 */
+    private static Map<String, Long> planSnapshot() {
+        Map<String, Long> snapshot = new LinkedHashMap<String, Long>();
+        for (String attr : new String[]{"Submitted", "Eligible", "Sampled", "Succeeded", "Failed",
+                "UnsupportedDialect"}) {
+            snapshot.put(attr, planMetric(attr));
+        }
+        return snapshot;
+    }
+
+    /**
+     * 计数器增量。
+     *
+     * <p>任一读数不可用（-1）时返回 -1：采集计数器单调递增，真实增量不可能为负，
+     * 因此 -1 只可能表示「读不到」，不会被误当成一个真实增量。</p>
+     *
+     * @param before 基线快照
+     * @param after  当前快照
+     * @param attr   计数器名
+     * @return 增量；不可比时为 -1
+     */
+    private static long delta(Map<String, Long> before, Map<String, Long> after, String attr) {
+        Long b = before.get(attr);
+        Long a = after.get(attr);
+        if (b == null || a == null || b < 0L || a < 0L) {
+            return -1L;
+        }
+        return a - b;
     }
 
     /**
@@ -421,15 +460,24 @@ public class PostgresDialectDemoHarness {
     /**
      * 等待异步采集收敛：{@code Succeeded + Failed} 连续两次不变即视为收敛。
      *
+     * <p>收敛判据有两条：① 全局计数不再变化；② <b>本场景的增量已经落账</b>
+     * （{@code mine > 0}）。只等①是不够的——同一 JVM 内别的场景可能早就把计数推上去了，
+     * 那时全局计数「稳定但没动过」，本场景的采样其实还在途。
+     * 反过来，②成立说明本场景至少有一次采样有了明确结局。</p>
+     *
      * <p>超时（采集恒 0 或迟迟不落账）时打 WARN：否则后续断言失败只会显示
      * 「采样数为 0」，排障者无法区分「采样从未发生」与「等了 6 秒还没发生」。</p>
+     *
+     * @param before 本场景开始前的计数器基线
      */
-    private void awaitPlanQuiescence() {
+    private void awaitPlanQuiescence(Map<String, Long> before) {
         long deadline = System.currentTimeMillis() + PLAN_WAIT_MILLIS;
         long last = -1L;
         while (System.currentTimeMillis() < deadline) {
-            long cur = planMetric("Succeeded") + planMetric("Failed");
-            if (cur == last && cur > 0L) {
+            Map<String, Long> now = planSnapshot();
+            long cur = now.get("Succeeded") + now.get("Failed");
+            long mine = delta(before, now, "Succeeded") + delta(before, now, "Failed");
+            if (cur == last && mine > 0L) {
                 return;
             }
             last = cur;

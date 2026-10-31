@@ -109,4 +109,47 @@ class VerifyAggregatorTest {
         assertThatThrownBy(() -> VerifyAggregator.requireStableName("../../etc/passwd"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    /**
+     * 漏跑的用例必须让退出码翻红。
+     *
+     * <p>没有下界时，「某条用例既没记录结果也没抛异常」对退出码完全隐形 ——
+     * 正是本程序历史上栽过的假绿形态。下界把漏跑变成一条可计数的失败。</p>
+     */
+    @Test
+    void missingCasesBelowLowerBoundBecomeFailure() {
+        VerifyAggregator agg = new VerifyAggregator();
+        agg.expectAtLeast(3);
+        agg.recordAllowed("pg.clean.select-by-pk", true);
+        agg.recordAllowed("pg.clean.update-by-pk", true);
+
+        assertThat(agg.expectedTotal()).isEqualTo(3);
+        assertThat(agg.meetsExpectedTotal()).isFalse();
+
+        agg.recordMissingCases("用例总数不足");
+
+        assertThat(agg.failedCount()).isEqualTo(1);
+        assertThat(agg.exitCode()).isEqualTo(1);
+        assertThat(agg.failedCaseNames()).containsExactly("用例总数不足");
+    }
+
+    @Test
+    void reachingLowerBoundKeepsZeroExitCode() {
+        VerifyAggregator agg = new VerifyAggregator();
+        agg.expectAtLeast(2);
+        agg.recordAllowed("a", true);
+        agg.recordBlocked("b", true);
+
+        assertThat(agg.meetsExpectedTotal()).isTrue();
+        assertThat(agg.failedCount()).isZero();
+        assertThat(agg.exitCode()).isZero();
+    }
+
+    @Test
+    void withoutLowerBoundAnyTotalIsAccepted() {
+        VerifyAggregator agg = new VerifyAggregator();
+
+        assertThat(agg.expectedTotal()).isEqualTo(-1);
+        assertThat(agg.meetsExpectedTotal()).isTrue();
+    }
 }

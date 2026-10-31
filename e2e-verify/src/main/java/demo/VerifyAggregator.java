@@ -29,6 +29,10 @@ import java.util.regex.Pattern;
  * <p><b>为什么失败要点名用例</b>：退出码只能回答「有没有问题」，回答不了「是哪个」。
  * 失败用例名进 {@link #failedCaseNames()}，让 CI 在红的时候能直接指出是哪条用例、
  * 而不是让人去翻几千行 stdout。</p>
+ *
+ * <p><b>下界校验（防漏跑假绿）</b>：{@link #expectAtLeast(int)} 给出「用例总数」的
+ * 下界，{@link #meetsExpectedTotal()} 判定是否达到。漏跑的用例对退出码本隐形，
+ * 下界把它变成一条可计数的失败。</p>
  */
 final class VerifyAggregator {
 
@@ -53,6 +57,50 @@ final class VerifyAggregator {
 
     /** 不符合期望的用例名（保持发生顺序，便于定位首个失败点）。 */
     private final List<String> failedCases = new ArrayList<String>();
+
+    /** 期望的最少用例数（-1 = 未设下界）。 */
+    private int minTotal = -1;
+
+    /**
+     * 设定「用例总数」的下界。
+     *
+     * <p><b>为什么需要下界</b>：退出码只回答「有没有用例不符合期望」，
+     * 回答不了「该跑的用例是不是都跑了」。若某条用例因控制流缺陷既没记录结果、
+     * 也没抛异常，它对退出码<b>完全隐形</b>——这正是本程序历史上栽过的
+     * 「一个场景没跑却打印全部通过」的假绿。下界把「漏跑」变成一条可计数的失败，
+     * 让退出码随之翻红。</p>
+     *
+     * @param minTotal 期望的最少用例数；小于 0 表示不设下界
+     */
+    void expectAtLeast(int minTotal) {
+        this.minTotal = minTotal;
+    }
+
+    /**
+     * 实际用例总数是否达到下界。
+     *
+     * @return true=达到（或未设下界）
+     */
+    boolean meetsExpectedTotal() {
+        return minTotal < 0 || total() >= minTotal;
+    }
+
+    /** 期望的最少用例数（-1 = 未设下界）。 */
+    int expectedTotal() {
+        return minTotal;
+    }
+
+    /**
+     * 记录一次「用例总数不足」。
+     *
+     * <p>与其它失败一样计入 {@code failed} 并进失败清单：漏跑必须让退出码翻红，
+     * 否则它就是一条隐形缺陷。</p>
+     *
+     * @param name 失败项名
+     */
+    void recordMissingCases(String name) {
+        fail(name);
+    }
 
     /**
      * 记录一次「SQL 执行成功（未被审计阻断）」的结果。

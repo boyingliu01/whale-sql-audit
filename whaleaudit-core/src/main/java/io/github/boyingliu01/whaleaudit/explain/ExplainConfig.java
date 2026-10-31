@@ -320,6 +320,13 @@ public final class ExplainConfig {
          * <p>null/空白视为默认 mysql，避免 null 传播到采集侧的方言判定。
          * 注意空白串<b>不</b>算显式配置：那是「写了但没写对」，与「没写」同义。</p>
          *
+         * <p><b>没有覆盖链</b>：本 Builder 不提供「清除方言」的方法，
+         * 因此 {@code dialectExplicit} 一旦置 true 就保持 true，
+         * {@code dialect("pg").dialect("  ")} 会<b>保留</b>先前写入的 pg
+         * （空白串直接返回，不做任何修改），而不是把它清回 mysql。
+         * 这与「显式调用即视为运维明确指定」的语义一致：
+         * 只有「压根没调用过 dialect(...)」才是不显式。</p>
+         *
          * @param dialect 方言名
          * @return 本 Builder
          */
