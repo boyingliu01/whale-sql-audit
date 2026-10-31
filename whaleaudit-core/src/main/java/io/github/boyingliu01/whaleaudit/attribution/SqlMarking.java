@@ -4,15 +4,23 @@ import com.alibaba.druid.DbType;
 import io.github.boyingliu01.whaleaudit.api.MarkingMetricsSink;
 import com.alibaba.druid.sql.SQLUtils;
 import com.alibaba.druid.sql.ast.SQLStatement;
+import com.alibaba.druid.sql.ast.statement.SQLSelect;
 import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
+import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
+import io.github.boyingliu01.whaleaudit.sql.SqlTailAnchor;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * SQL 染色：把归因信息以注释形式追加到 SQL 末尾，让数据库侧的慢日志也能认领这条 SQL。
+ * SQL 染色：把归因信息以注释形式追加到 SQL，让数据库侧的慢日志也能认领这条 SQL。
+ *
+ * <p><b>标记插在哪</b>：不是无脑拼在末尾，而是按锚点规则插入
+ * （尾分号之前 / 尾部注释之前 / 末尾），规则见 {@link SqlTailAnchor}。
+ * 直接拼末尾会在「SQL 以行注释收尾」时让标记被行注释吞掉——染了等于没染。</p>
  *
  * <p><b>要不要染色的判断依据</b>：
  * <ul>
@@ -48,14 +56,14 @@ public final class SqlMarking {
             Collections.unmodifiableList(Collections.singletonList(DbType.mysql));
 
     /**
-     * 幂等检测：末尾是否已经是本工具注入的注释。
+     * 幂等检测用的标记注释形态。
      *
-     * <p>用严格的「行尾锚定 + 只允许注释内有非 {@code *} 字符」的正则，而不是 {@code contains}，
-     * 因为业务 SQL 自己可能恰好包含同样文本；只有出现在<b>末尾</b>才算已染色。
-     * 必须容忍注释前后有空白（含换行），否则带尾随空白的 SQL 会被重复染色。
+     * <p>用严格的「只允许注释内有非 {@code *} 字符」的正则，而不是 {@code contains}，
+     * 因为业务 SQL 自己可能恰好包含同样文本。是否算「已染色」由
+     * {@link #isAlreadyMarked} 另行判定——它还要确认标记后面没有别的代码。</p>
      */
-    private static final Pattern ALREADY_MARKED =
-            Pattern.compile("(?s)/\\*\\s*whaleAudit:\\s*[^*]*\\*/\\s*$");
+    private static final Pattern MARKER_COMMENT =
+            Pattern.compile("/\\*\\s*whaleAudit:\\s*[^*]*\\*/");
 
     /**
      * 高熵值模式：命中任何一条即拒绝染色。
@@ -133,7 +141,7 @@ public final class SqlMarking {
             if (skip == null) {
                 String text = attribution.asTextTruncatedTo(maxLength);
                 metrics.onMarked();
-                return sql + MARKER_PREFIX + text + MARKER_SUFFIX;
+                return insertMarker(sql, MARKER_PREFIX + text + MARKER_SUFFIX);
             }
             report(skip);
             return sql;
@@ -250,8 +258,36 @@ public final class SqlMarking {
         return dbType != null && dialects.contains(dbType);
     }
 
+    /**
+     * 把标记插到锚点位置：尾分号之前 / 尾部注释之前 / 末尾。
+     *
+     * <p>不能简单地拼在末尾：SQL 以行注释收尾时，末尾拼接的标记会被行注释吞掉，
+     * 数据库侧看不到归因；SQL 以分号收尾时，标记落在分号之后也不再属于这条语句。
+     * 锚点规则见 {@link SqlTailAnchor}。</p>
+     */
+    private static String insertMarker(String sql, String marker) {
+        int at = SqlTailAnchor.anchorIndex(sql);
+        return sql.substring(0, at) + marker + sql.substring(at);
+    }
+
+    /**
+     * 幂等检测：SQL 里是否已经有本工具注入的标记。
+     *
+     * <p>不能只认「标记在末尾」：锚点规则下标记可能落在尾分号或尾部注释之前，
+     * 其后还跟着这些装饰。因此取<b>最后一处</b>标记，并要求其后只剩装饰、没有代码。
+     * 取最后一处而非第一处，是为了让「业务 SQL 自带同名注释 + 我们又染了一次」
+     * 这种形态被正确识别为已染色。</p>
+     */
     private boolean isAlreadyMarked(String sql) {
-        return ALREADY_MARKED.matcher(sql).find();
+        Matcher matcher = MARKER_COMMENT.matcher(sql);
+        int markerEnd = -1;
+        while (matcher.find()) {
+            markerEnd = matcher.end();
+        }
+        if (markerEnd < 0) {
+            return false;
+        }
+        return SqlTailAnchor.isTailOnly(sql, markerEnd);
     }
 
     /**
@@ -300,6 +336,10 @@ public final class SqlMarking {
      * </ul>
      * AST 判定关心的是「这条语句的语义类别」，与实际写法无关。
      *
+     * <p>另需排除<b>数据修改 CTE</b>：PG 的 {@code WITH x AS (DELETE FROM t) SELECT ...}
+     * 顶层类型是 SELECT，但这条语句会写数据；只按顶层类型判定会把它当成只读查询，
+     * 在「只染色 SELECT」的策略下反而放行了写语句。</p>
+     *
      * <p>解析失败时返回 {@code false}（不染色）——解析不了就无法保证安全，保守跳过。
      */
     private boolean isSelect(String sql, DbType dbType) {
@@ -309,11 +349,35 @@ public final class SqlMarking {
                 // 多语句或空：不做染色，避免只给其中一条加注释造成语义不一致
                 return false;
             }
-            return statements.get(0) instanceof SQLSelectStatement;
+            SQLStatement root = statements.get(0);
+            return root instanceof SQLSelectStatement && !hasDataModifyingCte((SQLSelectStatement) root);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 染色绝不因内部异常改变业务 SQL
             // 解析失败 → 不染色（fail-open 的保守方向：宁可不染，不可染错）
             return false;
         }
+    }
+
+    /**
+     * WITH 子句里是否含数据修改 CTE（{@code WITH x AS (DELETE|UPDATE|INSERT ...) ...}）。
+     *
+     * <p>Druid 把这类 CTE 的 DML 挂在 {@code Entry.getReturningStatement()} 上，
+     * 普通 CTE 则是 {@code Entry.getSubQuery()} 非空、{@code returningStatement} 为 null。</p>
+     */
+    private static boolean hasDataModifyingCte(SQLSelectStatement statement) {
+        SQLSelect select = statement.getSelect();
+        if (select == null) {
+            return false;
+        }
+        SQLWithSubqueryClause with = select.getWithSubQuery();
+        if (with == null) {
+            return false;
+        }
+        for (SQLWithSubqueryClause.Entry entry : with.getEntries()) {
+            if (entry.getReturningStatement() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- 供测试与调用方查询的只读属性 ----

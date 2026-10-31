@@ -49,6 +49,19 @@ final class SqlLexicalSkipper {
         return -1;
     }
 
+    /**
+     * 位置 i 是否为<b>注释</b>起始（行注释或块注释）。
+     *
+     * <p>{@link #skipNonStructural} 把注释、引号串、美元引用一并跳过，调用方因此无法区分
+     * 「跳过的是注释」与「跳过的是字符串」——而尾部锚点必须区分：字符串字面量里的
+     * {@code ;} 是数据，注释里的 {@code ;} 是装饰，两者都不该被当成语句分隔符，
+     * 但只有前者算「代码」。</p>
+     */
+    static boolean isCommentStart(String sql, int i) {
+        char c = sql.charAt(i);
+        return isLineCommentStart(sql, i, c) || isBlockCommentStart(sql, i, c);
+    }
+
     /** from 起是否存在非空白字符。 */
     static boolean hasNonWhitespaceAfter(String sql, int from) {
         for (int j = from; j < sql.length(); j++) {
