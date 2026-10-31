@@ -6,24 +6,28 @@ import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
 
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 
+import java.util.Collections;
+import java.util.List;
+
 /**
  * <b>采集准入</b>：一条请求是否值得发 EXPLAIN，以及被拒绝时该记哪个指标。
  *
  * <h3>为什么从 {@link PlanCollector} 拆出来</h3>
- * <p>{@code admit()} 是采集链路的第一个决策点，它的三条拒绝路径各自对应一个不同的
+ * <p>{@code admit()} 是采集链路的第一个决策点，它的几条拒绝路径各自对应一个不同的
  * 指标（{@code planUnsupportedDialect} / {@code planSqlUnavailable} /
- * {@code planNonSelectSkipped}）。这段逻辑原先是 {@code PlanCollector} 里的四个私有方法，
- * 夹在连接借用、结果集解析、失败上报之间 —— 而它其实是<b>完全独立于 IO 的纯判定</b>：
- * 只需要一条请求和配置里的方言，不需要连接、不需要时钟。抽出来后它可以被直接单测，
- * 也让 {@code PlanCollector} 的类体只剩下「借连接 → EXPLAIN → 上报」。
+ * {@code planNonSelectSkipped} / {@code planMultiStatementSkipped}）。这段逻辑原先是
+ * {@code PlanCollector} 里的四个私有方法，夹在连接借用、结果集解析、失败上报之间 ——
+ * 而它其实是<b>完全独立于 IO 的纯判定</b>：只需要一条请求和装配期定好的有效方言，
+ * 不需要连接、不需要时钟。抽出来后它可以被直接单测，
+ * 也让 {@code PlanCollector} 的类体只剩下「借连接 → EXPLAIN → 上报」。</p>
  *
  * <h3>为什么计数必须在判定内部完成（这是本类存在的核心理由）</h3>
- * <p>三条失败路径要计的指标不同。如果把判定与计数分开（判定返回「为什么失败」，
+ * <p>各条失败路径要计的指标不同。如果把判定与计数分开（判定返回「为什么失败」，
  * 外层再 switch 计数），外层就必须把「失败原因 → 指标」的映射再写一遍。
  * 两份映射一旦漂移，指标就会系统性偏差 —— 最典型的后果是「方言不支持」
  * 被算成「非 SELECT」，运维照指标去查语句类型，查的方向完全错了。
  * 因此本类的每条 {@code reject} 分支都<b>就地计数并立即返回</b>，
- * 不给调用方留下「稍后再记」的机会。
+ * 不给调用方留下「稍后再记」的机会。</p>
  *
  * <h3>为什么解析失败按「非 SELECT」而非「SQL 不可用」计</h3>
  * <p>「SQL 无法解析」的正确归口是 filter 层的 {@code parseFail}——该 SQL 根本走不到
@@ -31,11 +35,14 @@ import io.github.boyingliu01.whaleaudit.sql.SqlParser;
  * 已被解析过一次，此时再解析失败属于极端边角（例如两次解析之间 SQL 文本被改写），
  * 合并进 {@code planNonSelectSkipped} 而不是虚增 {@code planSqlUnavailable}
  * 才是保守且不误导的口径。</p>
+ *
+ * <h3>为什么 PostgreSQL 只接受单语句（设计 §5.1）</h3>
+ * <p>{@code EXPLAIN (FORMAT JSON)} 在数据库侧<b>只接受单条语句</b>：多条语句会直接
+ * 报语法错。MySQL 的 {@code EXPLAIN} 可以一次解释多条 SELECT，因此 MySQL 侧保持
+ * 「全部是 SELECT 即放行」（零回归）。PG 侧提前拒绝多语句，是为了不把一次
+ * <b>注定失败</b> 的采集送到数据库 —— 那会白白占用一次连接借用与一次往返。</p>
  */
 final class PlanAdmission {
-
-    private static final String DIALECT_MYSQL = "mysql";
-    private static final String DIALECT_MARIADB = "mariadb";
 
     private final PlanMetricsSink metrics;
     private final PlanFailureDiagnostics diagnostics;
@@ -50,30 +57,85 @@ final class PlanAdmission {
     }
 
     /**
-     * 准入判定：方言 → SQL 可用性 → 是否全为 SELECT，按此顺序短路。
+     * 准入判定：方言 → SQL 可用性 → 是否全为 SELECT → PG 单语句，按此顺序短路。
      *
      * <p>顺序不能调换：方言不支持时，对 SQL 内容做任何判断都没有意义，
      * 而把方言检查放在最后会让「PG 库里的 SELECT」被计入 {@code planSampled} 的候选，
      * 指标上表现为「支持了不该支持的方言」。</p>
      *
-     * @param request  采集请求
-     * @param dialect  配置的方言（已由 {@code ExplainConfig} 规范化为小写）
+     * @param request 采集请求
+     * @param dialect 装配期定好的有效方言（不可为 null）
      * @return true=可以继续采集
      */
-    boolean admit(PlanRequest request, String dialect) {
-        if (!isSupportedDialect(dialect)) {
+    boolean admit(PlanRequest request, EffectiveDialect dialect) {
+        if (!dialect.isSupported()) {
             metrics.planUnsupportedDialect(1L);
+            diagnostics.warnUnsupportedDialectOnce(dialect.effective());
             return false;
         }
         if (!hasUsableSql(request)) {
             metrics.planSqlUnavailable(1L);
             return false;
         }
-        if (!allStatementsAreSelect(request.sql())) {
+        return admitStatements(request, dialect);
+    }
+
+    /**
+     * 语句级准入：全为 SELECT → PG 单语句（设计 §5.1）。
+     *
+     * <p>与 {@link #admit(PlanRequest, EffectiveDialect)} 分开是因为两段的判定对象不同：
+     * 前者看「这条请求本身」（方言、SQL 是否可用），后者看「解析出的语句列表」。
+     * 分开后每段只有两条拒绝路径，判定顺序（方言 → SQL 可用性 → 全 SELECT → PG 单语句）
+     * 仍然是同一条直线。</p>
+     *
+     * @param request 采集请求（SQL 已确认可用）
+     * @param dialect 装配期定好的有效方言
+     * @return true=可以继续采集
+     */
+    private boolean admitStatements(PlanRequest request, EffectiveDialect dialect) {
+        List<SQLStatement> statements = parseStatements(request.sql(), dialect.druidDbType());
+        if (!allStatementsAreSelect(statements)) {
             metrics.planNonSelectSkipped(1L);
             return false;
         }
+        if (isPgMultiStatement(dialect, statements)) {
+            metrics.planMultiStatementSkipped(1L);
+            return false;
+        }
         return true;
+    }
+
+    /**
+     * 是否为「PG 上的多语句」（{@code EXPLAIN (FORMAT JSON)} 只接受单条语句）。
+     *
+     * @param dialect    有效方言
+     * @param statements 已解析的语句列表
+     * @return true=PG 且语句数不为 1
+     */
+    private static boolean isPgMultiStatement(EffectiveDialect dialect, List<SQLStatement> statements) {
+        return dialect.isPostgresql() && statements.size() != 1;
+    }
+
+    /**
+     * 解析 SQL 为语句列表；解析失败返回空列表（<b>不抛异常</b>）。
+     *
+     * <p>空列表会被 {@link #allStatementsAreSelect(List)} 判为「非 SELECT」，
+     * 落到 {@code planNonSelectSkipped} 口径（见类注释「三」）。</p>
+     *
+     * @param sql     原始 SQL
+     * @param dbType  解析方言
+     * @return 语句列表；解析失败时为空列表
+     */
+    private static List<SQLStatement> parseStatements(String sql, DbType dbType) {
+        try {
+            List<SQLStatement> statements = SqlParser.parseStatements(sql, dbType);
+            return statements == null ? Collections.<SQLStatement>emptyList() : statements;
+        } catch (Exception e) {
+            // 解析失败 = 无法判定语句类型。保守方向是「不采集」：对 DML 发 EXPLAIN 只会换来 1142。
+            // 不在这里单独计数：「SQL 无法解析」的正确归口是 filter 层的 parseFail，
+            // 该 SQL 根本走不到采集；这里只让它落入 planNonSelectSkipped 的合并口径。
+            return Collections.emptyList();
+        }
     }
 
     /**
@@ -83,25 +145,21 @@ final class PlanAdmission {
      * {@code WITH ... SELECT ...}、{@code (SELECT ...) UNION (SELECT ...)} 的文本千变万化，
      * 而 AST 的顶层类型是确定的。多语句时要求<b>每一条</b>都是 SELECT
      * （{@code SELECT 1; DROP TABLE t} 这种拼接不应被当成 SELECT）。
-     * 解析失败时返回 false（保守：采不了就不采）。</p>
+     * 解析失败（空列表）时返回 false（保守：采不了就不采）。</p>
      *
-     * @param sql 原始 SQL
+     * @param statements 已解析的语句列表（可为空）
      * @return true=全部语句均为 SELECT
      */
-    static boolean allStatementsAreSelect(String sql) {
-        try {
-            for (SQLStatement statement : SqlParser.parseStatements(sql, DbType.mysql)) {
-                if (!(statement instanceof SQLSelectStatement)) {
-                    return false;
-                }
-            }
-            return true;
-        } catch (Exception e) {
-            // 解析失败 = 无法判定语句类型。保守方向是「不采集」：对 DML 发 EXPLAIN 只会换来 1142。
-            // 不在这里单独计数：「SQL 无法解析」的正确归口是 filter 层的 parseFail，
-            // 该 SQL 根本走不到采集；这里只让它落入 planNonSelectSkipped 的合并口径。
+    static boolean allStatementsAreSelect(List<SQLStatement> statements) {
+        if (statements.isEmpty()) {
             return false;
         }
+        for (SQLStatement statement : statements) {
+            if (!(statement instanceof SQLSelectStatement)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -116,23 +174,6 @@ final class PlanAdmission {
             return false;
         }
         return request.sql() != null && !request.sql().trim().isEmpty();
-    }
-
-    /**
-     * 方言是否受支持（{@code mysql} / {@code mariadb}）。
-     *
-     * <p>不支持时打<b>一次性</b> WARN 并返回 false；「只打一次」的并发保证在
-     * {@link PlanFailureDiagnostics#warnUnsupportedDialectOnce(String)}。</p>
-     *
-     * @param dialect 配置的方言
-     * @return true=受支持
-     */
-    boolean isSupportedDialect(String dialect) {
-        if (DIALECT_MYSQL.equals(dialect) || DIALECT_MARIADB.equals(dialect)) {
-            return true;
-        }
-        diagnostics.warnUnsupportedDialectOnce(dialect);
-        return false;
     }
 
     /**

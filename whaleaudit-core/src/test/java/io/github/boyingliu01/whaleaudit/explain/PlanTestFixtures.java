@@ -99,6 +99,23 @@ final class PlanTestFixtures {
     }
 
     /**
+     * 造一条 PG {@code EXPLAIN (FORMAT JSON)} 的结果行。
+     *
+     * <p>与 MySQL 的 {@link #row} 形状不同：PG 的结果集<b>只有一列</b>
+     * （{@code QUERY PLAN}），整棵计划树以 JSON 文本放在这一格里。
+     * 用同一个 {@code row(...)} 造不出这个形状 —— 那正是「按表格式读 PG 的 JSON」
+     * 这类串味 bug 的来源，因此形状必须分开造。</p>
+     *
+     * @param json {@code QUERY PLAN} 列的 JSON 文本
+     * @return 单列映射（列名 → JSON 文本）
+     */
+    static Map<String, String> pgRow(String json) {
+        Map<String, String> columns = new LinkedHashMap<String, String>();
+        columns.put("QUERY PLAN", json);
+        return Collections.unmodifiableMap(columns);
+    }
+
+    /**
      * 造一个「什么都不会失败」的 Provider：每次 borrow 返回一条新连接，记录借用次数与
      * 每条连接的关闭次数。
      */
@@ -133,11 +150,42 @@ final class PlanTestFixtures {
     static Connection connection(List<Map<String, String>> rows, boolean closeFails, int explainErrorCode,
                                  List<FakeStatement> statements, AtomicInteger closeCount,
                                  List<String> executedSql, List<Boolean> markedAtExec) {
+        return connection(rows, closeFails, explainErrorCode, statements, closeCount,
+                executedSql, markedAtExec, null);
+    }
+
+    /**
+     * 造一个假连接，并记录 {@code setQueryTimeout} 的调用（ADR-005）。
+     *
+     * @param queryTimeouts 记录被设置过的超时秒数；可为 null（不记录）
+     * @return 假 Connection
+     */
+    static Connection connection(List<Map<String, String>> rows, boolean closeFails, int explainErrorCode,
+                                 List<FakeStatement> statements, AtomicInteger closeCount,
+                                 List<String> executedSql, List<Boolean> markedAtExec,
+                                 List<Integer> queryTimeouts) {
+        return connection(rows, closeFails, explainErrorCode, statements, closeCount,
+                executedSql, markedAtExec, queryTimeouts, "42000", false);
+    }
+
+    /**
+     * 造一个假连接，并控制 EXPLAIN 失败时的异常形态（ADR-005 / 设计 §5.1 失败分类表）。
+     *
+     * @param queryTimeouts      记录被设置过的超时秒数；可为 null（不记录）
+     * @param explainSqlState    EXPLAIN 抛出的 SQLException 的 SQLState
+     * @param explainThrowsRuntime true=抛 RuntimeException 而非 SQLException
+     * @return 假 Connection
+     */
+    static Connection connection(List<Map<String, String>> rows, boolean closeFails, int explainErrorCode,
+                                 List<FakeStatement> statements, AtomicInteger closeCount,
+                                 List<String> executedSql, List<Boolean> markedAtExec,
+                                 List<Integer> queryTimeouts, String explainSqlState,
+                                 boolean explainThrowsRuntime) {
         return (Connection) Proxy.newProxyInstance(
                 PlanTestFixtures.class.getClassLoader(),
                 new Class<?>[] {Connection.class},
                 new ConnectionHandler(rows, closeFails, explainErrorCode, statements, closeCount,
-                        executedSql, markedAtExec));
+                        executedSql, markedAtExec, queryTimeouts, explainSqlState, explainThrowsRuntime));
     }
 
     /** 造一条可直接喂给采集器的请求（SELECT，摘要为真实 sha256）。 */
@@ -229,11 +277,18 @@ final class PlanTestFixtures {
         /** EXPLAIN 执行时抛出的 SQLException 错误码（0 = 不抛）。 */
         private volatile int explainErrorCode = 0;
 
+        /** EXPLAIN 执行时抛出的 SQLException 的 SQLState（默认 42000 = 通用语法错）。 */
+        private volatile String explainSqlState = "42000";
+
+        /** EXPLAIN 是否抛非 SQLException 的 RuntimeException（模拟驱动/解析器缺陷）。 */
+        private volatile boolean explainThrowsRuntime;
+
         private final AtomicInteger borrowCount = new AtomicInteger();
         private final AtomicInteger closeCount = new AtomicInteger();
         private final List<FakeStatement> statements = Collections.synchronizedList(new ArrayList<FakeStatement>());
         private final List<String> executedSql = Collections.synchronizedList(new ArrayList<String>());
         private final List<Boolean> markedAtExec = Collections.synchronizedList(new ArrayList<Boolean>());
+        private final List<Integer> queryTimeouts = Collections.synchronizedList(new ArrayList<Integer>());
 
         @Override
         public Connection borrow() throws SQLException {
@@ -248,7 +303,7 @@ final class PlanTestFixtures {
                 throw new SQLException("池耗尽（假）", "08001", borrowErrorCode);
             }
             return connection(rows, closeFails, explainErrorCode, statements, closeCount,
-                    executedSql, markedAtExec);
+                    executedSql, markedAtExec, queryTimeouts, explainSqlState, explainThrowsRuntime);
         }
 
         FakeProvider rows(List<Map<String, String>> newRows) {
@@ -283,6 +338,31 @@ final class PlanTestFixtures {
             return this;
         }
 
+        /**
+         * 指定 EXPLAIN 抛出的 SQLException 的 SQLState（PG 的权限拒绝靠它识别）。
+         *
+         * @param sqlState 五位 SQLState（如 {@code 42501}）
+         * @return 本 Provider
+         */
+        FakeProvider explainSqlState(String sqlState) {
+            this.explainSqlState = sqlState;
+            return this;
+        }
+
+        /**
+         * 让 EXPLAIN 抛非 SQLException 的 RuntimeException（模拟驱动/解析器缺陷）。
+         *
+         * <p>这条路径必须能单独注入：它是 {@code UNEXPECTED} 分类的唯一来源，
+         * 而 {@code UNEXPECTED} 又只能靠「异常类型不是 SQLException」才走到 ——
+         * 用 SQLException 注入永远测不到它。</p>
+         *
+         * @return 本 Provider
+         */
+        FakeProvider explainThrowsRuntime() {
+            this.explainThrowsRuntime = true;
+            return this;
+        }
+
         int borrowCount() {
             return borrowCount.get();
         }
@@ -297,6 +377,11 @@ final class PlanTestFixtures {
 
         List<Boolean> markedAtExec() {
             return new ArrayList<Boolean>(markedAtExec);
+        }
+
+        /** 被设置过的查询超时秒数（按调用顺序；未设置过则为空列表）。 */
+        List<Integer> queryTimeouts() {
+            return new ArrayList<Integer>(queryTimeouts);
         }
     }
 
@@ -330,11 +415,16 @@ final class PlanTestFixtures {
         private final AtomicInteger closeCount;
         private final List<String> executedSql;
         private final List<Boolean> markedAtExec;
+        private final List<Integer> queryTimeouts;
+        private final String explainSqlState;
+        private final boolean explainThrowsRuntime;
         private final AtomicBoolean closed = new AtomicBoolean(false);
 
         ConnectionHandler(List<Map<String, String>> rows, boolean closeFails, int explainErrorCode,
                           List<FakeStatement> statements, AtomicInteger closeCount,
-                          List<String> executedSql, List<Boolean> markedAtExec) {
+                          List<String> executedSql, List<Boolean> markedAtExec,
+                          List<Integer> queryTimeouts, String explainSqlState,
+                          boolean explainThrowsRuntime) {
             this.rows = rows;
             this.closeFails = closeFails;
             this.explainErrorCode = explainErrorCode;
@@ -342,6 +432,9 @@ final class PlanTestFixtures {
             this.closeCount = closeCount;
             this.executedSql = executedSql;
             this.markedAtExec = markedAtExec;
+            this.queryTimeouts = queryTimeouts;
+            this.explainSqlState = explainSqlState;
+            this.explainThrowsRuntime = explainThrowsRuntime;
         }
 
         @Override
@@ -387,7 +480,8 @@ final class PlanTestFixtures {
             return (Statement) Proxy.newProxyInstance(
                     PlanTestFixtures.class.getClassLoader(),
                     new Class<?>[] {Statement.class},
-                    new StatementHandler(rows, explainErrorCode, statements, executedSql, markedAtExec));
+                    new StatementHandler(rows, explainErrorCode, statements, executedSql, markedAtExec,
+                            queryTimeouts, explainSqlState, explainThrowsRuntime));
         }
     }
 
@@ -399,15 +493,23 @@ final class PlanTestFixtures {
         private final List<FakeStatement> statements;
         private final List<String> executedSql;
         private final List<Boolean> markedAtExec;
+        private final List<Integer> queryTimeouts;
+        private final String explainSqlState;
+        private final boolean explainThrowsRuntime;
         private boolean closed;
 
         StatementHandler(List<Map<String, String>> rows, int explainErrorCode, List<FakeStatement> statements,
-                         List<String> executedSql, List<Boolean> markedAtExec) {
+                         List<String> executedSql, List<Boolean> markedAtExec,
+                         List<Integer> queryTimeouts, String explainSqlState,
+                         boolean explainThrowsRuntime) {
             this.rows = rows;
             this.explainErrorCode = explainErrorCode;
             this.statements = statements;
             this.executedSql = executedSql;
             this.markedAtExec = markedAtExec;
+            this.queryTimeouts = queryTimeouts;
+            this.explainSqlState = explainSqlState;
+            this.explainThrowsRuntime = explainThrowsRuntime;
         }
 
         @Override
@@ -420,6 +522,13 @@ final class PlanTestFixtures {
             if ("executeQuery".equals(name)) {
                 executeQuery((String) args[0]);
                 return resultSetProxy(rows);
+            }
+            if ("setQueryTimeout".equals(name)) {
+                // ADR-005：采集器只在配置了正数超时时才调它；记录下来供断言「设了/没设」
+                if (queryTimeouts != null) {
+                    queryTimeouts.add((Integer) args[0]);
+                }
+                return null;
             }
             return objectMethod(proxy, name, args);
         }
@@ -452,8 +561,11 @@ final class PlanTestFixtures {
             executedSql.add(sql);
             markedAtExec.add(io.github.boyingliu01.whaleaudit.probe.InternalSqlMarker.isInternalSql());
             statements.add(new FakeStatement(sql, closed));
+            if (explainThrowsRuntime) {
+                throw new IllegalStateException("假 EXPLAIN 抛非 SQLException（模拟驱动缺陷）");
+            }
             if (explainErrorCode > 0) {
-                throw new SQLException("假 EXPLAIN 失败", "42000", explainErrorCode);
+                throw new SQLException("假 EXPLAIN 失败", explainSqlState, explainErrorCode);
             }
         }
     }
@@ -641,6 +753,21 @@ final class PlanTestFixtures {
         @Override
         public void planSqlUnavailable(long delta) {
             events.add("planSqlUnavailable:" + delta);
+        }
+
+        @Override
+        public void planMultiStatementSkipped(long delta) {
+            events.add("planMultiStatementSkipped:" + delta);
+        }
+
+        @Override
+        public void planDialectMismatch(long delta) {
+            events.add("planDialectMismatch:" + delta);
+        }
+
+        @Override
+        public void planQueryTimeoutInvalid(long delta) {
+            events.add("planQueryTimeoutInvalid:" + delta);
         }
 
         @Override

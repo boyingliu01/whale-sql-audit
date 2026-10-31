@@ -29,8 +29,17 @@ public interface PlanSkipMXBean {
     /** 非 SELECT 语句被跳过的次数（只对 SELECT 采集计划）。 */
     long getNonSelectSkipped();
 
+    /** PostgreSQL 多语句被跳过的次数（{@code EXPLAIN (FORMAT JSON)} 只接受单语句）。 */
+    long getMultiStatementSkipped();
+
     /** SQL 取不到摘要（{@code sqlDigest} 为空）的次数。 */
     long getSqlUnavailable();
+
+    /** 显式方言与 {@code dbtype} 冲突的次数（配置问题，每实例 × 数据源一次）。 */
+    long getDialectMismatch();
+
+    /** 查询超时配置非法的次数（配置问题，每实例一次）。 */
+    long getQueryTimeoutInvalid();
 
     /** 按失败分类的计数（键 = {@link PlanCollector.FailureKind} 名字）。 */
     Map<String, Long> getFailedByKind();

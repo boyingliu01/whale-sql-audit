@@ -20,7 +20,10 @@ final class PlanDiagnosticsCounters {
     private final AtomicLong rateLimited = new AtomicLong();
     private final AtomicLong unsupportedDialect = new AtomicLong();
     private final AtomicLong nonSelectSkipped = new AtomicLong();
+    private final AtomicLong multiStatementSkipped = new AtomicLong();
     private final AtomicLong sqlUnavailable = new AtomicLong();
+    private final AtomicLong dialectMismatch = new AtomicLong();
+    private final AtomicLong queryTimeoutInvalid = new AtomicLong();
     private final AtomicLong downgraded = new AtomicLong();
     private final AtomicLong ruleViolations = new AtomicLong();
 
@@ -40,8 +43,20 @@ final class PlanDiagnosticsCounters {
         nonSelectSkipped.addAndGet(delta);
     }
 
+    void addMultiStatementSkipped(long delta) {
+        multiStatementSkipped.addAndGet(delta);
+    }
+
     void addSqlUnavailable(long delta) {
         sqlUnavailable.addAndGet(delta);
+    }
+
+    void addDialectMismatch(long delta) {
+        dialectMismatch.addAndGet(delta);
+    }
+
+    void addQueryTimeoutInvalid(long delta) {
+        queryTimeoutInvalid.addAndGet(delta);
     }
 
     /**
@@ -71,8 +86,20 @@ final class PlanDiagnosticsCounters {
         return nonSelectSkipped.get();
     }
 
+    long multiStatementSkipped() {
+        return multiStatementSkipped.get();
+    }
+
     long sqlUnavailable() {
         return sqlUnavailable.get();
+    }
+
+    long dialectMismatch() {
+        return dialectMismatch.get();
+    }
+
+    long queryTimeoutInvalid() {
+        return queryTimeoutInvalid.get();
     }
 
     long downgraded() {

@@ -88,8 +88,24 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         return buildCollector(provider, ExplainConfig.builder().build());
     }
 
+    /**
+     * 造采集器：有效方言由「配置 + dbType」<b>走真实解析路径</b>得出（ADR-004）。
+     *
+     * <p>为什么不直接 {@code EffectiveDialect.of(...)}：方言冲突的判定规则
+     * （显式优先、mariadb 归一、dbtype=other 不判冲突）都住在
+     * {@code EffectiveDialect.resolve} 里。测试若绕过它，就等于把这些规则
+     * 从验证范围里摘掉了 —— 用例通过而线上行为未必如此。</p>
+     */
     private PlanCollector buildCollector(PlanTestFixtures.FakeProvider provider, ExplainConfig config) {
-        return new PlanCollector(config, provider, new ExplainPlanParser(), cache, memory, breaker, clock, metrics);
+        return buildCollector(provider, config, com.alibaba.druid.DbType.mysql);
+    }
+
+    private PlanCollector buildCollector(PlanTestFixtures.FakeProvider provider, ExplainConfig config,
+                                         com.alibaba.druid.DbType dbType) {
+        EffectiveDialect dialect = EffectiveDialect.resolve(config, dbType);
+        return new PlanCollector(config, provider, dialect.isPostgresql()
+                ? new PostgresExplainPlanParser() : new ExplainPlanParser(),
+                cache, memory, breaker, clock, metrics, dialect);
     }
 
     private static long warnCount(ListAppender<ILoggingEvent> appender) {
@@ -257,11 +273,11 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     // ==================================================================
 
     @Test
-    @DisplayName("★ dialect=postgresql：不采集、不借连接、计 planUnsupportedDialect、仅一次 WARN")
+    @DisplayName("★ dialect=oracle：不采集、不借连接、计 planUnsupportedDialect、仅一次 WARN")
     void unsupportedDialectIsNotCollected() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
-        ExplainConfig pgConfig = ExplainConfig.builder().dialect("postgresql").build();
-        PlanCollector collector = buildCollector(provider, pgConfig);
+        ExplainConfig oracleConfig = ExplainConfig.builder().dialect("oracle").build();
+        PlanCollector collector = buildCollector(provider, oracleConfig);
 
         // 三条不同 SQL：方言判定发生在缓存查询<b>之前</b>，三条都该被计为「方言不支持」。
         // 若方言判定被挪到缓存之后，只数一次会掩盖问题；用不同 SQL 保证各自都走到判定点。
@@ -273,7 +289,20 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         assertThat(metrics.deltaOf("planUnsupportedDialect")).isEqualTo(3L);
         assertThat(warnCount(logAppender)).isEqualTo(1L);
         assertThat(collector.isUnsupportedDialectWarned()).isTrue();
-        assertThat(logAppender.list.get(0).getFormattedMessage()).contains("postgresql");
+        assertThat(logAppender.list.get(0).getFormattedMessage()).contains("oracle");
+    }
+
+    @Test
+    @DisplayName("★ dialect=postgresql：一等公民，正常采集（不再判为不支持）")
+    void postgresqlDialectIsCollected() {
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
+        ExplainConfig pgConfig = ExplainConfig.builder().dialect("postgresql").build();
+
+        buildCollector(provider, pgConfig).collect(PlanTestFixtures.selectRequest(SELECT_SQL));
+
+        assertThat(provider.borrowCount()).as("PG 是支持方言，应真的去采集").isEqualTo(1);
+        assertThat(metrics.deltaOf("planUnsupportedDialect")).isZero();
+        assertThat(warnCount(logAppender)).as("支持的方言不应告警").isZero();
     }
 
     @Test
@@ -522,25 +551,28 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
         ExplainConfig config = ExplainConfig.builder().build();
         ExplainPlanParser parser = new ExplainPlanParser();
+        EffectiveDialect dialect = EffectiveDialect.of(EffectiveDialect.MYSQL);
 
-        assertThatCode(() -> new PlanCollector(config, provider, parser, cache, memory, breaker, clock, null))
+        assertThatCode(() -> new PlanCollector(config, provider, parser, cache, memory, breaker, clock, null, dialect))
                 .as("metrics 为 null 时回落 noop（不是必需项）")
                 .doesNotThrowAnyException();
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(null, provider, parser, cache, memory, breaker, clock, metrics));
+                () -> new PlanCollector(null, provider, parser, cache, memory, breaker, clock, metrics, dialect));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(config, null, parser, cache, memory, breaker, clock, metrics));
+                () -> new PlanCollector(config, null, parser, cache, memory, breaker, clock, metrics, dialect));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(config, provider, null, cache, memory, breaker, clock, metrics));
+                () -> new PlanCollector(config, provider, null, cache, memory, breaker, clock, metrics, dialect));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(config, provider, parser, null, memory, breaker, clock, metrics));
+                () -> new PlanCollector(config, provider, parser, null, memory, breaker, clock, metrics, dialect));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(config, provider, parser, cache, null, breaker, clock, metrics));
+                () -> new PlanCollector(config, provider, parser, cache, null, breaker, clock, metrics, dialect));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(config, provider, parser, cache, memory, null, clock, metrics));
+                () -> new PlanCollector(config, provider, parser, cache, memory, null, clock, metrics, dialect));
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new PlanCollector(config, provider, parser, cache, memory, breaker, null, metrics));
+                () -> new PlanCollector(config, provider, parser, cache, memory, breaker, null, metrics, dialect));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new PlanCollector(config, provider, parser, cache, memory, breaker, clock, metrics, null));
     }
 
     @Test
@@ -554,15 +586,16 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     }
 
     @Test
-    @DisplayName("失败分类是 SQLException 的确定性函数（1044/1142 vs 其他）")
+    @DisplayName("失败分类是 SQLException 的确定性函数（MySQL：1044/1142 vs 其他）")
     void classifyIsDeterministic() {
-        assertThat(PlanCollector.classify(new SQLException("x", "42000", 1044)))
+        EffectiveDialect mysql = EffectiveDialect.of(EffectiveDialect.MYSQL);
+        assertThat(PlanCollector.classify(new SQLException("x", "42000", 1044), mysql))
                 .isEqualTo(PlanCollector.FailureKind.PERMISSION_DENIED);
-        assertThat(PlanCollector.classify(new SQLException("x", "42000", 1142)))
+        assertThat(PlanCollector.classify(new SQLException("x", "42000", 1142), mysql))
                 .isEqualTo(PlanCollector.FailureKind.PERMISSION_DENIED);
-        assertThat(PlanCollector.classify(new SQLException("x", "42000", 1143)))
+        assertThat(PlanCollector.classify(new SQLException("x", "42000", 1143), mysql))
                 .isEqualTo(PlanCollector.FailureKind.COLLECT_ERROR);
-        assertThat(PlanCollector.classify(new SQLException("x")))
+        assertThat(PlanCollector.classify(new SQLException("x"), mysql))
                 .isEqualTo(PlanCollector.FailureKind.COLLECT_ERROR);
     }
 }
