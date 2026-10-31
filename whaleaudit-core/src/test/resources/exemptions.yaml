@@ -1491,6 +1491,11 @@
   reason: "PG 模式执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
   reviewBy: "2027-10-31"
 
+- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "引擎能力探测失败即视为「本次环境不能执行 EXPLAIN (FORMAT JSON)」，探测本身不得打断整轮验证"
+  reviewBy: "2027-11-01"
+
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
   rule: "CloseResource"
   reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"

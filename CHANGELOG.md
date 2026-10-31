@@ -99,6 +99,13 @@ All notable changes to whaleAudit will be documented in this file.
   改为 `被测版本 0.7.0`（它标的是「被测版本」，随发布版本走）。
   MySQL 模式其余输出（汇总行、成功明细、局限说明、退出码）逐字不变；
   若有脚本按首行做版本断言，需同步更新该字符串。
+- **非功能性变更（需下游知悉）**：计划采集的**周期汇总日志行**新增四个计数字段
+  （`dialectMismatch` / `multiStatement` / `queryTimeoutInvalid` /
+  `timeoutGuardrailDisabled`）。该行是诊断日志（`INFO` 级、logger 名不在
+  `whale.audit.*` 下），0.6.x 本就以「按需追加跳过类计数器」的方式演进
+  （`unsupportedDialect` / `nonSelect` / `sqlUnavailable` 即 0.6.1 已有字段）；
+  审计判定结果、JMX 属性名与 `ObjectName` 均不变，仅日志文本变宽。
+  若有日志采集规则按该行的字段数或顺序解析，需同步更新。
 
 ### 修复：真实工程接入时暴露的三处干扰信号
 - `dbType 探测不匹配` 日志级别 `ERROR` → `WARN`。原实现用 ERROR 输出一条明写

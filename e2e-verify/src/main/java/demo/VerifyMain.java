@@ -612,20 +612,28 @@ public final class VerifyMain {
      * PG 模式阶段四：执行计划采集。
      *
      * <p><b>这里断言的是「诚实失败」而不是「采集成功」</b>：PG 的采集语句是
-     * {@code EXPLAIN (FORMAT JSON) <sql>}，而 H2 的 PostgreSQL 兼容模式<b>不支持</b>
-     * 该语法（实测报语法错）。所以在这个环境下唯一诚实的结论是：采集链路<b>确实
-     * 尝试过</b>（采样数 &gt; 0）、失败<b>被计数</b>（Failed &gt; 0）、<b>没有假成功</b>
-     *（Succeeded = 0），且业务 SQL 照常执行成功（fail-open）。</p>
+     * {@code EXPLAIN (FORMAT JSON) <sql>}，而当前环境的引擎（H2 的 PostgreSQL 兼容模式）
+     * <b>不支持</b>该语法（实测报语法错）。所以在这个环境下唯一诚实的结论是：采集链路
+     * <b>确实尝试过</b>（采样数 &gt; 0）、失败<b>被计数</b>（Failed &gt; 0）、
+     * <b>没有假成功</b>（Succeeded = 0），且业务 SQL 照常执行成功（fail-open）。</p>
+     *
+     * <p>「引擎支不支持」由 {@link #supportsExplainFormatJson()} 当场探测，不写死版本：
+     * 引擎一旦支持该语法，期望值随之切到「采集成功」，而不是让断言假红。</p>
      *
      * <p>真实 PostgreSQL 上的采集成功路径由 docs/验证清单-真实PG-2026-10-31.md 覆盖
      * （M2-F 切片），本程序无法替代真机验证。</p>
      */
     private static void runPgPlanSuite(DataSource ds) {
         final int repeat = 15;
+        boolean explainJsonSupported = supportsExplainFormatJson();
         PgOrderDao dao = new PgOrderDao(ds);
         out("  （预期：同一 SQL 累计执行 " + repeat + " 次 > 采样阈值 10，"
-                + "ExplainSidecar 应发生采样；H2 不支持 EXPLAIN (FORMAT JSON)，"
-                + "故期望「尝试过 + 诚实计失败 + 业务不受影响」）");
+                + "ExplainSidecar 应发生采样；"
+                + (explainJsonSupported
+                        ? "引擎支持 EXPLAIN (FORMAT JSON)，故期望「采集成功」"
+                        : "本次环境不能执行 EXPLAIN (FORMAT JSON)（引擎不支持或探测失败），"
+                            + "故期望「尝试过 + 诚实计失败 + 业务不受影响」")
+                + "）");
         out("");
 
         int executed = 0;
@@ -644,7 +652,42 @@ public final class VerifyMain {
                 + (executed < repeat ? "（目标 " + repeat + " 次，第 " + (executed + 1) + " 次异常中断）" : ""));
         awaitQuiescence();
         dumpJmx();
-        assertPgPlanCollection();
+        assertPgPlanCollection(explainJsonSupported);
+    }
+
+    /**
+     * 探测当前引擎是否支持 {@code EXPLAIN (FORMAT JSON)}。
+     *
+     * <p><b>为什么必须探测而不是写死「H2 不支持」</b>：断言的期望值依赖引擎能力，
+     * 而引擎能力会随版本变。把「H2 2.2.224 不支持」写进断言，等于把一个版本事实
+     * 钉成契约——H2 一旦支持了该语法，断言就会假红，而红的理由其实是「环境变好了」。
+     * 探测把期望值从「版本假设」改成「能力事实」。</p>
+     *
+     * <p><b>为什么用独立的裸连接</b>：探测语句若走审计数据源，会被 whaleAudit
+     * 当成业务 SQL 审计一遍，污染本轮的规则命中集合（合规对照用例要求零命中）。
+     * 裸连接绕开 filter，只回答「引擎认不认这个语法」。连接用<b>默认凭据</b>：
+     * 这是内存库，凭据为空是引擎的出厂状态，探测只需要一个能执行语句的会话。</p>
+     *
+     * @return true=引擎支持该语法（采集应当成功）
+     */
+    private static boolean supportsExplainFormatJson() {
+        String url = "jdbc:h2:mem:verify-pg-probe-" + System.nanoTime() + ";MODE=PostgreSQL";
+        try {
+            Connection conn = java.sql.DriverManager.getConnection(url);
+            try {
+                Statement st = conn.createStatement();
+                try {
+                    st.execute("EXPLAIN (FORMAT JSON) SELECT 1");
+                    return true;
+                } finally {
+                    st.close();
+                }
+            } finally {
+                conn.close();
+            }
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 探测失败即「不能执行该语法」，不得让探测本身打断验证
+            return false;
+        }
     }
 
     /**
@@ -652,23 +695,61 @@ public final class VerifyMain {
      *
      * <p>「方言未被误判」这条最关键：若 PG 方言没被识别（回落 mysql 或判为不支持），
      * 就会看到 {@code UnsupportedDialect > 0} 或「采样数为 0」——那说明 PG 支持是假的。</p>
+     *
+     * <p>期望值按<b>引擎能力</b>分两支（不是按引擎版本写死）：引擎支持
+     * {@code EXPLAIN (FORMAT JSON)} 时断言「采集成功」；不支持时断言「尝试过 + 失败被
+     * 诚实计数 + 没有假成功」。两支都必须满足「方言未被误判」与「采样发生」，
+     * 差别只在成功/失败的分布。</p>
+     *
+     * @param explainJsonSupported 引擎是否支持 {@code EXPLAIN (FORMAT JSON)}
      */
-    private static void assertPgPlanCollection() {
+    private static void assertPgPlanCollection(boolean explainJsonSupported) {
         long submitted = readAttr(DS_ID_PG, "Submitted");
         long sampled = readAttr(DS_ID_PG, "Sampled");
         long succeeded = readAttr(DS_ID_PG, "Succeeded");
         long failed = readAttr(DS_ID_PG, "Failed");
         long unsupported = readAttr(DS_ID_PG, "UnsupportedDialect");
-        boolean ok = submitted > 0 && sampled > 0 && failed > 0 && succeeded == 0 && unsupported == 0;
+        boolean ok = pgPlanOk(explainJsonSupported, submitted, sampled, succeeded, failed, unsupported);
         outf("  %-8s %-32s %s%n",
                 ok ? "[通过]" : "[失败!]",
                 "pg.plan.pipeline",
-                ok ? "Submitted=" + submitted + ", Sampled=" + sampled + ", Failed=" + failed
-                     + "（H2 不支持 EXPLAIN (FORMAT JSON)，失败被诚实计数，业务 SQL 未受影响）"
-                   : "期望 Submitted>0 且 Sampled>0 且 Failed>0 且 Succeeded=0 且 UnsupportedDialect=0，"
-                     + "实际 Submitted=" + submitted + ", Sampled=" + sampled + ", Succeeded=" + succeeded
-                     + ", Failed=" + failed + ", UnsupportedDialect=" + unsupported);
+                pgPlanMessage(ok, explainJsonSupported, submitted, sampled, succeeded, failed, unsupported));
         AGGREGATOR.recordAssertion("pg.plan.pipeline", ok);
+    }
+
+    /**
+     * 采集链路的期望判定（按引擎能力分两支）。
+     *
+     * <p>两支的共同底座是「提交过 + 采样过 + 方言未被误判」；差别只在
+     * 成功/失败的分布：引擎能执行该语法就应成功，不能就应失败被计数且没有假成功。</p>
+     */
+    private static boolean pgPlanOk(boolean explainJsonSupported, long submitted, long sampled,
+                                     long succeeded, long failed, long unsupported) {
+        if (explainJsonSupported) {
+            return submitted > 0 && sampled > 0 && succeeded > 0 && unsupported == 0;
+        }
+        return submitted > 0 && sampled > 0 && failed > 0 && succeeded == 0 && unsupported == 0;
+    }
+
+    /**
+     * 采集链路断言的说明文字：通过时给实测值，不通过时给期望与实测的对照。
+     */
+    private static String pgPlanMessage(boolean ok, boolean explainJsonSupported, long submitted, long sampled,
+                                        long succeeded, long failed, long unsupported) {
+        if (ok) {
+            if (explainJsonSupported) {
+                return "Submitted=" + submitted + ", Sampled=" + sampled + ", Succeeded=" + succeeded
+                        + "（引擎支持 EXPLAIN (FORMAT JSON)，采集成功）";
+            }
+            return "Submitted=" + submitted + ", Sampled=" + sampled + ", Failed=" + failed
+                    + "（本次环境不能执行 EXPLAIN (FORMAT JSON)：引擎不支持或探测失败，"
+                    + "失败被诚实计数，业务 SQL 未受影响）";
+        }
+        String expectation = explainJsonSupported
+                ? "Submitted>0 且 Sampled>0 且 Succeeded>0 且 UnsupportedDialect=0"
+                : "Submitted>0 且 Sampled>0 且 Failed>0 且 Succeeded=0 且 UnsupportedDialect=0";
+        return "期望 " + expectation + "，实际 Submitted=" + submitted + ", Sampled=" + sampled
+                + ", Succeeded=" + succeeded + ", Failed=" + failed + ", UnsupportedDialect=" + unsupported;
     }
 
     /**
