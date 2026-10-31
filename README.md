@@ -146,6 +146,7 @@ druid.validation-query=SELECT 1
 | [设计-执行计划慢SQL审计](docs/设计-执行计划慢SQL审计-2026-10-22.md) | 0.4 执行计划能力的完整设计 |
 | [设计-SQL归因与染色](docs/设计-SQL染色归因-2026-10-26.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
 | [设计-PostgreSQL 支持](docs/plans/2026-10-31-postgresql-support-design.md) | 0.7 PostgreSQL 支持的完整设计（方言矩阵、RETURNING/dollar-quote 口径、染色锚点、计划链路 M2 设计） |
+| [验证记录-PostgreSQL M1](docs/验证记录-PostgreSQL-M1-2026-10-31.md) | 0.7 M1 静态能力的实测验证记录（覆盖率棘轮实测值、门禁结论、已知环境缺陷） |
 | [社区分享-大厂慢SQL治理实践](docs/社区分享-大厂慢SQL治理实践-2026-10-26.md) | 腾讯/阿里/字节/京东/美团等 11 家公司的慢 SQL 治理方案调研，含横向对比与团队自查清单 |
 | [CONTEXT.md](CONTEXT.md) | 项目上下文与决策记录 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发、本地门禁怎么跑 |
