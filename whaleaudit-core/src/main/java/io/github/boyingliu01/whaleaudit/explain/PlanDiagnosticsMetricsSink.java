@@ -30,8 +30,35 @@ public interface PlanDiagnosticsMetricsSink {
     /** 非 SELECT 语句导致的跳过次数（HC-7）。 */
     void planNonSelectSkipped(long delta);
 
+    /**
+     * PostgreSQL 多语句导致的跳过次数（设计 §5.1）。
+     *
+     * <p>为什么单独计数而不并入 {@link #planNonSelectSkipped(long)}：PG 的
+     * {@code EXPLAIN (FORMAT JSON)} 只接受单语句，因此「多语句」在 PG 上是
+     * <b>必然失败</b>，而在 MySQL 上是合法形态。两者混在一起，运维会误以为
+     * 「业务 SQL 里有非 SELECT 语句」——而实际上只是多语句。</p>
+     */
+    void planMultiStatementSkipped(long delta);
+
     /** SQL 文本缺失/无法摘要导致的跳过次数。 */
     void planSqlUnavailable(long delta);
+
+    /**
+     * 显式方言与 {@code dbtype} 冲突的次数（ADR-004）。
+     *
+     * <p>与 {@link #planUnsupportedDialect(long)} 是<b>两件事</b>：那个说
+     * 「这个方言本项目采不了」，这个说「运维把方言配错了」。分开计数，
+     * 运维才能分别采取「换个库 / 改配置」两种行动。</p>
+     */
+    void planDialectMismatch(long delta);
+
+    /**
+     * 查询超时配置非法的次数（ADR-005）。
+     *
+     * <p>装配期一次性计数：非法值已回落为 0（驱动默认），采集行为正常，
+     * 但运维需要知道自己写错了一个键。</p>
+     */
+    void planQueryTimeoutInvalid(long delta);
 
     /** 单个请求的采集耗时（毫秒）；S5 用它维护固定桶直方图（P50/P95/P99/max）。 */
     void planCollectLatency(long millis);

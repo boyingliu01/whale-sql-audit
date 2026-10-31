@@ -1530,3 +1530,23 @@
   rule: "SQL_INJECTION_JDBC"
   reason: "executeQuery 实参只有两个编译期常量 EXPLAIN 语句，运行期外部输入仅连接串且不进 SQL 文本"
   reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/EffectiveDialectTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanAdmissionPgTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorPgTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainH2PgIntegrationTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"

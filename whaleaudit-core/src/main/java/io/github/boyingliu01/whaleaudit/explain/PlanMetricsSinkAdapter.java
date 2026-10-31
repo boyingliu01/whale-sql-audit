@@ -132,8 +132,23 @@ final class PlanMetricsSinkAdapter implements PlanMetricsSink {
     }
 
     @Override
+    public void planMultiStatementSkipped(long delta) {
+        diagnostics.addMultiStatementSkipped(delta);
+    }
+
+    @Override
     public void planSqlUnavailable(long delta) {
         diagnostics.addSqlUnavailable(delta);
+    }
+
+    @Override
+    public void planDialectMismatch(long delta) {
+        diagnostics.addDialectMismatch(delta);
+    }
+
+    @Override
+    public void planQueryTimeoutInvalid(long delta) {
+        diagnostics.addQueryTimeoutInvalid(delta);
     }
 
     @Override

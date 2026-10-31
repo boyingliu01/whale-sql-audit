@@ -1,5 +1,6 @@
 package io.github.boyingliu01.whaleaudit.explain;
 
+import com.alibaba.druid.DbType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("默认配置（未显式启用）不可用，且不创建任何线程")
     void disabledByDefault() {
-        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), new Properties(), "ds-1");
+        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), new Properties(), "ds-1", DbType.mysql);
 
         assertThat(assembly.isAvailable()).isFalse();
         assertThat(assembly.getUnavailabilityReason()).isEqualTo("disabled");
@@ -59,7 +60,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("jdbcParams 为 null 时也能安全判定为关闭")
     void nullPropertiesIsSafe() {
-        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), null, "ds-1");
+        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), null, "ds-1", DbType.mysql);
 
         assertThat(assembly.isAvailable()).isFalse();
         assertThat(assembly.getUnavailabilityReason()).isEqualTo("disabled");
@@ -75,7 +76,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         // 关键：这里的对象完全没有 getConnection()，模拟 DataSourceProxy 接口本身
         Object proxyLikeDruidInterface = new Object();
 
-        assembly = PlanCollectorFactory.assemble(proxyLikeDruidInterface, enabledProps(), "ds-1");
+        assembly = PlanCollectorFactory.assemble(proxyLikeDruidInterface, enabledProps(), "ds-1", DbType.mysql);
 
         assertThat(assembly.isAvailable())
                 .as("DataSourceProxy 接口没有 getConnection()，必须判定为不可用而不是硬取")
@@ -88,7 +89,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("启用且数据源实现 javax.sql.DataSource 时装配成功")
     void dataSourceIsAccepted() {
-        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), enabledProps(), "ds-1");
+        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), enabledProps(), "ds-1", DbType.mysql);
 
         assertThat(assembly.isAvailable()).isTrue();
         assertThat(assembly.getSidecar()).isNotNull();
@@ -100,7 +101,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("dataSource 为 null 时不可用且不抛异常")
     void nullDataSourceIsSafe() {
-        assembly = PlanCollectorFactory.assemble(null, enabledProps(), "ds-1");
+        assembly = PlanCollectorFactory.assemble(null, enabledProps(), "ds-1", DbType.mysql);
 
         assertThat(assembly.isAvailable()).isFalse();
         assertThat(assembly.getUnavailabilityReason()).contains("null");
@@ -119,7 +120,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         props.setProperty(ExplainConfig.KEY_SAMPLE_THRESHOLD, "-5");
 
         assertThatCode(() -> {
-            assembly = PlanCollectorFactory.assemble(new FakeDataSource(), props, "ds-1");
+            assembly = PlanCollectorFactory.assemble(new FakeDataSource(), props, "ds-1", DbType.mysql);
         }).doesNotThrowAnyException();
         // 无论最终可用与否，都不得抛异常：装配是旁路能力
         assertThat(assembly).isNotNull();
@@ -128,8 +129,8 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("装配结果永不为 null")
     void assembleNeverReturnsNull() {
-        assertThat(PlanCollectorFactory.assemble(null, null, null)).isNotNull();
-        assertThat(PlanCollectorFactory.assemble(new Object(), new Properties(), "x")).isNotNull();
+        assertThat(PlanCollectorFactory.assemble(null, null, null, null)).isNotNull();
+        assertThat(PlanCollectorFactory.assemble(new Object(), new Properties(), "x", DbType.mysql)).isNotNull();
     }
 
     // ==================================================================
@@ -143,7 +144,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         props.setProperty(ExplainConfig.KEY_SAMPLE_THRESHOLD, "3");
         props.setProperty(ExplainConfig.KEY_QUEUE_SIZE, "17");
 
-        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), props, "ds-1");
+        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), props, "ds-1", DbType.mysql);
 
         assertThat(assembly.getSidecar().getConfig().getSampleThreshold()).isEqualTo(3);
         assertThat(assembly.getSidecar().getQueueCapacity()).isEqualTo(17);
@@ -152,7 +153,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("装配出的 metrics 未启用时也如实反映 enable 状态")
     void assembledMetricsReflectEnableFlag() {
-        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), enabledProps(), "ds-1");
+        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), enabledProps(), "ds-1", DbType.mysql);
 
         assertThat(assembly.getMetrics().isEnabled()).isTrue();
         assertThat(assembly.getMetrics().getDataSourceId()).isEqualTo("ds-1");
@@ -161,7 +162,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("关闭装配后 sidecar 不再采样（close 生效）")
     void closedSidecarStopsSampling() {
-        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), enabledProps(), "ds-1");
+        assembly = PlanCollectorFactory.assemble(new FakeDataSource(), enabledProps(), "ds-1", DbType.mysql);
         assertThat(assembly.isAvailable()).isTrue();
 
         assembly.getSidecar().close();

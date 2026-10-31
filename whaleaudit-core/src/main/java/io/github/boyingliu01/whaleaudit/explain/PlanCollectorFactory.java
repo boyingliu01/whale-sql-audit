@@ -1,5 +1,6 @@
 package io.github.boyingliu01.whaleaudit.explain;
 
+import com.alibaba.druid.DbType;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,13 +54,15 @@ public final class PlanCollectorFactory {
      * @param dataSource    Filter 收到的数据源对象（可能为 null）
      * @param jdbcParams    连接属性（可能为 null）
      * @param dataSourceId  数据源标识（用于日志与 ObjectName）
+     * @param dbType        数据源方言（可能为 null → 按 mysql 处理，见 ADR-004）
      * @return 装配结果，<b>永不返回 null 也永不抛异常</b>
      */
     @SuppressFBWarnings(value = "REC_CATCH_EXCEPTION",
             justification = "装配属于旁路能力，任何异常都必须降级为「不采集」而不是打断 Filter 初始化（HC-1 fail-open）")
-    public static Assembly assemble(Object dataSource, Properties jdbcParams, String dataSourceId) {
+    public static Assembly assemble(Object dataSource, Properties jdbcParams, String dataSourceId,
+                                    DbType dbType) {
         try {
-            return doAssemble(dataSource, jdbcParams, dataSourceId);
+            return doAssemble(dataSource, jdbcParams, dataSourceId, dbType);
         } catch (Exception e) {
             // 只捕 Exception（覆盖 RuntimeException）：Error 不在此兜底 ——
             // OutOfMemoryError / StackOverflowError 时再执行一遍装配逻辑只会掩盖真问题
@@ -70,7 +73,8 @@ public final class PlanCollectorFactory {
         }
     }
 
-    private static Assembly doAssemble(Object dataSource, Properties jdbcParams, String dataSourceId) {
+    private static Assembly doAssemble(Object dataSource, Properties jdbcParams, String dataSourceId,
+                                       DbType dbType) {
         ExplainConfig config = ExplainConfig.fromProperties(jdbcParams);
         if (!config.isEnabled()) {
             // 默认关闭：这是正常态，不是错误，不打 WARN
@@ -84,20 +88,30 @@ public final class PlanCollectorFactory {
             }
             return Assembly.unavailable("data-source-not-a-javax.sql.DataSource: " + typeOf(dataSource));
         }
-        return build(dataSource, config, dataSourceId);
+        return build(dataSource, config, dataSourceId, dbType);
     }
 
     /**
-     * 真正装配：建指标 → 建 provider/采集器 → 建旁路 → 启动。
+     * 真正装配：建指标 → 解析有效方言 → 报配置冲突 → 选解析器 → 建 provider/采集器 → 建旁路 → 启动。
      *
-     * <p>方言是否支持<b>不在这里判定</b>：那是采集侧（{@link PlanCollector}）的职责，
+     * <p><b>方言解析为什么在装配期</b>（ADR-004）：有效方言是实例级常量，
+     * 解析一次就能固定「采什么、怎么采、失败怎么分类」。副作用是两个配置类问题
+     * （方言冲突、超时非法）在此刻<b>各计一次、各告警一次</b> —— 因为 Druid 对每个
+     * Filter 实例的每个数据源只调用一次 {@code init}，无需额外的去重机制。</p>
+     *
+     * <p><b>方言是否支持不在这里判定</b>：那是采集侧（{@link PlanCollector}）的职责，
      * 它会对不支持的方言显式计 {@code planUnsupportedDialect} 并一次性 WARN（HC-4）。
      * 若这里也判一次，同一件事会出现两处真相，配置调整时容易只改一处。</p>
      */
-    private static Assembly build(Object dataSource, ExplainConfig config, String dataSourceId) {
+    private static Assembly build(Object dataSource, ExplainConfig config, String dataSourceId,
+                                  DbType dbType) {
         PlanMetrics metrics = new PlanMetrics(dataSourceId, config.isEnabled());
         metrics.register();
         metrics.startSummaryLog();
+
+        EffectiveDialect effectiveDialect = EffectiveDialect.resolve(config, dbType);
+        reportDialectMismatch(effectiveDialect, metrics);
+        reportInvalidQueryTimeout(config, metrics);
 
         NanoClock clock = new SystemNanoClock();
         ExplainConnectionProvider provider = new DataSourceConnectionProvider((DataSource) dataSource, config);
@@ -106,17 +120,77 @@ public final class PlanCollectorFactory {
         // 退避参数沿用设计 §3.3.1：初始 30s、上限 5min（不在 ExplainConfig 暴露，避免配置面过大）
         PlanCollectionCircuitBreaker breaker = new PlanCollectionCircuitBreaker(
                 clock, CIRCUIT_INITIAL_BACKOFF_MILLIS, CIRCUIT_MAX_BACKOFF_MILLIS);
-        PlanCollector collector = new PlanCollector(config, provider, new ExplainPlanParser(),
-                cache, memory, breaker, clock, metrics);
+        PlanCollector collector = new PlanCollector(config, provider, parserFor(effectiveDialect),
+                cache, memory, breaker, clock, metrics, effectiveDialect);
 
         ExplainSidecar sidecar = new ExplainSidecar(config, collector, clock, metrics);
         sidecar.start();
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit 计划采集已启用: dialect={}, threshold={}, rateLimit={}/s, queue={}",
-                    config.getDialect(), config.getSampleThreshold(), config.getRateLimitPerSecond(),
+                    effectiveDialect.effective(), config.getSampleThreshold(), config.getRateLimitPerSecond(),
                     config.getQueueSize());
         }
         return Assembly.available(sidecar, metrics);
+    }
+
+    /**
+     * 按有效方言选计划解析器。
+     *
+     * <p>只有两种实现：MySQL 表格式解析器与 PostgreSQL JSON 解析器。
+     * 选错的后果不是「解析不出计划」而是「解析出错误的计划」——
+     * 例如把 PG 的 JSON 文本当表格式按列名取值，会得到一堆空值，
+     * 被误读成「没有走索引」。因此这里的分派必须与 EXPLAIN 前缀严格对应
+     * （两者都在 {@link EffectiveDialect} 上）。</p>
+     *
+     * @param dialect 有效方言
+     * @return 解析器，永不为 null
+     */
+    private static PlanParser parserFor(EffectiveDialect dialect) {
+        return dialect.isPostgresql() ? new PostgresExplainPlanParser() : new ExplainPlanParser();
+    }
+
+    /**
+     * 报告「显式方言与 dbtype 冲突」（ADR-004）。
+     *
+     * <p>冲突时<b>仍以显式配置为准</b>继续采集：运维写了这个值，多半是刻意的
+     * （例如经过网关改写后 dbtype 探测不准）。但必须告警 —— 否则采集会以
+     * 「与实际库不符的方言」进行，得出无法解释的结果。</p>
+     *
+     * <p>计数口径：每 Filter 实例 × 每数据源 +1（装配期只执行一次）。</p>
+     *
+     * @param dialect 有效方言
+     * @param metrics 指标
+     */
+    private static void reportDialectMismatch(EffectiveDialect dialect, PlanMetrics metrics) {
+        if (!dialect.isMismatch()) {
+            return;
+        }
+        metrics.planDialectMismatch(1L);
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit 计划采集方言配置冲突：显式 {} 与数据源 dbType {} 不一致，"
+                    + "已按显式配置采集（若与实际不符请修正配置）",
+                    dialect.explicitDialect(), dialect.dbTypeKind());
+        }
+    }
+
+    /**
+     * 报告「查询超时配置非法」（ADR-005）。
+     *
+     * <p>非法值已回落为 0（驱动默认），采集行为正常，但运维需要知道自己写错了一个键。
+     * 未配置时<b>不计数、不告警</b>，因此日志能区分「没写」与「写错了」。</p>
+     *
+     * @param config  采集配置
+     * @param metrics 指标
+     */
+    private static void reportInvalidQueryTimeout(ExplainConfig config, PlanMetrics metrics) {
+        if (!config.isQueryTimeoutInvalid()) {
+            return;
+        }
+        metrics.planQueryTimeoutInvalid(1L);
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("whale.audit.explain.query-timeout-seconds 非法（原值 {}），已按 0 处理（驱动默认）",
+                    config.getQueryTimeoutInvalidText());
+        }
     }
 
     /** 取对象的类型名（用于日志，不涉及敏感信息）。 */

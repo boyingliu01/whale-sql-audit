@@ -185,8 +185,23 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     }
 
     @Override
+    public void planMultiStatementSkipped(long delta) {
+        sink.planMultiStatementSkipped(delta);
+    }
+
+    @Override
     public void planSqlUnavailable(long delta) {
         sink.planSqlUnavailable(delta);
+    }
+
+    @Override
+    public void planDialectMismatch(long delta) {
+        sink.planDialectMismatch(delta);
+    }
+
+    @Override
+    public void planQueryTimeoutInvalid(long delta) {
+        sink.planQueryTimeoutInvalid(delta);
     }
 
     @Override
@@ -324,12 +339,15 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit planMetrics[ds={}] enabled={}, submitted={}, dropped={}, eligible={}, sampled={}, "
                             + "ok={}, fail={}{}, cacheHit={}/miss={}, circuitOpen={}, rateLimited={}, "
-                            + "unsupportedDialect={}, nonSelect={}, sqlUnavailable={}, fpEvicted={}, fpDiscarded={}, "
+                            + "unsupportedDialect={}, dialectMismatch={}, nonSelect={}, multiStatement={}, "
+                            + "sqlUnavailable={}, queryTimeoutInvalid={}, fpEvicted={}, fpDiscarded={}, "
                             + "latency(n={}, last={}ms, avg={}ms, p95={}ms)",
                     dataSourceId, enabled, funnel.submitted(), funnel.dropped(), funnel.eligible(), sampledCount,
                     funnel.succeeded(), funnel.failed(), funnel.failedByKindSnapshot(), cache.cacheHits(), cache.cacheMisses(),
-                    diagnostics.circuitOpen(), diagnostics.rateLimited(), diagnostics.unsupportedDialect(), diagnostics.nonSelectSkipped(),
-                    diagnostics.sqlUnavailable(), cache.fingerprintTableEvicted(), cache.fingerprintCountsDiscarded(),
+                    diagnostics.circuitOpen(), diagnostics.rateLimited(), diagnostics.unsupportedDialect(),
+                    diagnostics.dialectMismatch(), diagnostics.nonSelectSkipped(), diagnostics.multiStatementSkipped(),
+                    diagnostics.sqlUnavailable(), diagnostics.queryTimeoutInvalid(),
+                    cache.fingerprintTableEvicted(), cache.fingerprintCountsDiscarded(),
                     latency.count(), latency.lastMillis(),
                     String.format(Locale.ROOT, "%.2f", getAverageCollectLatencyMillis()),
                     getP95CollectLatencyMillis());
@@ -429,8 +447,23 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     }
 
     @Override
+    public long getMultiStatementSkipped() {
+        return diagnostics.multiStatementSkipped();
+    }
+
+    @Override
     public long getSqlUnavailable() {
         return diagnostics.sqlUnavailable();
+    }
+
+    @Override
+    public long getDialectMismatch() {
+        return diagnostics.dialectMismatch();
+    }
+
+    @Override
+    public long getQueryTimeoutInvalid() {
+        return diagnostics.queryTimeoutInvalid();
     }
 
     @Override

@@ -72,9 +72,13 @@ class PlanFailureDiagnosticsTest { // NOPMD UseUtilityClass JUnit 测试类须�
         PlanFailureDiagnostics diag = new PlanFailureDiagnostics();
         SQLException withNewline = new SQLException("Syntax error\nnear 'SELECT'");
         SQLException nullMessage = new SQLException((String) null);
+        EffectiveDialect mysql = EffectiveDialect.of(EffectiveDialect.MYSQL);
+        EffectiveDialect postgres = EffectiveDialect.of(EffectiveDialect.POSTGRESQL);
 
-        assertThatCode(() -> diag.logSqlFailure(withNewline)).doesNotThrowAnyException();
-        assertThatCode(() -> diag.logSqlFailure(nullMessage)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(withNewline, mysql)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(nullMessage, mysql)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(withNewline, postgres)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(nullMessage, postgres)).doesNotThrowAnyException();
         assertThatCode(() -> diag.logBorrowFailure(withNewline)).doesNotThrowAnyException();
         assertThatCode(() -> diag.logBorrowFailure(nullMessage)).doesNotThrowAnyException();
         assertThatCode(() -> diag.logUnexpected(new IllegalStateException("boom")))
