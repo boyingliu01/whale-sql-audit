@@ -34,6 +34,11 @@
         <h2.version>2.2.224</h2.version>
         <logback.version>1.2.13</logback.version>
         <!--
+          PostgreSQL JDBC 驱动：仅 test scope，且只在 whaleaudit-core 的 pg-real profile 内声明。
+          默认构建不激活该 profile，因此默认 mvn verify 既不解析驱动、也不依赖任何外部 PG 实例。
+        -->
+        <postgresql.version>42.7.11</postgresql.version>
+        <!--
           覆盖率棘轮（jacoco-check）的默认水位；各模块可按实测基线覆盖。
 
           0.4.3.0 上调（原为 0.85 / 0.70）。实测 core：行 91.6% / 分支 82.79%，
@@ -116,6 +121,16 @@
                 <groupId>ch.qos.logback</groupId>
                 <artifactId>logback-classic</artifactId>
                 <version>${logback.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!--
+              PostgreSQL JDBC 驱动（test scope）：版本集中在此，实际声明在 whaleaudit-core 的
+              pg-real profile 内，故默认构建的依赖树里没有它。
+            -->
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
                 <scope>test</scope>
             </dependency>
         </dependencies>

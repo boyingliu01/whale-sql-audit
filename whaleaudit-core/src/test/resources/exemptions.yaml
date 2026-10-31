@@ -1515,3 +1515,18 @@
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
   reason: "executeQuery 参数为被测代码生成的染色 SQL，非编译期常量但无外部输入"
   reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresRealSmokeTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresRealSmokeTest.java"
+  rule: "CheckResultSet"
+  reason: "EXPLAIN 结果集的 next() 返回值已被 assertThat(...).isTrue() 断言消费，PMD 无法识别 AssertJ 用法"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresRealSmokeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "executeQuery 实参只有两个编译期常量 EXPLAIN 语句，运行期外部输入仅连接串且不进 SQL 文本"
+  reviewBy: "2027-10-31"
