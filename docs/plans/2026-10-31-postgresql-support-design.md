@@ -54,7 +54,7 @@ Minor 处置：A-MINOR-01（解析器版本注释）、A-MINOR-02（`possibleKey
 | `sql/ReturningStripper` + `SqlParser` | 已实现 PG 顶层 RETURNING 剥离恢复 | 保持；补 RETURNING 矩阵（AC-006） |
 | `rules/AstWalker` | 已覆盖部分 PG 容器 | 补 `UPDATE.getFrom()`、`DELETE.getUsing()`、`ON CONFLICT` WHERE、LATERAL 下钻、unknown 分类（AC-003/AC-004） |
 | `fingerprint/SqlFingerprints` | 直接调用 Druid 参数化 | 解析前统一 dollar-quote 归一化（AC-008） |
-| `attribution/SqlMarking` | 默认只允许 mysql；标记追加在 SQL 末尾 | PG 显式加入白名单；锚点改为「尾分号前 / 尾注释前」（AC-009） |
+| `attribution/SqlMarking` | 默认只允许 mysql；标记追加在 SQL 末尾 | PG 显式加入白名单；**锚点语义按方言为门**：PG 走「尾分号前 / 尾注释前」，MySQL 维持 0.6.x 的末尾追加（AC-009） |
 
 ### 2.2 采集链路（MySQL 专用，本次抽象）
 
@@ -166,7 +166,15 @@ Minor 处置：A-MINOR-01（解析器版本注释）、A-MINOR-02（`possibleKey
 
 ### 4.4 SQL 染色锚点
 
-`SqlMarking.apply` 在通过全部跳过检查后，不再简单 `sql + marker`，而是调用 `appendMarker(sql, marker)`：
+**方言为门（零回归，INV-1）**：锚点语义**只对 `postgresql` 生效**。MySQL/MariaDB 继续走
+0.6.x 的 `sql + marker`（标记追加在 SQL 末尾），判定与文本逐字节不变。理由：既有方言的
+下游（采集、报表、外部消费者）可能依赖「标记在末尾」这一形态，锚点变化会静默改变
+MySQL 上标记的位置。方言为门由 `SqlMarking.usesAnchoredSemantics(DbType)` 收敛为
+单一判定点，MySQL 侧的行为差异由 `MySqlBehaviourBaselineTest` 与
+`SqlMarkingAnchorTest` 的 MySQL 金样用例共同守护。
+
+PG 方言下 `SqlMarking.apply` 在通过全部跳过检查后，不再简单 `sql + marker`，而是调用
+`appendMarker(sql, marker)`：
 
 1. 从尾部向前跳过空白与尾部注释（行注释/块注释）；
 2. 若有效末尾是 `;`，标记插在 `;` **之前**；
@@ -176,6 +184,10 @@ Minor 处置：A-MINOR-01（解析器版本注释）、A-MINOR-02（`possibleKey
 扫描复用 `SqlLexicalSkipper`，保证注释/引号内的 `;` 不被误判。多语句、解析失败、语句类型不在策略内仍不染色；`WITH ... DELETE/UPDATE/INSERT` 不按 SELECT 处理。染色后必须是单条可执行语句（H2 PG 模式验证）。
 
 **锚点测试补充（回应 B-MINOR-09）**：尾部块注释 `SELECT 1 /* c */`、块注释内含 `;`、行注释内含 `;`、未闭合块注释（解析失败 → 不染色）、`SELECT 1; /* c */`。断言标记位于注释之前、语句仍为单条。
+
+**幂等判定同样按方言分流**：PG 侧「已染色」= 全文最后一个标记注释位于语句尾部
+（`SqlTailAnchor.isTailOnly`）；MySQL 侧沿用 0.6.x 的正则口径。两侧都要求标记是
+<b>最后一个</b>标记——被伪造在语句中部的标记不算已染色。
 
 ### 4.5 配置与文档（M1）
 

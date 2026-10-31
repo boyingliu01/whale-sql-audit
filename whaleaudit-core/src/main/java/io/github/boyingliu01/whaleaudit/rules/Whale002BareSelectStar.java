@@ -63,7 +63,7 @@ public class Whale002BareSelectStar implements WhaleRule {
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
         final List<Violation> violations = new ArrayList<Violation>();
-        RuleSupport.walkStatement(root, new RuleSupport.Walker() {
+        RuleSupport.walkStatement(root, new RuleSupport.Walker(dbType) {
             @Override
             void onQueryBlock(SQLSelectQueryBlock block) {
                 for (SQLSelectItem item : block.getSelectList()) {

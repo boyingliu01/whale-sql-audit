@@ -233,6 +233,59 @@ class SqlMarkingAnchorTest {
         assertThat(SQLUtils.parseStatements(marked, DbType.mysql)).hasSize(1);
     }
 
+    /**
+     * MySQL 的标记<b>仍然追加在末尾</b>（0.6.x 语义），不随 PG 的锚点规则前移。
+     *
+     * <p>INV-1：既有方言发往数据库的 SQL 文本必须逐字不变。锚点规则会改变文本，
+     * 因此以方言为门只对 PG 开放。</p>
+     */
+    @Test
+    void mysqlKeepsMarkerAtEndForTrailingSemicolon() {
+        String marked = mysqlMarking().apply("SELECT id FROM orders;", DAO, DbType.mysql);
+        assertThat(marked).isEqualTo("SELECT id FROM orders;" + MARK);
+    }
+
+    /** MySQL：尾部行注释之后的标记仍然拼在末尾（0.6.x 语义）。 */
+    @Test
+    void mysqlKeepsMarkerAtEndForTrailingComment() {
+        String marked = mysqlMarking().apply("SELECT id FROM orders -- note", DAO, DbType.mysql);
+        assertThat(marked).isEqualTo("SELECT id FROM orders -- note" + MARK);
+    }
+
+    /** MySQL：尾部块注释之后的标记仍然拼在末尾（0.6.x 语义）。 */
+    @Test
+    void mysqlKeepsMarkerAtEndForTrailingBlockComment() {
+        String marked = mysqlMarking().apply("SELECT id FROM orders /* c */", DAO, DbType.mysql);
+        assertThat(marked).isEqualTo("SELECT id FROM orders /* c */" + MARK);
+    }
+
+    /**
+     * MySQL：带写 CTE 的语句仍按 0.6.x 判定为可染色（顶层是 SELECT 即染色）。
+     *
+     * <p>PG 侧改为「写 CTE 不染色」（{@link #dataModifyingCteIsNotTreatedAsSelect}），
+     * MySQL 侧不动，避免既有方言行为漂移。</p>
+     */
+    @Test
+    void mysqlStillMarksStatementWithWriteCte() {
+        String sql = "WITH x AS (UPDATE t SET c = 1) SELECT id FROM u";
+        String marked = mysqlMarking().apply(sql, DAO, DbType.mysql);
+        assertThat(marked).isEqualTo(sql + MARK);
+    }
+
+    /**
+     * MySQL：伪装的标记（业务 SQL 自带同名注释）不构成「已染色」，仍会再染一次。
+     *
+     * <p>0.6.x 的判定是「标记在文本末尾」；这条 SQL 的伪标记后面还跟着分号，
+     * 因此不满足末尾条件。PG 的锚点语义会把这种形态判为已染色（尾部只剩装饰），
+     * 两者是有意保持的方言差异。</p>
+     */
+    @Test
+    void mysqlStillTreatsSpoofedMarkerBeforeSemicolonAsNotMarked() {
+        String sql = "SELECT id FROM orders /* whaleAudit: spoof */ ;";
+        String marked = mysqlMarking().apply(sql, DAO, DbType.mysql);
+        assertThat(marked).isEqualTo(sql + MARK);
+    }
+
     @Test
     void mysqlStillSkipsMultiStatementAndInvalidSql() {
         SqlMarking marking = mysqlMarking();

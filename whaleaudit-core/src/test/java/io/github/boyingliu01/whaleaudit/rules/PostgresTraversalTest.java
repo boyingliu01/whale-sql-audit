@@ -178,6 +178,11 @@ class PostgresTraversalTest extends RuleTestSupport {
         private final List<String> tableNames = new ArrayList<String>();
         private final List<SQLSelectQueryBlock> blocks = new ArrayList<SQLSelectQueryBlock>();
 
+        /** 带 PG 方言：PG 专属下钻点（DML 上的 WITH、UPDATE 的 SET 值）按方言为门，只对 PG 开放。 */
+        Capture() {
+            super(PG);
+        }
+
         @Override
         void onExpr(SQLExpr e) {
             exprs.add(e);

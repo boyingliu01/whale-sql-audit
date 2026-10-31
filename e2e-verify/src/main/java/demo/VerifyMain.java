@@ -582,15 +582,20 @@ public final class VerifyMain {
                 + "故期望「尝试过 + 诚实计失败 + 业务不受影响」）");
         out("");
 
+        int executed = 0;
         for (int i = 0; i < repeat; i++) {
             try {
                 dao.findByLowerNo("no1");
+                executed++;
             } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 取证：任何 Throwable 都要记录，不能让一次失败吞掉后续计数
                 out("  第 " + (i + 1) + " 次执行异常: " + t.getMessage());
                 break;
             }
         }
-        out("  已重复执行函数包裹查询 " + repeat + " 次");
+        // 打印实际执行次数：异常中断时若仍打印 repeat，会把「只跑了 1 次」说成「跑了 15 次」，
+        // 排障者会因此把方向指向「采样数不足」而不是「第一次就炸了」。
+        out("  已重复执行函数包裹查询 " + executed + " 次"
+                + (executed < repeat ? "（目标 " + repeat + " 次，第 " + (executed + 1) + " 次异常中断）" : ""));
         awaitQuiescence();
         dumpJmx();
         assertPgPlanCollection();

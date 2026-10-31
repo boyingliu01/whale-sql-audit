@@ -94,6 +94,11 @@ final class PlanAdmission {
      */
     private boolean admitStatements(PlanRequest request, EffectiveDialect dialect) {
         List<SQLStatement> statements = parseStatements(request.sql(), dialect.druidDbType());
+        if (statements == null) {
+            // 解析失败：既有口径合并进 planNonSelectSkipped（见类注释「三」）
+            metrics.planNonSelectSkipped(1L);
+            return false;
+        }
         if (!allStatementsAreSelect(statements)) {
             metrics.planNonSelectSkipped(1L);
             return false;
@@ -106,7 +111,11 @@ final class PlanAdmission {
     }
 
     /**
-     * 是否为「PG 上的多语句」（{@code EXPLAIN (FORMAT JSON)} 只接受单条语句）。
+     * 是否为「PG 上的非单语句」（{@code EXPLAIN (FORMAT JSON)} 只接受单条语句）。
+     *
+     * <p>PG 侧要求<b>恰好一条</b>语句：多语句必然语法错；解析出 0 条（纯注释/空白）
+     * 同样没有可解释的语句，一并归入本口径。MySQL 侧不受此限制：
+     * {@code EXPLAIN} 可以一次解释多条 SELECT，保持既有行为不变。</p>
      *
      * @param dialect    有效方言
      * @param statements 已解析的语句列表
@@ -117,14 +126,15 @@ final class PlanAdmission {
     }
 
     /**
-     * 解析 SQL 为语句列表；解析失败返回空列表（<b>不抛异常</b>）。
+     * 解析 SQL 为语句列表；解析失败返回 {@code null}（<b>不抛异常</b>）。
      *
-     * <p>空列表会被 {@link #allStatementsAreSelect(List)} 判为「非 SELECT」，
-     * 落到 {@code planNonSelectSkipped} 口径（见类注释「三」）。</p>
+     * <p>{@code null} 与「空列表」必须区分：解析失败是「判定不出语句类型」，
+     * 合并进 {@code planNonSelectSkipped}；而解析成功但没有语句（纯注释 SQL）
+     * 在 MySQL 侧沿用 0.6.x 的判定（零条语句即「全是 SELECT」，继续放行）。</p>
      *
      * @param sql     原始 SQL
      * @param dbType  解析方言
-     * @return 语句列表；解析失败时为空列表
+     * @return 语句列表；解析失败时为 {@code null}
      */
     private static List<SQLStatement> parseStatements(String sql, DbType dbType) {
         try {
@@ -134,7 +144,7 @@ final class PlanAdmission {
             // 解析失败 = 无法判定语句类型。保守方向是「不采集」：对 DML 发 EXPLAIN 只会换来 1142。
             // 不在这里单独计数：「SQL 无法解析」的正确归口是 filter 层的 parseFail，
             // 该 SQL 根本走不到采集；这里只让它落入 planNonSelectSkipped 的合并口径。
-            return Collections.emptyList();
+            return null;
         }
     }
 
@@ -145,15 +155,13 @@ final class PlanAdmission {
      * {@code WITH ... SELECT ...}、{@code (SELECT ...) UNION (SELECT ...)} 的文本千变万化，
      * 而 AST 的顶层类型是确定的。多语句时要求<b>每一条</b>都是 SELECT
      * （{@code SELECT 1; DROP TABLE t} 这种拼接不应被当成 SELECT）。
-     * 解析失败（空列表）时返回 false（保守：采不了就不采）。</p>
+     * 零条语句（纯注释/空白 SQL）视为「全是 SELECT」——这是 0.6.x 的原判定，
+     * 保持 MySQL 侧行为不变；PG 侧另有「恰好一条语句」的准入要求。</p>
      *
      * @param statements 已解析的语句列表（可为空）
      * @return true=全部语句均为 SELECT
      */
     static boolean allStatementsAreSelect(List<SQLStatement> statements) {
-        if (statements.isEmpty()) {
-            return false;
-        }
         for (SQLStatement statement : statements) {
             if (!(statement instanceof SQLSelectStatement)) {
                 return false;

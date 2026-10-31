@@ -188,7 +188,7 @@ public final class PlanCollectorFactory {
         }
         metrics.planQueryTimeoutInvalid(1L);
         if (LOG.isWarnEnabled()) {
-            LOG.warn("whale.audit.explain.query-timeout-seconds 非法（原值 {}），已按 0 处理（驱动默认）",
+            LOG.warn("whale.audit.explain.query-timeout-seconds 非法（原值 \"{}\"），已按 0 处理（驱动默认）",
                     config.getQueryTimeoutInvalidText());
         }
     }

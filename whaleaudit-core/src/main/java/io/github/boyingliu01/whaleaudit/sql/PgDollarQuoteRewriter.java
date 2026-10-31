@@ -15,6 +15,14 @@ package io.github.boyingliu01.whaleaudit.sql;
  */
 final class PgDollarQuoteRewriter {
 
+    /**
+     * 改写后 StringBuilder 的额外容量余量。
+     *
+     * <p>每个 dollar-quote 改写后净增 2 个字符（外层单引号），内部单引号还会各多一个。
+     * 余量取 16 只是为了少几次扩容，不影响正确性（StringBuilder 会自动扩容）。</p>
+     */
+    private static final int CAPACITY_SLACK = 16;
+
     private PgDollarQuoteRewriter() {
     }
 
@@ -32,17 +40,17 @@ final class PgDollarQuoteRewriter {
         while (i < n) {
             if (sql.charAt(i) == '$') {
                 DollarQuote quote = matchDollarQuote(sql, i);
-                if (quote != null) {
-                    if (out == null) {
-                        out = new StringBuilder(n + 16);
-                    }
-                    out.append(sql, copyFrom, i);
-                    appendQuotedLiteral(out, sql, quote);
-                    i = quote.end;
-                    copyFrom = i;
+                if (quote == null) {
+                    i++;
                     continue;
                 }
-                i++;
+                if (out == null) {
+                    out = new StringBuilder(n + CAPACITY_SLACK);
+                }
+                out.append(sql, copyFrom, i);
+                appendQuotedLiteral(out, sql, quote);
+                i = quote.end;
+                copyFrom = i;
                 continue;
             }
             int skipped = SqlLexicalSkipper.skipNonStructural(sql, i);

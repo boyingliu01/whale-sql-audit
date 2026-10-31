@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -57,7 +58,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * <p>PG 的采集语句是 {@code EXPLAIN (FORMAT JSON) <sql>}，H2 的 PostgreSQL 兼容模式
  * <b>不支持</b>该语法（实测报语法错）。所以本场景断言的不是「采集成功」，而是：
  * 采样确实发生（{@code Sampled > 0}）、方言未被误判（{@code UnsupportedDialect == 0}）、
- * 每次采样都有明确结局（{@code Succeeded + Failed > 0}）、业务 SQL 照常成功（fail-open）。
+ * 每次采样都有明确结局（{@code Succeeded + Failed > 0}）且<b>失败被诚实计数</b>
+ * （{@code Failed > 0}）、业务 SQL 照常成功（fail-open）。
+ * 该前提依赖具体 H2 版本，因此报告抬头记录 H2 版本号，H2 升级后必须重新标定。
  * 真实 PostgreSQL 上的成功路径见 {@code docs/验证清单-真实PG-2026-10-31.md}。</p>
  */
 @Component
@@ -80,12 +83,21 @@ public class PostgresDialectDemoHarness {
     /** 规则命中语料：每条 SQL 对应一条 PG 方言下的规则结论。 */
     private static final List<Case> CASES = buildCases();
 
+    /** 计划采样的探针用例 id：必须是能被重复执行、且不触发规则阻断的只读查询。 */
+    private static final String PLAN_PROBE_CASE_ID = "pg.wh006.lower";
+
     /**
      * 语料构造。
      *
      * <p>SQL 全部是编译期常量，不含任何外部输入：WH004 必须用字面量 LIKE
      * （规则只判字面量模式串，占位符不参与检查），其余用 {@code ?} 绑定，
      * 以覆盖 PreparedStatement 与 Statement 两条 JDBC 路径。</p>
+     *
+     * <p><b>为什么语料里没有「JOIN 缺 ON」形态的用例</b>：PG 的语法要求显式 JOIN
+     * 必须带 {@code ON} 或 {@code USING}，写成 {@code JOIN b}（无 ON）在 PG 上根本
+     * 解析不过；而 {@code FROM a, b} 逗号连接与 {@code CROSS JOIN} 都在 WH003 的
+     * 结构性豁免清单里。PG 侧真正可检出的形态是<b>恒真连接条件</b>
+     * {@code JOIN b ON true}（等价于笛卡尔积）：本语料用它作为 WH003 的 PG 用例。</p>
      */
     private static List<Case> buildCases() {
         List<Case> list = new ArrayList<Case>();
@@ -95,6 +107,9 @@ public class PostgresDialectDemoHarness {
                 new Object[0], "WH001", "全表 DELETE（无 WHERE）"));
         list.add(new Case("pg.wh002.star", "SELECT * FROM orders",
                 new Object[0], "WH002", "裸 SELECT *"));
+        list.add(new Case("pg.wh003.on-true",
+                "SELECT o.order_no FROM orders o JOIN users u ON true",
+                new Object[0], "WH003", "恒真连接条件（PG 语法下 JOIN 必有 ON，恒真即缺连接条件）"));
         list.add(new Case("pg.wh004.like", "SELECT order_no FROM orders WHERE order_no LIKE '%NO1%'",
                 new Object[0], "WH004", "LIKE 前置通配符（字面量）"));
         list.add(new Case("pg.wh005.page", "SELECT order_no FROM orders ORDER BY id LIMIT 20 OFFSET 10001",
@@ -119,9 +134,9 @@ public class PostgresDialectDemoHarness {
      * 连带注销本场景注册的 JMX MBean，不给同 JVM 里的其它场景留残骸。</p>
      */
     public void runScenario() throws Exception {
-        StringBuilder report = buildHeader();
         DruidDataSource ds = createPgDataSource();
         try {
+            StringBuilder report = buildHeader(h2Version(ds));
             WhaleAuditFilter pgFilter = DemoHarnessSupport.whaleAuditFilter(ds);
             initSchema(ds);
             assertRuleHits(ds, pgFilter, report);
@@ -135,12 +150,38 @@ public class PostgresDialectDemoHarness {
         }
     }
 
-    /** 报告抬头（标题 + 分隔线）。 */
-    private static StringBuilder buildHeader() {
+    /**
+     * 报告抬头（标题 + 分隔线）。
+     *
+     * <p>抬头里带 H2 版本号：本场景的「诚实失败」断言依赖 H2 不支持
+     * {@code EXPLAIN (FORMAT JSON)} 这一前提，H2 升级后该前提可能变化，
+     * 报告必须能自证是在哪个版本上标定的。</p>
+     *
+     * @param h2Version H2 版本号（取不到时为 {@code unknown}）
+     * @return 报告抬头
+     */
+    private static StringBuilder buildHeader(String h2Version) {
         StringBuilder report = new StringBuilder();
         report.append("PostgreSQL 方言端到端验证报告（H2 PG 兼容模式，dbType=postgresql）\n");
-        report.append("================================================================\n\n");
+        report.append("================================================================\n");
+        report.append("H2 版本: ").append(h2Version).append('\n');
+        report.append('\n');
         return report;
+    }
+
+    /**
+     * 取 H2 版本号（{@code SELECT H2VERSION()}）。
+     *
+     * @param ds PG 数据源
+     * @return 版本号；取不到时返回 {@code unknown}（不抛异常：报告信息不该让场景失败）
+     */
+    private static String h2Version(DruidDataSource ds) {
+        try (Connection conn = ds.getConnection(); Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT H2VERSION()")) {
+            return rs.next() ? rs.getString(1) : "unknown";
+        } catch (SQLException e) {
+            return "unknown";
+        }
     }
 
     // ---------------------------------------------------------------
@@ -315,8 +356,11 @@ public class PostgresDialectDemoHarness {
      *   <li>{@code Sampled > 0}：采集链路端到端连通（它曾静默空转，表现就是采样恒 0）；</li>
      *   <li>{@code UnsupportedDialect == 0}：PG 没被误判成「不可采集」——
      *       若方言推导有误，这里会同时出现采样为 0 与不支持计数非 0；</li>
-     *   <li>{@code Succeeded + Failed > 0}：每个被采样的请求都有明确结局，
-     *       没有「采样了但结果不明」的静默丢失。</li>
+     *   <li>{@code Failed > 0}：H2 的 PG 兼容模式<b>不支持</b> {@code EXPLAIN (FORMAT JSON)}，
+     *       因此每次采样都应「诚实地失败」并计入失败计数。这条断言守的是
+     *       <b>fail-open 的诚实性</b>：若 H2 升级后支持了该语法，采集会转而成功，
+     *       此时 {@code Failed == 0} 说明本场景的前提（失败被诚实计数）已失效，
+     *       必须重新标定，而不是让测试继续「绿」下去。</li>
      * </ul>
      *
      * <p>业务 SQL 照常执行成功由规则命中断言保证——旁路失败不影响主链路。</p>
@@ -325,7 +369,7 @@ public class PostgresDialectDemoHarness {
      * @param report 报告累积
      */
     private void assertPlanSampling(DruidDataSource ds, StringBuilder report) throws SQLException {
-        Case probe = CASES.get(5);
+        Case probe = caseById(PLAN_PROBE_CASE_ID);
         for (int i = 0; i < PLAN_REPEAT; i++) {
             execute(ds, probe);
         }
@@ -345,9 +389,37 @@ public class PostgresDialectDemoHarness {
         assertThat(succeeded + failed)
                 .as("场景7：每个被采样的请求都应有明确结局（成功或失败），不应静默丢失")
                 .isGreaterThan(0L);
+        assertThat(failed)
+                .as("场景7：H2 不支持 EXPLAIN (FORMAT JSON)，每次采样都应被诚实计为失败"
+                        + "（若该断言失败，说明 H2 行为已变，本场景前提需重新标定）")
+                .isGreaterThan(0L);
     }
 
-    /** 等待异步采集收敛：{@code Succeeded + Failed} 连续两次不变即视为收敛。 */
+    /**
+     * 按 id 取语料条目。
+     *
+     * <p>不用下标定位：{@code buildCases()} 增删条目会让下标静默错位，
+     * 探针用例会悄悄换成另一条 SQL。</p>
+     *
+     * @param id 语料 id
+     * @return 对应语料
+     * @throws IllegalStateException id 不存在（语料被改坏时立刻暴露，而不是静默换一条）
+     */
+    private static Case caseById(String id) {
+        for (Case c : CASES) {
+            if (c.id.equals(id)) {
+                return c;
+            }
+        }
+        throw new IllegalStateException("语料中不存在 id=" + id);
+    }
+
+    /**
+     * 等待异步采集收敛：{@code Succeeded + Failed} 连续两次不变即视为收敛。
+     *
+     * <p>超时（采集恒 0 或迟迟不落账）时打 WARN：否则后续断言失败只会显示
+     * 「采样数为 0」，排障者无法区分「采样从未发生」与「等了 6 秒还没发生」。</p>
+     */
     private void awaitPlanQuiescence() {
         long deadline = System.currentTimeMillis() + PLAN_WAIT_MILLIS;
         long last = -1L;
@@ -363,6 +435,11 @@ public class PostgresDialectDemoHarness {
                 Thread.currentThread().interrupt();
                 return;
             }
+        }
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("[demo] 计划采集在 {} ms 内未收敛（Succeeded+Failed={}）："
+                    + "可能是采集未发生或迟迟未落账，后续断言若失败请以此为第一排查方向",
+                    PLAN_WAIT_MILLIS, planMetric("Succeeded") + planMetric("Failed"));
         }
     }
 

@@ -41,7 +41,7 @@ public class Whale006FunctionWrappedColumn extends AbstractDmlRule {
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
         final List<Violation> violations = new ArrayList<Violation>();
-        RuleSupport.walkStatement(root, new RuleSupport.Walker() {
+        RuleSupport.walkStatement(root, new RuleSupport.Walker(dbType) {
             @Override
             void onExpr(SQLExpr e) {
                 // F4：仅 WHERE 上下文判定——HAVING/JOIN ON 中的聚合与函数不参与索引选择

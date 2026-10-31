@@ -365,8 +365,39 @@ final class RuleSupport {
     /** 遍历回调：默认全部空实现，规则按需覆写 */
     static class Walker {
 
+        /**
+         * 本次遍历的方言：<b>方言为门</b>的行为（PG 专属的下钻点）据此开关。
+         *
+         * <p>为什么遍历器要带方言：遍历骨架里有些下钻点是 PG 语法独有的
+         * （DML 上的 WITH 子句、UPDATE 的 SET 值表达式），把它们对所有方言一并打开
+         * 会改变 MySQL 的判定结论（实测 {@code WITH c AS (SELECT * FROM t) UPDATE t SET ...}
+         * 会多出一条 WH002），违反「MySQL 零回归」。方言由规则在 {@code check} 里
+         * 传入（{@code DbType dbType} 参数），遍历骨架不自行猜测。</p>
+         *
+         * <p>null 表示未知方言：按「非 PG」处理（保守，只保留旧行为）。</p>
+         */
+        private final DbType dbType;
+
         /** 当前表达式上下文：walkExpr 进入回调前设置、退出后恢复 */
         private ExprContext exprContext = ExprContext.OTHER;
+
+        Walker() {
+            this(null);
+        }
+
+        Walker(DbType dbType) {
+            this.dbType = dbType;
+        }
+
+        /** 当前方言；null 表示未知。 */
+        DbType dbType() {
+            return dbType;
+        }
+
+        /** 是否 PostgreSQL 方言（PG 专属下钻点只对 PG 开放）。 */
+        boolean isPostgresqlDialect() {
+            return dbType == DbType.postgresql;
+        }
 
         final ExprContext currentExprContext() {
             return exprContext;

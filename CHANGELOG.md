@@ -26,11 +26,13 @@ All notable changes to whaleAudit will be documented in this file.
 - **PG 的 `DELETE ... RETURNING *` 纳入检查**：此前因 Druid 的 `PGDeleteStatement`
   没有结构化 RETURNING 访问器而被列为盲区；现以 `isReturning()` 布尔位为判定依据
   构造裸 `*` 占位投影，走与 SELECT/RETURNING 列表同一判定路径。
-- **SQL 染色锚点**：标记不再无脑拼在 SQL 末尾——尾注释收尾的 SQL（`SELECT 1 -- c`）
-  此前会把标记整段吞掉、慢日志看不到归因；尾分号收尾的 SQL（`SELECT 1;`）会让标记
-  落到分号之外。现按「尾分号之前 → 尾部注释之前 → 末尾」的锚点规则插入，分号与注释
-  按词法判断（字符串字面量与注释里的 `;` 都不是语句分隔符）。该规则不按方言分叉，
-  MySQL 侧判定口径、幂等语义与参数化指纹不变。
+- **SQL 染色锚点（PG 生效，MySQL 维持原样）**：标记不再无脑拼在 SQL 末尾——尾注释收尾的 SQL
+  （`SELECT 1 -- c`）此前会把标记整段吞掉、慢日志看不到归因；尾分号收尾的 SQL（`SELECT 1;`）
+  会让标记落到分号之外。现按「尾分号之前 → 尾部注释之前 → 末尾」的锚点规则插入，分号与注释
+  按词法判断（字符串字面量与注释里的 `;` 都不是语句分隔符）。
+  **该锚点规则按方言为门**：只有 PostgreSQL 走新锚点，MySQL/MariaDB 继续沿用 0.6.x 的
+  「标记追加在 SQL 末尾」，其标记文本、幂等判定与参数化指纹逐字节不变
+  （护栏：`MySqlBehaviourBaselineTest` + `SqlMarkingAnchorTest` 的 MySQL 金样用例）。
 - **解析矩阵固化**：逐形态固化 PG 解析结论（成功 / 剥离恢复 / 失败），
   Druid 升级导致形状变化时会**显式变红**，而不是静默误报。
 - **边界（明确不宣称覆盖）**：表值函数（`FROM generate_series(...)`）不下降；
