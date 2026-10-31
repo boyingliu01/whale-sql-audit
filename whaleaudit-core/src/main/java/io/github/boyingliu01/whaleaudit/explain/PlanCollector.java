@@ -330,6 +330,12 @@ public final class PlanCollector {
      * 但失败必须<b>可见</b>：护栏静默失效时，一次长跑的 EXPLAIN 会占住采样线程，
      * 故一次性 WARN（口径见 {@link PlanFailureDiagnostics#warnQueryTimeoutUnsupportedOnce}）。</p>
      *
+     * <p><b>为什么连 {@link RuntimeException} 一起兜住</b>：{@code setQueryTimeout} 在
+     * 代理/包装驱动上可能抛运行期异常。若只兜 {@link SQLException}，这类异常会一路
+     * 冒到最外层的 {@code catch (Throwable)}，被记成「采集出现未预期异常」——
+     * 一次<b>护栏没装上</b>被记成一次<b>采集故障</b>，两件事混在一张计数里，
+     * 运维既看不到「护栏失效敞口」，也会误判采集链路出了问题。</p>
+     *
      * @param statement 待执行的 Statement
      */
     private void applyQueryTimeout(Statement statement) {
@@ -339,7 +345,7 @@ public final class PlanCollector {
         }
         try {
             statement.setQueryTimeout(seconds);
-        } catch (SQLException e) {
+        } catch (SQLException | RuntimeException e) {
             // 护栏没装上：WARN 去重（防刷屏），计数不去重（如实反映敞口频次）。
             metrics.planQueryTimeoutGuardrailDisabled(1L);
             diagnostics.warnQueryTimeoutUnsupportedOnce(seconds, e);

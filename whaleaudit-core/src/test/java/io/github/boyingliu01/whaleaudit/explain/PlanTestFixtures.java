@@ -255,6 +255,9 @@ final class PlanTestFixtures {
 
         /** {@code setQueryTimeout} 是否抛「驱动不支持」异常（模拟护栏装不上）。 */
         boolean setQueryTimeoutFails;
+
+        /** {@code setQueryTimeout} 是否抛非 SQLException 的 RuntimeException（模拟代理驱动）。 */
+        boolean setQueryTimeoutThrowsRuntime;
     }
 
     /**
@@ -296,6 +299,9 @@ final class PlanTestFixtures {
         /** 驱动是否拒绝 setQueryTimeout（模拟「不支持该方法的驱动」，护栏装不上）。 */
         private volatile boolean setQueryTimeoutFails;
 
+        /** 驱动是否用 RuntimeException 拒绝 setQueryTimeout（模拟代理/包装驱动）。 */
+        private volatile boolean setQueryTimeoutThrowsRuntime;
+
         private final AtomicInteger borrowCount = new AtomicInteger();
         private final AtomicInteger closeCount = new AtomicInteger();
         private final List<FakeStatement> statements = Collections.synchronizedList(new ArrayList<FakeStatement>());
@@ -321,6 +327,7 @@ final class PlanTestFixtures {
             options.explainSqlState = explainSqlState;
             options.explainThrowsRuntime = explainThrowsRuntime;
             options.setQueryTimeoutFails = setQueryTimeoutFails;
+            options.setQueryTimeoutThrowsRuntime = setQueryTimeoutThrowsRuntime;
             return connection(rows, statements, closeCount, executedSql, markedAtExec, queryTimeouts,
                     options);
         }
@@ -392,6 +399,21 @@ final class PlanTestFixtures {
          */
         FakeProvider setQueryTimeoutFails() {
             this.setQueryTimeoutFails = true;
+            return this;
+        }
+
+        /**
+         * 让驱动用<b>运行期异常</b>拒绝 {@code setQueryTimeout}（模拟代理/包装驱动）。
+         *
+         * <p>与 {@link #setQueryTimeoutFails()} 的差别在于异常类型：走这条路径时，
+         * 采集器若只兜 {@code SQLException}，异常会一路冒到最外层被记成
+         * 「采集出现未预期异常」——一次「护栏装不上」被记成一次「采集故障」，
+         * 两件事混在一张计数里。</p>
+         *
+         * @return 本 Provider
+         */
+        FakeProvider setQueryTimeoutThrowsRuntime() {
+            this.setQueryTimeoutThrowsRuntime = true;
             return this;
         }
 
@@ -550,6 +572,9 @@ final class PlanTestFixtures {
                 }
                 if (options.setQueryTimeoutFails) {
                     throw new java.sql.SQLFeatureNotSupportedException("setQueryTimeout 不被支持（假）");
+                }
+                if (options.setQueryTimeoutThrowsRuntime) {
+                    throw new IllegalStateException("假 setQueryTimeout 抛运行期异常（模拟代理驱动）");
                 }
                 return null;
             }
