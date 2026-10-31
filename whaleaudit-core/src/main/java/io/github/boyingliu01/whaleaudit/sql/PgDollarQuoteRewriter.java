@@ -67,9 +67,9 @@ final class PgDollarQuoteRewriter {
     private static DollarQuote matchDollarQuote(String sql, int start) {
         final int n = sql.length();
         int i = start + 1;
-        if (i < n && isTagStartChar(sql.charAt(i))) {
+        if (i < n && SqlLexicalSkipper.isTagStartChar(sql.charAt(i))) {
             i++;
-            while (i < n && isTagBodyChar(sql.charAt(i))) {
+            while (i < n && SqlLexicalSkipper.isTagBodyChar(sql.charAt(i))) {
                 i++;
             }
         }
@@ -95,15 +95,6 @@ final class PgDollarQuoteRewriter {
             out.append(c);
         }
         out.append('\'');
-    }
-
-    /** 与 SqlLexicalSkipper 的 dollar tag 语义对齐，但要求首字符非数字（排除 $1）。 */
-    private static boolean isTagStartChar(char c) {
-        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-    }
-
-    private static boolean isTagBodyChar(char c) {
-        return isTagStartChar(c) || (c >= '0' && c <= '9');
     }
 
     /** 一个匹配成功的 dollar-quote 区间：[contentStart, contentEnd) 为内容，end 为闭合后下标。 */

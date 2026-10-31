@@ -51,6 +51,9 @@ public final class SqlMarking {
     /** 本工具注入的注释前缀。幂等判断与外部识别都依赖它。 */
     private static final String MARKER_PREFIX = "/* whaleAudit: ";
 
+    /** 标记前缀中的标签部分（幂等判定按它定位内容起点）。 */
+    private static final String MARKER_LABEL = "whaleAudit:";
+
     /** 注释后缀 */
     private static final String MARKER_SUFFIX = " */";
 
@@ -66,7 +69,8 @@ public final class SqlMarking {
      *
      * <p>用严格的「只允许注释内有非 {@code *} 字符」的正则，而不是 {@code contains}，
      * 因为业务 SQL 自己可能恰好包含同样文本。是否算「已染色」由
-     * {@link #isAlreadyMarked} 另行判定——它还要确认标记后面没有别的代码。</p>
+     * {@link #isAlreadyMarked} 另行判定——它既要确认标记后面没有别的代码，
+     * 也要确认注释内容形如本工具注入的归因文本（见 {@link #isOwnMarkerText}）。</p>
      */
     private static final Pattern MARKER_COMMENT =
             Pattern.compile("/\\*\\s*whaleAudit:\\s*[^*]*\\*/");
@@ -328,12 +332,42 @@ public final class SqlMarking {
         Matcher matcher = MARKER_COMMENT.matcher(sql);
         int markerEnd = -1;
         while (matcher.find()) {
-            markerEnd = matcher.end();
+            if (isOwnMarkerText(matcher.group())) {
+                markerEnd = matcher.end();
+            }
         }
         if (markerEnd < 0) {
             return false;
         }
         return SqlTailAnchor.isTailOnly(sql, markerEnd);
+    }
+
+    /**
+     * 标记注释的内容是否形如本工具注入的归因文本（{@code 类名#方法名}）。
+     *
+     * <p><b>为什么按内容形态收紧</b>：本工具注入的标记内容恒为 {@code 类名#方法名}
+     * （注入前经 {@link #SAFE_TEXT} 校验，故必然匹配）；而业务 SQL 完全可能自带
+     * 以 {@code whaleAudit:} 开头的同名注释——只看「有没有这个前缀的注释」，
+     * 业务注释会被误判成「已染色」，该条语句就<b>丢掉归因</b>（慢日志里看不到归属）。
+     * 按内容形态收紧后，业务注释不再顶替我们的标记，而我们的标记始终能被认出来。</p>
+     *
+     * <p>残余风险：业务注释若恰好也写成 {@code whaleAudit: 类名#方法名} 形态，
+     * 与本工具的标记无法区分。这是「命名空间前缀」方案的固有代价，
+     * 换来的是标记内容恒定（不引入高熵值、不破坏预编译缓存）。</p>
+     *
+     * @param comment 整段标记注释文本
+     * @return true=内容形态与本工具注入的一致
+     */
+    private static boolean isOwnMarkerText(String comment) {
+        int at = comment.indexOf(MARKER_LABEL);
+        if (at < 0) {
+            return false;
+        }
+        String content = comment.substring(at + MARKER_LABEL.length()).trim();
+        if (content.endsWith(MARKER_SUFFIX)) {
+            content = content.substring(0, content.length() - MARKER_SUFFIX.length()).trim();
+        }
+        return SAFE_TEXT.matcher(content).matches();
     }
 
     /**

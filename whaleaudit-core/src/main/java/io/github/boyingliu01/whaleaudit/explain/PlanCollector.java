@@ -326,7 +326,9 @@ public final class PlanCollector {
      * <p>只在 {@code seconds > 0} 时调用 {@code setQueryTimeout}：0 表示
      * 「沿用驱动默认」，而对「不支持该方法的驱动」调用它会抛
      * {@link java.sql.SQLFeatureNotSupportedException}，把一次本可成功的采集变成失败。
-     * 失败也不外溢 —— 超时是「尽力而为」的护栏，不是采集的前提。</p>
+     * 失败也不外溢 —— 超时是「尽力而为」的护栏，不是采集的前提。
+     * 但失败必须<b>可见</b>：护栏静默失效时，一次长跑的 EXPLAIN 会占住采样线程，
+     * 故一次性 WARN（口径见 {@link PlanFailureDiagnostics#warnQueryTimeoutUnsupportedOnce}）。</p>
      *
      * @param statement 待执行的 Statement
      */
@@ -338,6 +340,7 @@ public final class PlanCollector {
         try {
             statement.setQueryTimeout(seconds);
         } catch (SQLException e) {
+            diagnostics.warnQueryTimeoutUnsupportedOnce(seconds, e);
             if (LOG.isDebugEnabled()) {
                 LOG.debug("whaleAudit 计划采集设置查询超时失败（已忽略）: {}", sanitizeForLog(e.getMessage()));
             }

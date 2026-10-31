@@ -164,14 +164,15 @@ final class SqlLexicalSkipper {
     /**
      * PG dollar-quote：{@code $$ ... $$} 或 {@code $tag$ ... $tag$}。
      * 非 dollar-quote 形态的 {@code $}（如 JDBC 参数 {@code $1}）按普通字符步进。
+     *
+     * <p><b>tag 规则必须与 PG 一致</b>：tag 形似标识符（字母/数字/下划线），
+     * 但<b>不能以数字开头</b>，因此 {@code $1$} 不是 dollar-quote。
+     * {@link PgDollarQuoteRewriter} 复用本类的 tag 判定，两处不再各写一份规则。</p>
      */
     private static int skipDollarQuoted(String sql, int start) {
-        int tagEnd = start + 1;
         final int n = sql.length();
-        while (tagEnd < n && isTagChar(sql.charAt(tagEnd))) {
-            tagEnd++;
-        }
-        if (tagEnd >= n || sql.charAt(tagEnd) != '$') {
+        int tagEnd = dollarTagEnd(sql, start);
+        if (tagEnd < 0) {
             return start + 1; // 不是 dollar-quote 起始（如 $1）
         }
         String tag = sql.substring(start, tagEnd + 1); // 含两侧 $
@@ -179,7 +180,46 @@ final class SqlLexicalSkipper {
         return close < 0 ? n : close + tag.length();
     }
 
-    private static boolean isTagChar(char c) {
-        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    /**
+     * dollar-quote tag 的闭合 {@code $} 下标；不是 dollar-quote 形态时返回 -1。
+     *
+     * <p>tag 形似标识符且不能以数字开头：{@code $1$} 不是 dollar-quote，
+     * {@code $$}（空 tag）与 {@code $tag$} 是。</p>
+     */
+    private static int dollarTagEnd(String sql, int start) {
+        final int n = sql.length();
+        int i = start + 1;
+        if (i < n && isTagStartChar(sql.charAt(i))) {
+            i = skipTagBody(sql, i + 1);
+        }
+        if (i >= n || sql.charAt(i) != '$') {
+            return -1;
+        }
+        return i;
+    }
+
+    /** 跳过 tag 的后续字符，返回下一个待判下标。 */
+    private static int skipTagBody(String sql, int from) {
+        final int n = sql.length();
+        int i = from;
+        while (i < n && isTagBodyChar(sql.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    /**
+     * dollar-quote tag 的首字符：字母或下划线。
+     *
+     * <p>PG 规定 tag 形似标识符且不能以数字开头，故 {@code $1$} 不是 dollar-quote
+     * （{@code $1} 是 JDBC 位置参数）。</p>
+     */
+    static boolean isTagStartChar(char c) {
+        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    /** dollar-quote tag 的后续字符：字母、下划线或数字。 */
+    static boolean isTagBodyChar(char c) {
+        return isTagStartChar(c) || (c >= '0' && c <= '9');
     }
 }

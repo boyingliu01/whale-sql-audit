@@ -152,6 +152,10 @@ final class PostgresPlanNormalizer {
             return false;
         }
         boolean hasIndexCond = readIndexCond(node);
+        if (hasNonStringIndexCond(node)) {
+            // Index Cond 类型不符（设计 §5.2「类型不符 → 整个计划 unknown」）
+            return false;
+        }
         if (!hasArrayPlans(node)) {
             // Plans 非数组 → 形状变了，整份计划作废
             return false;
@@ -164,6 +168,12 @@ final class PostgresPlanNormalizer {
     /** {@code Index Name} 存在但不是字符串（用于区分「类型不符」与「缺失」）。 */
     private static boolean hasNonStringIndexName(PgJsonValue node) {
         PgJsonValue value = node.member(FIELD_INDEX_NAME);
+        return value != null && !value.isString();
+    }
+
+    /** {@code Index Cond} 存在但不是字符串（用于区分「类型不符」与「缺失」）。 */
+    private static boolean hasNonStringIndexCond(PgJsonValue node) {
+        PgJsonValue value = node.member(FIELD_INDEX_COND);
         return value != null && !value.isString();
     }
 
@@ -188,7 +198,7 @@ final class PostgresPlanNormalizer {
     /**
      * 读 {@code Plan Rows}。
      *
-     * @return 行数；缺失返回 0；类型不符返回 -1（调用方据此整份计划作废）
+     * @return 行数；缺失返回 0；类型不符或数值越界返回 -1（调用方据此整份计划作废）
      */
     private static long readRows(PgJsonValue node) {
         PgJsonValue value = node.member(FIELD_PLAN_ROWS);
@@ -198,7 +208,9 @@ final class PostgresPlanNormalizer {
         if (!value.isNumber() || !value.isIntegerNumber()) {
             return -1L;
         }
-        return value.asLong();
+        Long rows = value.asLongOrNull();
+        // 越界的整数不是「0 行」，而是「读不出来」——按类型不符处理（整份计划作废）
+        return rows == null ? -1L : rows.longValue();
     }
 
     /** 读 {@code Index Name}；缺失或空白返回 null（等同没有索引名）。 */
@@ -218,14 +230,14 @@ final class PostgresPlanNormalizer {
     /**
      * {@code Index Cond} 是否存在（只判存在性，内容不入证据）。
      *
+     * <p>「存在但类型不符」由 {@link #hasNonStringIndexCond} 单独识别，
+     * 并让整份计划作废（类注释「三」）；本方法只处理类型正确的取值。</p>
+     *
      * @return true=存在
      */
     private static boolean readIndexCond(PgJsonValue node) {
         PgJsonValue value = node.member(FIELD_INDEX_COND);
-        if (value == null) {
-            return false;
-        }
-        if (!value.isString()) {
+        if (value == null || !value.isString()) {
             return false;
         }
         return !value.text().trim().isEmpty();

@@ -50,6 +50,9 @@ final class PlanFailureDiagnostics {
     /** 一次性 WARN 标志：权限拒绝（设计 §3.3「首次 WARN，不刷屏」）。 */
     private final AtomicBoolean permissionWarned = new AtomicBoolean(false);
 
+    /** 一次性 WARN 标志：EXPLAIN 查询超时设置失败（护栏静默失效）。 */
+    private final AtomicBoolean queryTimeoutWarned = new AtomicBoolean(false);
+
     /**
      * 把 {@link SQLException} 归到 {@link PlanCollector.FailureKind}（设计 §3.3 的表格）。
      *
@@ -179,6 +182,39 @@ final class PlanFailureDiagnostics {
     /** 因权限不足而告警过（测试与观测口）。 */
     boolean isPermissionWarned() {
         return permissionWarned.get();
+    }
+
+    /**
+     * EXPLAIN 查询超时设置失败的口径（一次性 WARN）。
+     *
+     * <p>超时是「尽力而为」的护栏：设置失败不阻断采集（HC-2 fail-open），
+     * 但必须让运维知道<b>护栏没生效</b>——否则一次可能长跑的 EXPLAIN
+     * 会静默地占住采样线程，而日志里没有任何线索。同一故障会在每条 SQL 上重复出现，
+     * 故只提示一次（与权限不足同一口径）。</p>
+     *
+     * @param seconds 期望设置的秒数
+     * @param e       驱动抛出的异常
+     * @return true = 本次调用打印了 WARN（供测试断言「只打一次」）
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
+            justification = "CRLF_INJECTION_LOGS 日志实参为超时秒数与驱动消息，"
+                    + "驱动消息先过 sanitizeForLog（CR/LF 已替换为空格），不含 SQL 原文与口令，无日志注入面")
+    boolean warnQueryTimeoutUnsupportedOnce(int seconds, SQLException e) {
+        if (!queryTimeoutWarned.compareAndSet(false, true)) {
+            return false; // 已告警过：CAS 失败说明另有线程先打过了
+        }
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit 计划采集未能设置 EXPLAIN 查询超时（{}秒，已忽略，不影响业务）：{}；"
+                    + "该护栏本次未生效，大计划可能长时间占用采样线程",
+                    seconds, sanitizeForLog(e.getMessage()));
+            return true;
+        }
+        return false; // 日志级别关闭：不构造消息，但仍已标记为「已告警过」
+    }
+
+    /** 因超时设置失败而告警过（测试与观测口）。 */
+    boolean isQueryTimeoutWarned() {
+        return queryTimeoutWarned.get();
     }
 
     /**

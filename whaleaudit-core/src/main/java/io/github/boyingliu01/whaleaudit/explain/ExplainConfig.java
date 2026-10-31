@@ -210,7 +210,7 @@ public final class ExplainConfig {
     }
 
     /**
-     * 非法的超时配置原值（trim 后、截断到 32 字符），供告警文案使用。
+     * 非法的超时配置原值（<b>未 trim</b>、截断到 32 字符），供告警文案使用。
      *
      * @return 原值；未非法时为空串
      */

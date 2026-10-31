@@ -384,7 +384,11 @@ public class PostgresDialectDemoHarness {
                 + "UnsupportedDialect=%d%n", submitted, eligible, sampled, succeeded, failed, unsupported));
         report.append("[计划采集] H2 PG 兼容模式不支持 EXPLAIN (FORMAT JSON)："
                 + "期望「采样发生 + 失败被诚实计数 + 业务不受影响」\n");
-        assertThat(sampled).as("场景7：PG 方言下计划采集应真的发生采样").isGreaterThan(0L);
+        assertThat(sampled)
+                .as("场景7：PG 方言下计划采集应真的发生采样"
+                        + "（读数为 -1 表示指标不可读：计划采集侧路未启用或 MBean 未注册；"
+                        + "读数为 0 表示采样确实没发生）")
+                .isGreaterThan(0L);
         assertThat(unsupported).as("场景7：PG 是受支持的采集方言，不应计入不支持").isEqualTo(0L);
         assertThat(succeeded + failed)
                 .as("场景7：每个被采样的请求都应有明确结局（成功或失败），不应静默丢失")

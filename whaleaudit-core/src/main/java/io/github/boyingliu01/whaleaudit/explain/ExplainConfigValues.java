@@ -263,7 +263,12 @@ final class ExplainConfigValues {
             return invalid;
         }
 
-        /** 原始值（trim 后、截断到 32 字符），用于告警文案。 */
+        /**
+         * 原始值（<b>未 trim</b>、截断到 32 字符），用于告警文案。
+         *
+         * <p>保留未 trim 的原样，是为了让告警能看出运维写下的是
+         * {@code " 5x "} 还是 {@code "5x"}——空白本身可能就是配置写错的线索。</p>
+         */
         String rawText() {
             return rawText;
         }

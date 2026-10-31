@@ -156,7 +156,10 @@ public final class PlanCollectorFactory {
      * （例如经过网关改写后 dbtype 探测不准）。但必须告警 —— 否则采集会以
      * 「与实际库不符的方言」进行，得出无法解释的结果。</p>
      *
-     * <p>计数口径：每 Filter 实例 × 每数据源 +1（装配期只执行一次）。</p>
+     * <p>计数口径：每 Filter 实例 × 每数据源 +1（装配期只执行一次）。
+     * 计数落在<b>该数据源自己的</b> {@link PlanMetrics} 上（按 dataSourceId 注册），
+     * 不是跨数据源/跨实例的聚合值——同一数据源若被多个 Filter 实例装配，
+     * 每个实例各计一次、各自注册自己的指标实例。</p>
      *
      * @param dialect 有效方言
      * @param metrics 指标
