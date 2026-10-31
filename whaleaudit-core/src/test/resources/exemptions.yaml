@@ -1454,3 +1454,38 @@
   rule: "AvoidCatchingThrowable"
   reason: "端到端验证程序取证：执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
   reviewBy: "2027-10-30"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CloseResource"
+  reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CloseResource"
+  reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CloseResource"
+  reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CheckResultSet"
+  reason: "Mockito mock 无游标语义，next() 恒 true 用于单行结果集"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "OBL_UNSATISFIED_OBLIGATION"
+  reason: "Mockito mock 对象无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试中为固定常量 SQL，无外部输入拼接"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  reason: "executeQuery 参数为编译期常量 \"SELECT version()\""
+  reviewBy: "2027-10-31"
