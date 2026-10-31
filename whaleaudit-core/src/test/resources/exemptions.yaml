@@ -1489,3 +1489,13 @@
   rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
   reason: "executeQuery 参数为编译期常量 \"SELECT version()\""
   reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingAnchorTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "被测代码生成的染色 SQL（业务 SQL + 归因注释），无外部输入拼接"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingAnchorTest.java"
+  rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  reason: "executeQuery 参数为被测代码生成的染色 SQL，非编译期常量但无外部输入"
+  reviewBy: "2027-10-31"
