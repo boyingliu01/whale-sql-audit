@@ -1,100 +1,279 @@
 specification:
-  sprint_id: sprint-20261029-06
-  issue: "#11"
-  version_target: 0.6.0.0
+  sprint_id: sprint-20261030-72
+  version_target: 0.7.0.0
+  baseline: main @ 1b0dba9
+  design_doc: docs/plans/2026-10-31-postgresql-support-design.md
+  design_hash: c44e988be17eca0dd37fa09373d67d0ea55dda7325d3752d2c61f94725671edb
   summary: >
-    issue #11 下一阶段：在既有 explain 层之上闭合计划采集供给、统一计划证据命名空间，
-    并新增基于执行计划的全表扫描告警规则 WH009。默认关闭、fail-open、遵守 architecture.yaml 分层。
+    将 PostgreSQL 提升为 whaleAudit 的一等方言，端到端可用：静态规则/解析/指纹/染色
+    在 PG 语法下结论正确；EXPLAIN 采集、WH006 佐证与 WH009 全表扫描覆盖 PG；
+    demo/e2e/文档/验证清单同步。默认关闭、MySQL 零回归、所有 PG 失败路径 fail-open，
+    遵守 architecture.yaml 分层。
 
   requirements:
     - id: REQ-001
-      title: 采集供给闭合（R1）
+      title: 方言配置、有效方言推导与首连探测
       priority: critical
+      milestone: M1（静态接受/探测）+ M2（有效方言推导）
       description: >
-        audit() 主路径对已成功解析的语句，在零 I/O、O(1) 非阻塞前提下调用
-        ExplainSidecar.submit(PlanRequest)，使 PlanCache 生产可用。仅 explain.enabled=true 时提交；
-        关闭态零状态变化；队列满丢弃并计数，不阻塞、不抛异常。
+        whale.audit.dbtype=postgresql 可被配置解析、缓存键、染色链路接受，首连探测判 MATCHED。
+        计划采集的有效方言按固定优先级推导：explicit > dbtype；mariadb→mysql；
+        explicit 与已知 dbtype 冲突时每 Filter 实例×每数据源一次性 WARN + planDialectMismatch；
+        有效方言不可采集时 planUnsupportedDialect；两计数器语义正交。
       acceptance_criteria:
         - id: AC-001
-          criteria: explain.enabled=false 时行为与 0.5.1.0 完全一致（零新增线程/连接/I/O，getSubmitted()==0）
-          test_type: integration
-        - id: AC-002
-          criteria: enabled=true 时 H2 集成测试中主路径执行后 planSubmitted 增长，PlanCache 出现对应 contentDigest 证据
-          test_type: integration
-        - id: AC-003
-          criteria: 主路径提交为 O(1) 非阻塞，不引入同步 DB 访问，队列满丢弃不阻塞
+          criteria: 静态链路接受 dbtype=postgresql——配置解析（大小写/空白）、缓存键含方言段、染色方言白名单接受、首连探测 MATCHED；不涉及 explain 层计数器
           test_type: unit
+          milestone: M1
+        - id: AC-002
+          criteria: PG 探测判 MATCHED；不匹配配置判 MISMATCHED→WARN+ProbeMismatchCount，不拒绝启动；探测每数据源一次且随 Filter 实例保存；MySQL 既有断言保留
+          test_type: unit
+          milestone: M1
+        - id: AC-001b
+          criteria: 有效方言 7 组合矩阵逐项断言（含大小写/空白；postgresql+oracle 同时 mismatch=1 与 unsupported=1；一次性 WARN 按每 Filter 实例×每数据源）
+          test_type: unit
+          milestone: M2
 
     - id: REQ-002
-      title: 计划证据命名空间统一（R3）
-      priority: high
+      title: 静态规则在 PG 方言下的正确性
+      priority: critical
+      milestone: M1
       description: >
-        在 audit() 中对解析成功的语句计算 contentDigest = PlanCache.sqlDigest(rawSql)，
-        并沿评估/处置链路用包内 SqlContext 透传；WH006 佐证与 WH009 都按 contentDigest 查询
-        PlanEvidenceQuery。不改公共 DTO（Violation 等），不改公开 API 签名。
+        WH001–WH008 在 PG 常见语法下不静默漏判或假阳性。遍历补齐 UPDATE.getFrom()、
+        DELETE.getUsing()、ON CONFLICT DO UPDATE SET/WHERE、RETURNING、CTE 附着于 DML；
+        LATERAL 的 ON true 豁免仅限 SQLExprTableSource + SQLMethodInvokeExpr(LATERAL) 形态，
+        且右源正常下钻；非 LATERAL 的 ON true 仍命中 WH003。
       acceptance_criteria:
-        - id: AC-004
-          criteria: WH006 佐证与 WH009 均通过 contentDigest 命中同一份缓存证据；参数化指纹变化不影响计划命中
+        - id: AC-003
+          criteria: PG 回归语料逐条断言精确规则集合（UPDATE FROM/DELETE USING/ON CONFLICT/LATERAL/WH005 OFFSET/dollar-quote/ILIKE/ANY 数组/CTE+DML）
           test_type: unit
+          milestone: M1
+        - id: AC-004
+          criteria: unknownNodes 逐语句精确计数；PG 常见容器进入已知分类白名单并作为容器下钻；遍历清单与使用手册同步
+          test_type: unit
+          milestone: M1
 
     - id: REQ-003
-      title: 新规则 WH009 全表扫描告警（R2）
+      title: PG 解析与 RETURNING 确定性矩阵
       priority: high
+      milestone: M1
       description: >
-        filter 层 PlanRuleEvaluator（与 PlanCorroborator 同构，非 WhaleRule）判定：
-        SELECT 且计划 accessType==ALL 且 estimatedRows>=阈值 → WARN 级 WH009。
-        无证据/方言不支持/未采样 → 不产出（fail-open）。ruleId=WH009 登记
-        RuleConfigLoader.DEFAULT_RULE_LEVELS 默认 off，用于配置/治理/计数；不进入 WhaleRules.defaults()。
+        RETURNING 行为逐形态固定：UPDATE/INSERT/DELETE RETURNING * 直接解析且 * 触发 WH002；
+        DELETE RETURNING 列清单剥离后恢复（parseRecovered+1，该 RETURNING 不参与规则）；
+        CTE 内 DML+RETURNING 与多语句解析失败 fail-open；任何形态不向 Filter 抛异常。
       acceptance_criteria:
         - id: AC-005
-          criteria: type=ALL 且 rows>=阈值 时产出 WARN；type!=ALL、rows<阈值、无证据、UNKNOWN 时不产出
+          criteria: §3.1 的 37 例固化为参数化测试，成功/失败与实测一致；7 个失败例不抛异常、fail-open、列入已知盲区；Druid 形状变化时测试显式失败
           test_type: unit
+          milestone: M1
         - id: AC-006
-          criteria: 证据文本脱敏，不含原始 SQL 或字面量
+          criteria: RETURNING 矩阵逐行断言解析结果、parseFail/parseRecovered 计数与规则集合；不抛异常到 Filter
           test_type: unit
+          milestone: M1
         - id: AC-007
-          criteria: WH009 默认 off；关闭时零产出、零行为变化；不改变 WH001-WH008 既有结论
-          test_type: integration
+          criteria: MySQL 解析与恢复金样全部保持，既有测试断言不改
+          test_type: unit
+          milestone: M1
 
     - id: REQ-004
-      title: 阈值与配置（R4）
-      priority: medium
+      title: 参数化指纹与缓存（dollar-quote 归一化）
+      priority: high
+      milestone: M1
       description: >
-        新增 whale.audit.explain.rule.full-scan-rows-threshold（默认 10000，正 long，非法回落默认 fail-safe）。
-        WH009 级别走既有 whale.audit.rule.WH009.level（默认 off）。
+        dollar-quoted 字面量在解析/参数化前统一重写。单一调用链
+        SqlFingerprints.parameterize → SqlParser.normalizeForDialect → 包私有 PgDollarQuoteRewriter；
+        cache→sql 仅允许 import SqlParser（ADR-001）；$1 不重写，未闭合原样保留；
+        重写结果仅用于解析与指纹，永不用于执行。
       acceptance_criteria:
         - id: AC-008
-          criteria: 阈值默认 10000；非法值回落默认不抛异常；level=off 零产出
+          criteria: 同形态不同字面量指纹一致且参数化输出不含字面量；$1 原样；未闭合不改写且解析失败；MySQL 金样不变；标识符扫描排除定义文件后仅 SqlParser.java 命中
           test_type: unit
+          milestone: M1
 
     - id: REQ-005
-      title: 指标（R5）
+      title: SQL 染色锚点
       priority: medium
-      description: PlanMetrics 增加 planRuleViolations（WH009 命中），仅 explain 启用时随 MBean 注册。
+      milestone: M1
+      description: >
+        PG 可显式加入 marking.dialects。单语句有尾分号时标记插在分号前（尾注释保留）；
+        无尾分号追加末尾，若尾部只有注释则插在注释前；多语句/解析失败/策略外类型不染色；
+        WITH...DML 不按 SELECT 处理。
       acceptance_criteria:
         - id: AC-009
-          criteria: explain.enabled=true 时 MBean 暴露 RuleViolations 且随 WH009 命中增长；false 时不注册
-          test_type: integration
+          criteria: 九类锚点逐项断言（含尾分号+尾注释、无分号+尾注释、块注释/未闭合、多语句、WITH DELETE、已染色、非法 SQL）；染色后仍为单条可执行语句（H2 PG 模式成功）；MySQL 不变
+          test_type: unit
+          milestone: M1
 
     - id: REQ-006
-      title: 文档与版本（R6）
-      priority: medium
-      description: 更新使用手册规则表、README 能力一览、CHANGELOG(0.6.0.0)、版本号升至 0.6.0.0。
+      title: EXPLAIN 执行计划采集（PG）
+      priority: critical
+      milestone: M2
+      description: >
+        PG 固定 EXPLAIN (FORMAT JSON)，绝不 ANALYZE；PG 额外要求恰好一条 SELECT，多语句拒绝并计数；
+        新增 query-timeout-seconds（0=不设置；1..86400；非法回落 0 + planQueryTimeoutInvalid + 一次 WARN）；
+        PG 42501→PERMISSION_DENIED，57014 与 H2 42001→COLLECT_ERROR；所有失败 close 恰一次、计数、
+        熔断、异常不外溢。explain 层新增包私有 PlanParser 接口，MySQL 解析逻辑一行不改。
       acceptance_criteria:
         - id: AC-010
-          criteria: 手册/README/CHANGELOG 与代码同源一致；VERSION=0.6.0.0，pom=0.6.0；DocNumericConsistency 通过
+          criteria: JSON 解析器契约——输入上限 1 MiB UTF-8/深度 100/节点 10000（<=接受，>拒绝）；仅读取指定字段；9 类非法输入返回 unknown 不抛异常；重复键取首次；固定夹具 60 节点/深度 6 与容器夹具；固定种子 1000 条模糊
           test_type: unit
+          milestone: M2
+        - id: AC-011
+          criteria: PG 单语句 SELECT 放行；多语句/非 SELECT/无 SQL/未知方言分别计数；MySQL 多 SELECT 行为保持
+          test_type: unit
+          milestone: M2
+        - id: AC-012
+          criteria: 假 Connection/Statement 断言成功/SQL 异常/borrow 失败/超时/权限拒绝/executeQuery 抛非 SQLException 六路径 close 恰一次、计数、熔断迁移、无异常逃逸；timeout 0 不调用 setQueryTimeout，1..86400 按秒调用，非法值回落 0 且 WARN 恰一次（每非法值独立 Filter 实例）
+          test_type: unit
+          milestone: M2
+        - id: AC-013
+          criteria: H2 PG 模式链路可装配/提交/借还；H2 42001 计 COLLECT_ERROR 且不抛出；不依赖真实 PG
+          test_type: integration
+          milestone: M2
+
+    - id: REQ-007
+      title: PG 计划证据映射、WH006 与 WH009
+      priority: critical
+      milestone: M2
+      description: >
+        PostgresPlanNormalizer：Seq Scan→ALL 且 estimatedRows 取 Seq Scan 最大 Plan Rows；
+        任一 Seq Scan→NONE；无 Seq Scan 时按 Index Cond 存在性判 EFFECTIVE/FULL_INDEX_SCAN/NONE；
+        usedKey 取首个有效索引名；possibleKeys 遍历序→截断 64→去重→前 8；Index Cond 内容不落库；
+        extra 为节点类型直方图。WH009 复用既有阈值键，仅 Seq Scan 最大估算行数 >= 阈值时告警，
+        混合 Seq Scan+Index Scan 有意判 NONE。
+      acceptance_criteria:
+        - id: AC-014
+          criteria: WH006 证据矩阵（EFFECTIVE 降级；FULL_INDEX_SCAN/NONE/无证据/悲观记忆不降级）；usedKey/possibleKeys 截断去重≤8、单项≤64、前 64 相同第 65 不同合并
+          test_type: unit
+          milestone: M2
+        - id: AC-015
+          criteria: WH009 矩阵（9999 不告警、10000 告警、双 Seq Scan 取最大、0/缺失不告警、非 ALL 不告警、无证据、规则关闭）；证据串不含 SQL/字面量
+          test_type: unit
+          milestone: M2
+        - id: AC-016
+          criteria: MySQL 计划解析与 WH006/WH009 金样全部不变
+          test_type: unit
+          milestone: M2
+        - id: AC-023
+          criteria: 注入固定 PlanEvidence 的 filter 层闭环——WH006 在 EFFECTIVE 降 INFO、NONE/无证据保持；WH009 产出 WARN 且 ruleViolations+1；关闭规则不产出
+          test_type: integration
+          milestone: M2
+
+    - id: REQ-008
+      title: demo 与 e2e
+      priority: high
+      milestone: M2
+      description: >
+        demo 新增 H2 PostgreSQL 模式场景并断言规则命中与 JMX 采样；e2e-verify 新增 --mode pg
+        （默认 mysql 不变），报告载体为退出码 + stdout 稳定标记；用例名限定 [A-Za-z0-9._-]+；
+        结果→汇总→退出码抽为包私有聚合器供单测注入错误期望。
+      acceptance_criteria:
+        - id: AC-017
+          criteria: demo PG 场景通过且 MySQL 场景零回归
+          test_type: integration
+          milestone: M2
+        - id: AC-018
+          criteria: --mode pg 退出码 0、stdout 汇总与逐用例一致；无参数行为与报告不变；聚合器单测错误期望得到 failed=1、退出码 1 并点名用例
+          test_type: e2e
+          milestone: M2
+
+    - id: REQ-009
+      title: 文档、版本与质量门禁
+      priority: high
+      milestone: M1（文档基线）+ M2（指标/配置/版本）
+      description: >
+        README/使用手册/CHANGELOG/设计文档/验证清单准确描述 PG 范围、配置、指标与已知不支持项；
+        新增 planDialectMismatch、planMultiStatementSkipped、planQueryTimeoutInvalid 与
+        query-timeout-seconds 进入门禁；README 明确 PG 13–16；发布说明写明 M1 试用口径。
+      acceptance_criteria:
+        - id: AC-019
+          criteria: M1——DocConsistencyTest/DocNumericConsistencyTest 全绿，PG 静态能力描述与代码同源；M2——MetricsDocConsistencyTest 覆盖三计数器与超时配置键，既有 JMX 字段未重命名/删除
+          test_type: unit
+          milestone: M1 + M2
+        - id: AC-020
+          criteria: mvn verify 全绿（覆盖率 0.91/0.81 不降、架构、PMD/SpotBugs 0 problem、CCN ratchet、文档门禁）；VERSION=0.7.0.0、pom=0.7.0 同步
+          test_type: integration
+          milestone: M1 + M2
+
+    - id: REQ-010
+      title: 真实 PG 验证清单与可选 profile
+      priority: medium
+      milestone: M2
+      description: >
+        新增 docs/验证清单-真实PG-2026-10-31.md（≥18 项，P0/P1 分级，含命令/预期/执行栏），
+        覆盖版本/JSON 采集/大计划规模/42501/57014/Seq Scan/索引证据/连接归还/熔断/JMX/指纹/染色/
+        RETURNING/LATERAL/多语句；M2 前置确认真实 PG 实例（≥13），不可用则内部试用口径；
+        新增默认不激活的 pg-real profile 与 Assumptions 保护的冒烟。
+      acceptance_criteria:
+        - id: AC-021
+          criteria: 每个 JSON 计划夹具登记来源表（文件/大版本/语句/命令/日期）；复核按 Node Type/Index Name 精确、Index Cond 存在性精确、Plan Rows 同量级（max/min≤5）先序 DFS 配对，ANALYZE 后仍超阈值走人工确认
+          test_type: documentation
+          milestone: M2
+        - id: AC-022
+          criteria: 清单每项可执行；未执行项显式标记；P0 九项齐全且每项含命令/预期两列（PostgresChecklistConsistencyTest）；P0 未执行则发布说明写内部试用
+          test_type: documentation
+          milestone: M2
+        - id: AC-026
+          criteria: pg-real profile 默认不激活；WHALEAUDIT_PG_URL 空/空白→Assumptions 跳过（SKIPPED_NO_PG_URL）；非空但连接/认证失败→测试失败；驱动 test scope；默认 mvn verify 不依赖外部 PG；至少一条真实采集→解析→WH006/WH009 闭环冒烟
+          test_type: integration
+          milestone: M2
+
+    - id: REQ-011
+      title: 交付里程碑与发布口径
+      priority: high
+      milestone: M1 + M2
+      description: >
+        M1 静态能力可独立 mvn verify 并发版试用，不新增 explain 解析/映射/采集类、
+        不改变 PlanCollector/PlanAdmission/PlanMetricsSink 既有行为；M2 计划能力全部 AC 通过后
+        才允许升 0.7.0.0，升版本前二选一：真实 PG P0 执行记录，或发布说明标注内部试用。
+      acceptance_criteria:
+        - id: AC-024
+          criteria: M1 结束点完整 mvn verify 并记录；M1 无 explain 新增类且既有采集行为不变
+          test_type: process
+          milestone: M1
+        - id: AC-025
+          criteria: M2 结束点完整 mvn verify；全部 M2 AC 通过后才升 0.7.0.0；升版本前提供真实 PG P0 记录，或发布说明标注内部试用并记录 pg-real 冒烟是否执行
+          test_type: process
+          milestone: M2
 
   design_decisions:
-    - id: DD-001
-      decision: WH009 为 filter 层 PlanRuleEvaluator 后处理，而非新 WhaleRule
-      rationale: 不改 SPI、rules 层保持纯 AST 零 DB 依赖；与 PlanCorroborator 同构；ruleId 仅作配置/治理/计数
-      alternatives_considered: 新 WhaleRule+改 SPI（违反分层）；新建 planrule 层（过度设计）
-    - id: DD-002
-      decision: 计划证据统一按 contentDigest = SHA-256(空白归一化全文) 查询
-      rationale: 修复既有 WH006 佐证用参数化指纹查询导致恒 miss 的缺陷
-      alternatives_considered: 给 PlanCache 加指纹二级索引（复杂且语义错配）
-    - id: DD-003
-      decision: 采集供给在 StatementEvaluator.evaluateOne 解析成功后、规则评估前提交，关闭态短路
-      rationale: 主路径 O(1) 非阻塞；仅启用时构造 PlanRequest
-      alternatives_considered: 在 Filter 回调层提交（重复且易漏）
+    - id: ADR-001
+      decision: cache 层窄化依赖 sql，仅允许 import SqlParser；dollar-quote 重写器包私有于 sql
+      rationale: 单一调用链避免两份词法实现；编译期白名单 + 文本标识符扫描双层防线防依赖侵蚀
+      alternatives_considered: 新建 text 微层（为一个类增层）；重写器放 cache（依赖方向相反）；放 api（污染 SPI）
+    - id: ADR-002
+      decision: explain 层新增包私有 PlanParser 接口，按有效方言选择实现；MySQL 解析逻辑不改
+      rationale: 隔离方言解析差异，保持采集流程单一；接口不进 api 公共面
+      alternatives_considered: PlanCollector 内 if/else 分方言（职责膨胀）；公共 SPI 扩展（契约外溢）
+    - id: ADR-003
+      decision: PG 计划只来自 EXPLAIN (FORMAT JSON)，内置最小 JSON 解析器与固定上限
+      rationale: 不引入运行时依赖；上限保护（1 MiB/深度 100/节点 10000）防 OOM；失败一律 unknown
+      alternatives_considered: 引入成熟 JSON 库（违反 core 零第三方运行时依赖）；EXPLAIN 文本解析（格式不稳定）
+    - id: ADR-004
+      decision: 有效方言在 Filter 装配期解析一次，mismatch/unsupported 计数语义正交
+      rationale: 避免每次采集重复解析与计数漂移；Druid Filter.init 每数据源一次
+      alternatives_considered: 请求级推导（重复计数、热路径开销）
+    - id: ADR-005
+      decision: query-timeout-seconds 使用独立解析器，非法值回落 0 并计数告警
+      rationale: 与既有 readPositiveInt 的 fail-safe 口径隔离，使“未配置”与“配置非法”可区分
+      alternatives_considered: 复用 readPositiveInt（语义混淆）；直接抛异常（违反 fail-open）
+    - id: DR-001
+      decision: 完整端到端支持
+    - id: DR-002
+      decision: PG EXPLAIN 使用 FORMAT JSON + 内置解析器，不新增运行时依赖
+    - id: DR-003
+      decision: 真实 PG 验证采用固定夹具 + H2 链路 + 可选真实清单；CI 不依赖外部 PG
+    - id: DR-004
+      decision: 版本升至 0.7.0.0（pom 0.7.0）
+    - id: DR-005
+      decision: 设计文档作为 R2 评审与 BUILD 基线
+
+  milestones:
+    M1:
+      slices: [M1-A, M1-B, M1-C, M1-D, M1-E, M1-F]
+      acceptance: [AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-019-M1, AC-020-M1, AC-024]
+      exit: mvn verify 全绿；可独立发版试用；plan 能力仍默认关闭
+    M2:
+      slices: [M2-0, M2-A, M2-B, M2-C, M2-D, M2-E, M2-F]
+      acceptance: [AC-001b, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019-M2, AC-020-M2, AC-021, AC-022, AC-023, AC-025, AC-026]
+      exit: 全部 M2 AC 通过后升 0.7.0.0；真实 PG P0 记录或内部试用口径
