@@ -18,6 +18,44 @@ class PgDollarQuoteRewriterTest {
         assertThat(PgDollarQuoteRewriter.rewrite("")).isEmpty();
     }
 
+    /**
+     * 推进量必须严格大于当前位置：返回值不前进或倒退时一律按字符步进。
+     *
+     * <p>本改写器跑在<b>解析路径</b>上（每条 PG SQL 都过一遍）。主循环若拿到一个
+     * 不前进的返回值就会原地打转，把请求线程挂死——这类缺陷不会报错，只会超时，
+     * 因此必须在结构上挡住，而不是依赖被调方「保证」返回大于当前位置。</p>
+     */
+    @Test
+    void advanceNeverStallsOrGoesBackwards() {
+        assertThat(PgDollarQuoteRewriter.nextAdvance(5, 9)).isEqualTo(9);
+        assertThat(PgDollarQuoteRewriter.nextAdvance(5, -1))
+                .as("负数=普通字符，按字符步进")
+                .isEqualTo(6);
+        assertThat(PgDollarQuoteRewriter.nextAdvance(5, 5))
+                .as("返回值不前进时必须步进，否则主循环原地打转")
+                .isEqualTo(6);
+        assertThat(PgDollarQuoteRewriter.nextAdvance(5, 3))
+                .as("返回值倒退时必须步进，否则主循环往回走")
+                .isEqualTo(6);
+    }
+
+    /**
+     * 被调方的契约：{@code skipNonStructural} 对结构字符的返回值必须严格大于起点。
+     *
+     * <p>这是「推进守卫」所依赖的前提。把它钉成测试，是为了在契约漂移时
+     * <b>先</b>看到失败，而不是等到线上某条 PG SQL 把解析线程挂死。</p>
+     */
+    @Test
+    void skipNonStructuralNeverReturnsStalledPosition() {
+        String[] inputs = {"-- c\nx", "/* c */x", "'str'x", "\"id\"x", "`id`x", "$$d$$x", "$tag$d$tag$x", "$1x"};
+        for (String in : inputs) {
+            int end = SqlLexicalSkipper.skipNonStructural(in, 0);
+            assertThat(end == -1 || end > 0)
+                    .as("skipNonStructural(\"%s\", 0) 必须前进或返回 -1，实际 %d", in, end)
+                    .isTrue();
+        }
+    }
+
     @Test
     void untaggedDollarQuoteBecomesQuotedLiteral() {
         assertThat(PgDollarQuoteRewriter.rewrite("SELECT $$abc$$"))

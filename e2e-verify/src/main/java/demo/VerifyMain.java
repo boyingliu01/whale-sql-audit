@@ -59,11 +59,22 @@ public final class VerifyMain {
      */
     private static final String VERSION = "0.7.0";
 
-    /** MySQL 模式的用例总数下界（9 规则命中 + 1 断言 + 3 阻断 + 2 合规 + 1 采集断言）。 */
-    private static final int EXPECTED_MYSQL_CASES = 16;
+    /**
+     * MySQL 模式的<b>用例</b>数下界（9 规则命中 + 3 阻断 + 2 合规）。
+     *
+     * <p>下界只数用例，不数断言：断言是「对一批用例的总结」，把它算进下界
+     * 会让断言给漏跑的用例充数。断言另有两条独立断言（规则是否命中、采集链路是否通），
+     * 它们各自失败时单独计一条失败，不会伪装成「有用例没跑」。</p>
+     */
+    private static final int EXPECTED_MYSQL_CASES = 14;
 
-    /** PG 模式的用例总数下界（8 规则命中 + 1 断言 + 3 阻断 + 2 合规 + 1 采集断言）。 */
-    private static final int EXPECTED_PG_CASES = 15;
+    /**
+     * PG 模式的<b>用例</b>数下界（8 规则命中 + 3 阻断 + 2 合规）。
+     *
+     * <p>PG 语料比 MySQL 少一条：PG 语法不允许「JOIN 缺 ON」（WH003 无合法触发面），
+     * 故少一条「WH003 JOIN 缺 ON」用例。</p>
+     */
+    private static final int EXPECTED_PG_CASES = 13;
 
     private VerifyMain() {
     }
@@ -279,7 +290,7 @@ public final class VerifyMain {
             return;
         }
         outf("  [失败!] %-32s %s%n", "用例总数不足",
-                "期望 ≥ " + AGGREGATOR.expectedTotal() + "，实际 " + AGGREGATOR.total()
+                "期望 ≥ " + AGGREGATOR.expectedTotal() + "，实际 " + AGGREGATOR.executedCaseCount()
                         + "（有用例没跑，退出码必须翻红）");
         AGGREGATOR.recordMissingCases("用例总数不足");
     }
