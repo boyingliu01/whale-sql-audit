@@ -487,8 +487,8 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 
 | 项 | 支持情况 | 说明 |
 |---|---|---|
-| **MySQL / MariaDB** | ✅ 完整支持 | 本版本唯一支持的方言 |
-| PostgreSQL / Oracle / SQLServer | ❌ **不支持** | 配置了也不会采集，只计数 `UnsupportedDialect` |
+| **MySQL / MariaDB** | ✅ 完整支持 | **执行计划侧**唯一支持的方言 |
+| PostgreSQL / Oracle / SQLServer | ❌ **不支持**（执行计划侧） | 配置了也不会采集，只计数 `UnsupportedDialect`。**注意**：PG 的**静态规则**（WH001–WH008）已支持，见 §11 |
 | `UPDATE` / `DELETE` 的计划 | ❌ 不采集 | 只对 `SELECT` 发起 `EXPLAIN`（见 §8.7 安全） |
 | H2 / 其他内存库 | ⚠️ 不适用 | H2 的 `EXPLAIN` 是无 `type`/`key` 列的文本树，结构上无法判定 |
 
@@ -641,7 +641,7 @@ whaleAudit violation | ruleId=WH006 | level=INFO | fingerprint="..." | dbType=my
 |---|---|---|
 | `Enabled=false` 但配了 `true` | 装配失败（数据源不是 `javax.sql.DataSource`，或配置非法） | 开 DEBUG 日志看 `whaleAudit 计划采集未启用: <原因>`。注意 `whale.audit.dbtype` 只接受 `oracle/mysql/postgresql` |
 | `Failed` 持续增长，`FailedByKind` 指向权限 | 采集账号缺目标表 `SELECT` 权限（`1044`/`1142`） | 授权或换账号；这是预期内的降级，不影响审计 |
-| `UnsupportedDialect` 增长 | `whale.audit.dbtype` 不是 `mysql` | 本版本只支持 MySQL；PG/Oracle 会一直计这个数 |
+| `UnsupportedDialect` 增长 | `whale.audit.dbtype` 不是 `mysql` | **执行计划侧**只支持 MySQL；PG/Oracle 会一直计这个数（PG 的静态规则不受影响，见 §11） |
 | 一直是 `Sampled=0` | 同 SQL 模板没达到 `sampleThreshold` | 调低阈值，或再多跑一阵 |
 | `Downgraded` 从 0 突增 | 降级面失控（可能解析器异常把计划全判成 `EFFECTIVE`） | 立即 `corroborate=false`，查 `Failed`/解析结果后再开 |
 | 同一 SQL 时而 WARN 时而 INFO | 计划缓存过期但悲观记忆仍在（属设计行为） | 见 §8.4"悲观记忆"；30 分钟内为保守状态，属正常 |
@@ -767,7 +767,26 @@ SELECT id FROM t_order WHERE user_id = ? /* whaleAudit: com.acme.dao.OrderDao#fi
 - 即使 `dml=true`，也**仍要求 SQL 能被当前方言完整解析为恰好一条语句**。
   解析失败的 SQL 不染色 —— 连语句边界都不知道的时候往后拼注释，
   可能落进字符串字面量或未闭合的结构里。
-- 已经带本组件注释的 SQL（`/* whaleAudit: ... */` 结尾）不重复染。
+- PG 的**数据修改型 CTE**（`WITH x AS (DELETE ...) SELECT ...`）即使顶层类型是
+  SELECT 也不染色——它会写数据。
+- 已经带本组件注释的 SQL 不重复染（判定口径：最后一处 `/* whaleAudit: ... */`
+  之后只有空白/注释/分号）。
+
+**④ 标记插在「尾部锚点」，不是无脑拼在末尾（0.7 M1 起）。**
+
+把注释直接拼在 SQL 末尾，在两种常见形态下会**白染**：
+
+| 原始 SQL | 旧行为（拼末尾） | 现在的行为 |
+|---|---|---|
+| `SELECT 1 -- note` | `SELECT 1 -- note/* whaleAudit: ... */` → **被行注释吞掉**，慢日志看不到归因 | 插在注释之前：`SELECT 1/* whaleAudit: ... */ -- note` |
+| `SELECT 1;` | `SELECT 1;/* whaleAudit: ... */` → 标记落在分号之外，不属于这条语句 | 插在分号之前：`SELECT 1/* whaleAudit: ... */;` |
+
+锚点规则：从尾部向前跳过空白与尾部注释后，有效末尾是分号则插在分号之前；
+否则有尾部注释则插在注释之前；否则追加到末尾。分号与注释按**词法**判断——
+字符串字面量里的 `;` 是数据、注释里的 `;` 是装饰，都不是语句分隔符。
+
+该规则**不按方言分叉**：尾注释吞标记是缺陷而不是方言特性。MySQL 侧的判定口径、
+幂等语义与参数化指纹均不变（普通 SELECT 的输出逐字节相同）。
 
 ### 9.5 怎么验证染色真的生效了
 
@@ -908,3 +927,55 @@ WH009 命中数计入既有 `PlanMetrics` MBean 的 `RuleViolations` 属性
 2. **依赖采样**。同一 SQL 模板要被观测到 `sample-threshold` 次后才会采集计划，
    低频 SQL 可能长期采不到。
 3. **只判「全表扫描」一种形态**。`type=index`（全索引扫描）刻意不报（见 §8.4 同理）。
+
+---
+
+## 11. PostgreSQL 支持（0.7 M1 新增，试用中）
+
+### 11.1 M1 覆盖到哪
+
+M1 把 **PostgreSQL 的静态审计能力**做成了可用的形态：WH001–WH008 在 PG 语法下
+按 PG 的语义判定，不是「按 MySQL 语法勉强解析」。具体包含：
+
+| 能力 | 说明 |
+|---|---|
+| 方言配置与探测 | `whale.audit.dbtype=postgresql` 已受支持；`DbTypeProbe` 会核对配置值与真实产品是否一致 |
+| 缓存键 | 指纹缓存键含方言段，PG 与 MySQL 的同一段 SQL **不会**互相污染 |
+| CTE / 数据修改型 CTE | `WITH x AS (...)` 与 `WITH x AS (DELETE/UPDATE/INSERT ...)` 都进入遍历 |
+| PG 的 `RETURNING` 投影 | `UPDATE/INSERT/DELETE ... RETURNING *` 会被 WH002 判出裸星号 |
+| `LATERAL` 子查询 | `JOIN LATERAL (...) x ON true` 作为容器下钻，子查询里的规则会生效；`ON true` 视为惯用占位而非「缺连接条件」 |
+| dollar-quote 指纹归一化 | `LIKE $$%x$$` 与 `LIKE $$%y$$` 指纹一致（否则同一模板被当成两条 SQL，缓存命中率腰斩） |
+| SQL 染色锚点 | 归因注释插在尾部锚点而非无脑拼末尾（见 §9.4 ④），PG 方言需显式加入 `marking.dialects` |
+
+**fail-open 语义不变**：解析不了的 SQL 放行并计数，不会因为「PG 支持」把业务打挂。
+
+### 11.2 M1 明确**不**覆盖什么
+
+| 项 | 状态 | 处置 |
+|---|---|---|
+| 执行计划采集（§8）/ WH006 佐证 / WH009 全表扫描 | ❌ 仍只支持 MySQL/MariaDB | PG 数据源保持 `whale.audit.explain.enabled=false`（默认值即为 false，什么都不做） |
+| 表值函数 / `VALUES` 表源（`FROM generate_series(...)`） | ❌ 不下降 | 计入 `UnknownNodeCounts` |
+| `WITH x AS (DELETE ... RETURNING id) SELECT ...` | ❌ RETURNING 不参与判定 | Druid 1.2.25 只接受裸 `RETURNING *`，该形态走剥离恢复；观测信号是 `ParseRecoveredCount` +1（**不是** `ParseFailCount`） |
+
+> **「零告警」仍不等于「SQL 完全合规」**：上表 ❌ 项里的 SQL 没被检查过。
+> 这是本项目一贯的立场，PG 上同样适用。
+
+### 11.3 怎么接
+
+```properties
+whale.audit.dbtype=postgresql    # 声明真实方言（探测不一致时会 WARN，见 §3.4）
+whale.audit.env=dev              # PG 接入建议先在 dev/test 影子观测
+# 执行计划侧保持关闭（M1 不支持 PG）：
+# whale.audit.explain.enabled=false
+# 染色需显式加入方言白名单（默认只有 mysql）：
+# whale.audit.attribution.marking.dialects=mysql,postgresql
+```
+
+### 11.4 怎么验证接对了
+
+1. 启动日志里 `dbType` 相关不再出现 `MISMATCHED`（§3.4 的处置说明）；
+2. 触发一条已知违规 SQL，确认 `whale.audit.violation` 日志出现且 `dbType=postgresql`；
+3. JMX `whale.audit:type=Metrics,ds="<dataSourceId>"` 的 `ParseFailCount` 不异常增长
+   （PG 特有语法解析失败会计入这里）；
+4. 用 `pg_stat_statements` 或慢日志抽查，确认 `/* whaleAudit: ... */` 注释按预期出现
+   （仅当显式开启染色时）。

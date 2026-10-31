@@ -94,7 +94,7 @@ druid.validation-query=SELECT 1
   （WARN→INFO，只降级不删除）。**仅支持 MySQL/MariaDB**，默认零线程零连接零 I/O。
 - **0.5 新增 —— SQL 归因与染色**：违规日志附带 `attribution="类名#方法名"`，
   直接指出是哪个 DAO 方法发的 SQL（**默认开启**，只写日志不改 SQL）；
-  可选在真实下发的 SQL 末尾追加 `/* whaleAudit: 类名#方法名 */` 注释，
+  可选在真实下发的 SQL 里插入 `/* whaleAudit: 类名#方法名 */` 注释，
   让 DBA 在 `performance_schema` 里一眼看出慢 SQL 的来源方法（**默认关闭**）。
   染色有运行时高熵值拦截，防止每请求变化的注释打爆 `max_prepared_stmt_count`。
 
@@ -113,6 +113,13 @@ druid.validation-query=SELECT 1
   采集在生产从未真正提交过 SQL，导致计划缓存恒空、WH006 佐证恒不命中。
   **双闸门**：`whale.audit.explain.enabled`（采集）与 `whale.audit.rule.WH009.level`
   （产出）各自独立可回滚，默认均关，零回归。仅支持 MySQL/MariaDB（见手册 §10）。
+- **0.7 M1 新增 —— PostgreSQL 静态审计支持（试用中）**：WH001–WH008 的**静态规则**
+  在 PG 语法下可用——方言配置与探测、缓存键、CTE / 数据修改型 CTE、PG 的
+  `RETURNING` 投影、`$$...$$` dollar-quote 指纹归一化、SQL 染色锚点都已按 PG 适配，
+  并有逐形态的解析矩阵固化（Druid 形状变了会显式变红）。**边界**：
+  执行计划侧（WH006 佐证 / WH009 全表扫描）**仍只支持 MySQL/MariaDB**，
+  PG 数据源应保持 `whale.audit.explain.enabled=false`；PG 上尚未覆盖的语法
+  见下文「语法覆盖边界」。
 
 ## 诚实的边界
 
@@ -120,8 +127,10 @@ druid.validation-query=SELECT 1
 
 - 只覆盖 **Druid 连接池的程序侧 SQL**。原生 JDBC 直连、CLI、存储过程内部 SQL、
   定时任务/ETL 走别的通道，需要线下审查补偿。
-- 已知语法盲区（CTE / MERGE / RETURNING 多数已修复，但 **DELETE 的 `RETURNING *`、
-  表值函数 / LATERAL** 仍未检查）明确列在 README 下方，并给出观测信号。
+- 已知语法盲区（CTE / MERGE / RETURNING 多数已修复，**PG 的 `DELETE ... RETURNING *`
+  已于 0.7 M1 纳入检查**；仍不检查的是**表值函数**（如 `FROM generate_series(...)`）
+  与 **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**（Druid 解析失败，
+  fail-open 放行））明确列在 README 下方，并给出观测信号。
 - 「零告警」**不等于**「SQL 完全合规」——盲区部分的 SQL 没有被检查过。
 
 > 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
@@ -136,6 +145,7 @@ druid.validation-query=SELECT 1
 | [e2e-verify](e2e-verify/README.md) | **端到端验证程序**：真实 Druid 连接池 + 真实 SQL 跑一遍，退出码即结论（0 通过 / 1 不通过） |
 | [设计-执行计划慢SQL审计](docs/设计-执行计划慢SQL审计-2026-10-22.md) | 0.4 执行计划能力的完整设计 |
 | [设计-SQL归因与染色](docs/设计-SQL染色归因-2026-10-26.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
+| [设计-PostgreSQL 支持](docs/plans/2026-10-31-postgresql-support-design.md) | 0.7 PostgreSQL 支持的完整设计（方言矩阵、RETURNING/dollar-quote 口径、染色锚点、计划链路 M2 设计） |
 | [社区分享-大厂慢SQL治理实践](docs/社区分享-大厂慢SQL治理实践-2026-10-26.md) | 腾讯/阿里/字节/京东/美团等 11 家公司的慢 SQL 治理方案调研，含横向对比与团队自查清单 |
 | [CONTEXT.md](CONTEXT.md) | 项目上下文与决策记录 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发、本地门禁怎么跑 |
@@ -255,9 +265,10 @@ try {
 | `WITH ... AS (...)` 公共表表达式（CTE，查询型） | ✅ **已检查**（0.3.4 修复：`RuleSupport.walkWithSubQuery`） | — |
 | `WITH ... AS (DELETE/UPDATE ...)` 数据修改型 CTE（PG） | ✅ **已检查**（0.3.4 修复：Walker 新增 `onDmlStatement` 回调） | — |
 | `RETURNING *`（PG）的 UPDATE / INSERT 投影 | ✅ **已检查**（0.3.4 修复：WH002 直接读 DML 的 returning 列表） | — |
-| `RETURNING *`（PG）的 **DELETE** 投影 | ❌ 仍不检查（Druid `PGDeleteStatement` 无结构化访问器） | 无 |
+| `RETURNING *`（PG）的 **DELETE** 投影 | ✅ **已检查**（0.7 M1 修复：以 `PGDeleteStatement.isReturning()` 为判定依据构造裸 `*` 占位投影） | — |
 | `MERGE INTO ... USING ...` | ✅ **已检查**（0.3.4 修复：纳入遍历，USING 子查询与 ON 条件均判定；INTO 目标表与 WH001 刻意不判，见下） | — |
-| 表值函数 / `VALUES` 表源 / `LATERAL` 子查询 | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
+| PG 的 `LATERAL` 子查询（`JOIN LATERAL (...) x ON true`） | ✅ **已检查**（0.7 M1 修复：LATERAL 表源作为容器下钻，其子查询进入规则；`ON true` 视为惯用占位而非缺连接条件） | — |
+| 表值函数 / `VALUES` 表源（如 `FROM generate_series(...)`） | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
 
 0.3.4 之前的 CTE 是**静默跳过**（`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不报 WH002，
 日志上也无信号）；现已能正确判定且方言无关（PG/MySQL/Oracle/SQLServer 一致），
@@ -279,7 +290,14 @@ try {
 
 回归见 `MergeTraversalTest`（5 例，含"WH001 不得误报 MERGE"）。
 
-**剩余缺口（声明已知，不宣称覆盖）**：DELETE 的 `RETURNING *`、表值函数/LATERAL。
+**剩余缺口（声明已知，不宣称覆盖）**：
+- **表值函数 / `VALUES` 表源**（如 `FROM generate_series(...)`）不下降，计入 `UnknownNodeCounts`；
+- **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**：Druid 1.2.25 的 PG 解析器
+  只接受裸 `RETURNING *`，带列清单的形态直接解析失败 → 走剥离恢复，RETURNING
+  **不参与规则判定**（观测信号：`ParseRecoveredCount` +1，不是 `ParseFailCount`）；
+- **PG 的执行计划侧**（WH006 佐证 / WH009 全表扫描）尚未接入，PG 数据源应保持
+  `whale.audit.explain.enabled=false`。
+
 **在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
 ### 阶段 0 拦截面核验 Checklist
