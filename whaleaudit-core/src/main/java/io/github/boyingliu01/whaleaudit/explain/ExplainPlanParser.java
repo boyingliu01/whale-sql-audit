@@ -51,7 +51,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *
  * <p>本类无状态、线程安全，可全进程共享一个实例。</p>
  */
-public final class ExplainPlanParser {
+public final class ExplainPlanParser implements PlanParser {
 
     static final String COL_TYPE = "type";
     static final String COL_KEY = "key";
@@ -109,6 +109,7 @@ public final class ExplainPlanParser {
                     + "驱动层可能抛 SQLException 也可能抛 IllegalStateException（已关闭的 ResultSet），"
                     + "两类都必须收敛为 unknown() 才满足 HC-1 fail-open；"
                     + "不收窄到具体类型是因为「哪些运行期异常会被驱动抛出」不属本项目的可控契约")
+    @Override
     public PlanResult parse(ResultSet rs) {
         if (rs == null) {
             return PlanResult.unknown();

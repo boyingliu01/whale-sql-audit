@@ -1,0 +1,431 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Nested Loop",
+      "Parallel Aware": false,
+      "Plan Rows": 20000,
+      "Plan Width": 8,
+      "Join Type": "Inner",
+      "Plans": [
+        {
+          "Node Type": "Bitmap Heap Scan",
+          "Plan Rows": 12000,
+          "Plan Width": 8,
+          "Relation Name": "orders",
+          "Alias": "orders",
+          "Recheck Cond": "(customer_id = 42)",
+          "Plans": [
+            {
+              "Node Type": "Bitmap Index Scan",
+              "Relation Name": "orders",
+              "Alias": "orders",
+              "Plan Rows": 12000,
+              "Plan Width": 8,
+              "Index Name": "idx_orders_customer",
+              "Index Cond": "(customer_id = 42)"
+            }
+          ]
+        },
+        {
+          "Node Type": "Seq Scan",
+          "Relation Name": "orders",
+          "Alias": "orders",
+          "Plan Rows": 12000,
+          "Plan Width": 8,
+          "Filter": "(status = 'NEW'::text)"
+        },
+        {
+          "Node Type": "Nested Loop",
+          "Plan Rows": 8000,
+          "Plan Width": 8,
+          "Plans": [
+            {
+              "Node Type": "Nested Loop",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Nested Loop",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Nested Loop",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Nested Loop",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    },
+                    {
+                      "Node Type": "Sort",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Hash Join",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Hash Join",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Hash Join",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Merge Join",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    },
+                    {
+                      "Node Type": "Aggregate",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Sort",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Merge Join",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Merge Join",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Aggregate",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    },
+                    {
+                      "Node Type": "Index Scan",
+                      "Relation Name": "orders",
+                      "Alias": "orders",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Index Name": "idx_orders_customer",
+                      "Index Cond": "(customer_id = 42)",
+                      "Plans": [
+                        {
+                          "Node Type": "Index Scan",
+                          "Relation Name": "orders",
+                          "Alias": "orders",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8,
+                          "Index Name": "idx_orders_customer",
+                          "Index Cond": "(customer_id = 42)"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Node Type": "Hash Join",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Merge Join",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Sort",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Bitmap Heap Scan",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Sort",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Aggregate",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Nested Loop",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Node Type": "Merge Join",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Aggregate",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Index Scan",
+                      "Relation Name": "orders",
+                      "Alias": "orders",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Index Name": "idx_orders_customer",
+                      "Index Cond": "(customer_id = 42)",
+                      "Plans": [
+                        {
+                          "Node Type": "Hash Join",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Index Scan",
+                  "Relation Name": "orders",
+                  "Alias": "orders",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Index Name": "idx_orders_customer",
+                  "Index Cond": "(customer_id = 42)",
+                  "Plans": [
+                    {
+                      "Node Type": "Bitmap Heap Scan",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Merge Join",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Node Type": "Sort",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Bitmap Heap Scan",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Nested Loop",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Sort",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Nested Loop",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Hash Join",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Aggregate",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Node Type": "Aggregate",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Hash Join",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Merge Join",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Index Scan",
+                          "Relation Name": "orders",
+                          "Alias": "orders",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8,
+                          "Index Name": "idx_orders_customer",
+                          "Index Cond": "(customer_id = 42)"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Merge Join",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Sort",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Bitmap Heap Scan",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Node Type": "Index Scan",
+              "Relation Name": "orders",
+              "Alias": "orders",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Sort",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Aggregate",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": [
+                        {
+                          "Node Type": "Nested Loop",
+                          "Plan Rows": 1000,
+                          "Plan Width": 8
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Aggregate",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Index Scan",
+                      "Relation Name": "orders",
+                      "Alias": "orders",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Index Name": "idx_orders_customer",
+                      "Index Cond": "(customer_id = 42)",
+                      "Plans": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "Node Type": "Bitmap Heap Scan",
+              "Plan Rows": 8000,
+              "Plan Width": 8,
+              "Plans": [
+                {
+                  "Node Type": "Index Scan",
+                  "Relation Name": "orders",
+                  "Alias": "orders",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Index Name": "idx_orders_customer",
+                  "Index Cond": "(customer_id = 42)",
+                  "Plans": [
+                    {
+                      "Node Type": "Bitmap Heap Scan",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": []
+                    }
+                  ]
+                },
+                {
+                  "Node Type": "Bitmap Heap Scan",
+                  "Plan Rows": 4000,
+                  "Plan Width": 8,
+                  "Plans": [
+                    {
+                      "Node Type": "Nested Loop",
+                      "Plan Rows": 2000,
+                      "Plan Width": 8,
+                      "Plans": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "Planning Time": 0.352,
+    "Execution Time": 12.774
+  }
+]
