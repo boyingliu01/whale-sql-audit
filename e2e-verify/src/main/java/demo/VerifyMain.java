@@ -625,15 +625,11 @@ public final class VerifyMain {
      */
     private static void runPgPlanSuite(DataSource ds) {
         final int repeat = 15;
-        boolean explainJsonSupported = supportsExplainFormatJson();
+        ExplainJsonProbe probe = probeExplainFormatJson();
+        out("  （能力探测：" + probe.capability.describe() + "：" + probe.detail + "）");
         PgOrderDao dao = new PgOrderDao(ds);
         out("  （预期：同一 SQL 累计执行 " + repeat + " 次 > 采样阈值 10，"
-                + "ExplainSidecar 应发生采样；"
-                + (explainJsonSupported
-                        ? "引擎支持 EXPLAIN (FORMAT JSON)，故期望「采集成功」"
-                        : "本次环境不能执行 EXPLAIN (FORMAT JSON)（引擎不支持或探测失败），"
-                            + "故期望「尝试过 + 诚实计失败 + 业务不受影响」")
-                + "）");
+                + "ExplainSidecar 应发生采样；" + probe.capability.expectation() + "）");
         out("");
 
         int executed = 0;
@@ -652,7 +648,7 @@ public final class VerifyMain {
                 + (executed < repeat ? "（目标 " + repeat + " 次，第 " + (executed + 1) + " 次异常中断）" : ""));
         awaitQuiescence();
         dumpJmx();
-        assertPgPlanCollection(explainJsonSupported);
+        assertPgPlanCollection(probe);
     }
 
     /**
@@ -668,25 +664,29 @@ public final class VerifyMain {
      * 裸连接绕开 filter，只回答「引擎认不认这个语法」。连接用<b>默认凭据</b>：
      * 这是内存库，凭据为空是引擎的出厂状态，探测只需要一个能执行语句的会话。</p>
      *
-     * @return true=引擎支持该语法（采集应当成功）
+     * <p><b>为什么是三态而不是布尔</b>：「引擎拒绝了这个语法」与「探测自己坏了」
+     * 在布尔下会被压成同一个 false，但两者的处置正好相反：前者是环境事实，
+     * 应当进入「诚实计失败」分支继续验证；后者是环境故障，期望值根本无从确定，
+     * 必须判失败——环境已经坏了还报「通过」，就是假绿。</p>
+     *
+     * <p><b>三态的判据是「失败发生在哪一步」</b>：语句已经送到引擎手里、被引擎拒绝
+     * （{@link SQLException}）= 引擎不支持；连连接/建语句都没成功 = 探测自身故障。</p>
+     *
+     * @return 能力判定 + 判定依据（依据只用于诊断输出，不参与判定）
      */
-    private static boolean supportsExplainFormatJson() {
+    private static ExplainJsonProbe probeExplainFormatJson() {
         String url = "jdbc:h2:mem:verify-pg-probe-" + System.nanoTime() + ";MODE=PostgreSQL";
-        try {
-            Connection conn = java.sql.DriverManager.getConnection(url);
-            try {
-                Statement st = conn.createStatement();
-                try {
-                    st.execute("EXPLAIN (FORMAT JSON) SELECT 1");
-                    return true;
-                } finally {
-                    st.close();
-                }
-            } finally {
-                conn.close();
+        try (Connection conn = java.sql.DriverManager.getConnection(url)) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("EXPLAIN (FORMAT JSON) SELECT 1");
+                return new ExplainJsonProbe(ExplainJsonCapability.SUPPORTED, "语句执行成功");
+            } catch (SQLException rejected) {
+                return new ExplainJsonProbe(ExplainJsonCapability.UNSUPPORTED,
+                        "引擎拒绝该语法：" + rejected.getSQLState());
             }
-        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 探测失败即「不能执行该语法」，不得让探测本身打断验证
-            return false;
+        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 探测失败不得打断验证；此处只能归为「探测自身故障」
+            return new ExplainJsonProbe(ExplainJsonCapability.PROBE_FAILED,
+                    t.getClass().getSimpleName() + (t.getMessage() == null ? "" : "：" + firstLine(t.getMessage())));
         }
     }
 
@@ -701,19 +701,22 @@ public final class VerifyMain {
      * 诚实计数 + 没有假成功」。两支都必须满足「方言未被误判」与「采样发生」，
      * 差别只在成功/失败的分布。</p>
      *
-     * @param explainJsonSupported 引擎是否支持 {@code EXPLAIN (FORMAT JSON)}
+     * <p>第三态（探测自身故障）一律判失败：期望值无从确定时，任何「通过」都是
+     * 说不清的通过——那正是本程序历史上栽过的假绿形态。</p>
+     *
+     * @param probe 引擎能力探测结果
      */
-    private static void assertPgPlanCollection(boolean explainJsonSupported) {
+    private static void assertPgPlanCollection(ExplainJsonProbe probe) {
         long submitted = readAttr(DS_ID_PG, "Submitted");
         long sampled = readAttr(DS_ID_PG, "Sampled");
         long succeeded = readAttr(DS_ID_PG, "Succeeded");
         long failed = readAttr(DS_ID_PG, "Failed");
         long unsupported = readAttr(DS_ID_PG, "UnsupportedDialect");
-        boolean ok = pgPlanOk(explainJsonSupported, submitted, sampled, succeeded, failed, unsupported);
+        boolean ok = pgPlanOk(probe.capability, submitted, sampled, succeeded, failed, unsupported);
         outf("  %-8s %-32s %s%n",
                 ok ? "[通过]" : "[失败!]",
                 "pg.plan.pipeline",
-                pgPlanMessage(ok, explainJsonSupported, submitted, sampled, succeeded, failed, unsupported));
+                pgPlanMessage(ok, probe, submitted, sampled, succeeded, failed, unsupported));
         AGGREGATOR.recordAssertion("pg.plan.pipeline", ok);
     }
 
@@ -721,31 +724,50 @@ public final class VerifyMain {
      * 采集链路的期望判定（按引擎能力分两支）。
      *
      * <p>两支的共同底座是「提交过 + 采样过 + 方言未被误判」；差别只在
-     * 成功/失败的分布：引擎能执行该语法就应成功，不能就应失败被计数且没有假成功。</p>
+     * 成功/失败的分布：引擎能执行该语法就应成功，不能就应失败被计数且没有假成功。
+     * 探测自身故障时无从确定期望，一律判失败。</p>
      */
-    private static boolean pgPlanOk(boolean explainJsonSupported, long submitted, long sampled,
-                                     long succeeded, long failed, long unsupported) {
-        if (explainJsonSupported) {
-            return submitted > 0 && sampled > 0 && succeeded > 0 && unsupported == 0;
+    private static boolean pgPlanOk(ExplainJsonCapability capability, long submitted, long sampled,
+                                    long succeeded, long failed, long unsupported) {
+        if (capability == ExplainJsonCapability.SUPPORTED) {
+            return collectionSucceeded(submitted, sampled, succeeded, unsupported);
         }
+        if (capability == ExplainJsonCapability.UNSUPPORTED) {
+            return collectionFailedHonestly(submitted, sampled, succeeded, failed, unsupported);
+        }
+        return false;
+    }
+
+    /** 引擎能执行该语法：提交过 + 采样过 + 采集成功 + 方言未被误判。 */
+    private static boolean collectionSucceeded(long submitted, long sampled, long succeeded, long unsupported) {
+        return submitted > 0 && sampled > 0 && succeeded > 0 && unsupported == 0;
+    }
+
+    /** 引擎不能执行该语法：提交过 + 采样过 + 失败被计数 + 没有假成功 + 方言未被误判。 */
+    private static boolean collectionFailedHonestly(long submitted, long sampled, long succeeded,
+                                                   long failed, long unsupported) {
         return submitted > 0 && sampled > 0 && failed > 0 && succeeded == 0 && unsupported == 0;
     }
 
     /**
      * 采集链路断言的说明文字：通过时给实测值，不通过时给期望与实测的对照。
      */
-    private static String pgPlanMessage(boolean ok, boolean explainJsonSupported, long submitted, long sampled,
+    private static String pgPlanMessage(boolean ok, ExplainJsonProbe probe, long submitted, long sampled,
                                         long succeeded, long failed, long unsupported) {
         if (ok) {
-            if (explainJsonSupported) {
+            if (probe.capability == ExplainJsonCapability.SUPPORTED) {
                 return "Submitted=" + submitted + ", Sampled=" + sampled + ", Succeeded=" + succeeded
                         + "（引擎支持 EXPLAIN (FORMAT JSON)，采集成功）";
             }
             return "Submitted=" + submitted + ", Sampled=" + sampled + ", Failed=" + failed
-                    + "（本次环境不能执行 EXPLAIN (FORMAT JSON)：引擎不支持或探测失败，"
+                    + "（本次环境不能执行 EXPLAIN (FORMAT JSON)：引擎不支持该语法，"
                     + "失败被诚实计数，业务 SQL 未受影响）";
         }
-        String expectation = explainJsonSupported
+        if (probe.capability == ExplainJsonCapability.PROBE_FAILED) {
+            return "期望 先探测出引擎能力再判定采集结论，实际 能力探测自身失败："
+                    + probe.detail + "（期望值无从确定，不能判通过）";
+        }
+        String expectation = probe.capability == ExplainJsonCapability.SUPPORTED
                 ? "Submitted>0 且 Sampled>0 且 Succeeded>0 且 UnsupportedDialect=0"
                 : "Submitted>0 且 Sampled>0 且 Failed>0 且 Succeeded=0 且 UnsupportedDialect=0";
         return "期望 " + expectation + "，实际 Submitted=" + submitted + ", Sampled=" + sampled
@@ -1008,6 +1030,62 @@ public final class VerifyMain {
         MYSQL,
         /** PostgreSQL 方言（{@code --mode pg}）。 */
         PG
+    }
+
+    /**
+     * {@code EXPLAIN (FORMAT JSON)} 的引擎能力三态。
+     *
+     * <p>把「引擎不支持」与「探测自身故障」分成两态，是因为两者的处置相反：
+     * 前者是环境事实，采集应当失败并被诚实计数；后者意味着期望值根本无从确定，
+     * 此时任何「通过」都说不清。</p>
+     */
+    private enum ExplainJsonCapability {
+        /** 引擎支持该语法：采集应当成功。 */
+        SUPPORTED("引擎支持 EXPLAIN (FORMAT JSON)", "引擎支持该语法，故期望「采集成功」"),
+        /** 引擎不支持该语法：采集应当失败并被诚实计数。 */
+        UNSUPPORTED("引擎不支持 EXPLAIN (FORMAT JSON)",
+                "本次环境不能执行该语法，故期望「尝试过 + 诚实计失败 + 业务不受影响」"),
+        /** 探测自身故障：引擎能力无从确定。 */
+        PROBE_FAILED("能力探测自身故障（与引擎能力无关）",
+                "无法确定引擎能力，故期望无从判定，本用例判失败");
+
+        /** 能力的一句话描述（用于诊断输出）。 */
+        private final String describeText;
+
+        /** 该能力下的期望（用于诊断输出）。 */
+        private final String expectationText;
+
+        ExplainJsonCapability(String describeText, String expectationText) {
+            this.describeText = describeText;
+            this.expectationText = expectationText;
+        }
+
+        String describe() {
+            return describeText;
+        }
+
+        String expectation() {
+            return expectationText;
+        }
+    }
+
+    /**
+     * 能力探测结果：判定 + 判定依据。
+     *
+     * <p>依据只进诊断输出，不参与判定——判定只看三态本身。
+     * 把两者分开是为了让「为什么是这个判定」在报告里可见，而不必去翻日志。</p>
+     */
+    private static final class ExplainJsonProbe {
+        /** 能力判定。 */
+        private final ExplainJsonCapability capability;
+
+        /** 判定依据（诊断用）。 */
+        private final String detail;
+
+        ExplainJsonProbe(ExplainJsonCapability capability, String detail) {
+            this.capability = capability;
+            this.detail = detail;
+        }
     }
 
     /** 用例主体以 int 返回，避免结果被优化掉。 */

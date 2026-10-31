@@ -115,8 +115,15 @@ public class Whale002BareSelectStar implements WhaleRule {
      * {@code RETURNING *, id} 一律直接解析失败（走 RETURNING 剥离恢复，RETURNING 不参与规则）。
      * 因此 {@code isReturning()} 为 true ⟺ 源码里是裸 {@code *}。</p>
      *
-     * <p>该推断由 {@code ReturningMatrixTest} 的 delete-returning-columns 行反证保护：
-     * Druid 升级后若 DELETE 支持了列清单，该行会先红（预期结局从「剥离恢复」变为「直接解析」）。</p>
+     * <p><b>版本兼容性</b>：该推断只对 Druid 1.2.25（本仓 {@code druid.version} 锁定的版本）
+     * 成立——即「Druid &lt; 1.2.26 的 DELETE RETURNING 只接受裸 {@code *}」。
+     * Druid 一旦支持了 DELETE 的 RETURNING 列清单，{@code isReturning()} 仍为 true 但
+     * 源码未必是裸 {@code *}，本方法会<b>误报</b>（方向是误报，不是漏报）。</p>
+     *
+     * <p><b>护栏</b>：该推断由 {@code ReturningMatrixTest} 的 delete-returning-columns 行
+     * 反证保护，而该测试是 {@code mvn verify} 的常规单元测试（不在需要额外开关的
+     * 集成测试里）——Druid 升级后若 DELETE 支持了列清单，该行会先红（预期结局从
+     * 「剥离恢复」变为「直接解析」），构建失败而不是发版后才误报。</p>
      */
     private static void addDeleteReturning(List<SQLExpr> out, PGDeleteStatement stmt) {
         if (stmt.isReturning()) {

@@ -199,7 +199,7 @@ final class PlanFailureDiagnostics {
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
             justification = "CRLF_INJECTION_LOGS 日志实参为超时秒数与驱动消息，"
                     + "驱动消息先过 sanitizeForLog（CR/LF 已替换为空格），不含 SQL 原文与口令，无日志注入面")
-    boolean warnQueryTimeoutUnsupportedOnce(int seconds, SQLException e) {
+    boolean warnQueryTimeoutUnsupportedOnce(int seconds, Throwable e) {
         if (!queryTimeoutWarned.compareAndSet(false, true)) {
             return false; // 已告警过：CAS 失败说明另有线程先打过了
         }

@@ -317,6 +317,28 @@ class PlanCollectorPgTest { // NOPMD UseUtilityClass JUnit 测试类须可实例
     }
 
     @Test
+    @DisplayName("★ 驱动抛运行期异常拒绝 setQueryTimeout：算护栏失效，不算采集故障")
+    void runtimeExceptionFromSetQueryTimeoutCountsAsGuardrailFailure() {
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider().setQueryTimeoutThrowsRuntime();
+        Properties props = new Properties();
+        props.setProperty(ExplainConfig.KEY_QUERY_TIMEOUT_SECONDS, "30");
+
+        collector(provider, props).collect(pgRequest(SELECT_SQL));
+
+        assertThat(metrics.deltaOf("planSucceeded"))
+                .as("护栏装不上不得让采集失败（HC-2 fail-open），运行期异常也不例外")
+                .isEqualTo(1L);
+        assertThat(metrics.deltaOf("planQueryTimeoutGuardrailDisabled"))
+                .as("运行期异常同样是「护栏装不上」，必须进护栏失效计数，"
+                        + "否则运维算不出敞口")
+                .isEqualTo(1L);
+        assertThat(metrics.deltaOf("planFailed"))
+                .as("护栏装不上不是采集故障：不能混进失败计数，"
+                        + "否则「采集链路坏了」与「超时护栏没装上」分不开")
+                .isZero();
+    }
+
+    @Test
     @DisplayName("★ 护栏失效只告警一次，但计数逐次累加（日志防刷屏，计数不失真）")
     void guardrailDisabledWarnsOnceButCountsEveryOccurrence() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider().setQueryTimeoutFails();

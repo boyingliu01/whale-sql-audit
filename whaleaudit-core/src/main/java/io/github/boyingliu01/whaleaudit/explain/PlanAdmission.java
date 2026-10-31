@@ -6,7 +6,6 @@ import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
 
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -138,8 +137,11 @@ final class PlanAdmission {
      */
     private static List<SQLStatement> parseStatements(String sql, DbType dbType) {
         try {
-            List<SQLStatement> statements = SqlParser.parseStatements(sql, dbType);
-            return statements == null ? Collections.<SQLStatement>emptyList() : statements;
+            // 原样返回：解析器若返回 null，含义是「解析失败」，
+            // 不能折叠成空列表——空列表在 MySQL 侧意为「零条语句即全是 SELECT」，
+            // 继续放行；把「解析失败」折叠成它，等于在解析器契约变化时把
+            // 「判定不出语句类型」当成「全是 SELECT」，方向与「解析失败保守不采集」相反。
+            return SqlParser.parseStatements(sql, dbType);
         } catch (Exception e) {
             // 解析失败 = 无法判定语句类型。保守方向是「不采集」：对 DML 发 EXPLAIN 只会换来 1142。
             // 不在这里单独计数：「SQL 无法解析」的正确归口是 filter 层的 parseFail，
