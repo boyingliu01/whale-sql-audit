@@ -27,6 +27,24 @@ final class PgDollarQuoteRewriter {
     }
 
     /**
+     * 主循环的推进量：{@code skipped} 必须是严格大于当前位置的结束下标，否则按字符步进。
+     *
+     * <p>为什么不能直接信被调方：{@link SqlLexicalSkipper#skipNonStructural} 目前对普通字符
+     * 返回 -1、对结构字符返回大于起点的下标，两种情况都能让循环前进。但这是一条<b>口头约定</b>：
+     * 一旦它漂移成「返回等于起点」（比如把「跳过失败」误写成「起点本身」），
+     * 本循环会原地打转——解析路径上的死循环不会抛异常，只会把请求线程挂死。
+     * 与 {@code SqlTailAnchor.nextChunkEnd} 同样加一道 {@code end > i ? end : i + 1} 的守卫，
+     * 把「约定」变成「结构上不可能」。</p>
+     *
+     * @param i       当前下标
+     * @param skipped 跳过的结构段结束下标（-1 表示无结构段）
+     * @return 新的下标，严格大于 {@code i}
+     */
+    static int nextAdvance(int i, int skipped) {
+        return skipped > i ? skipped : i + 1;
+    }
+
+    /**
      * 改写文本中的全部 dollar-quote；无 dollar-quote 时原样返回（不分配新串）。
      */
     static String rewrite(String sql) {
@@ -54,7 +72,7 @@ final class PgDollarQuoteRewriter {
                 continue;
             }
             int skipped = SqlLexicalSkipper.skipNonStructural(sql, i);
-            i = skipped < 0 ? i + 1 : skipped;
+            i = nextAdvance(i, skipped);
         }
         if (out == null) {
             return sql;

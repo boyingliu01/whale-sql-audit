@@ -30,9 +30,10 @@ import java.util.regex.Pattern;
  * 失败用例名进 {@link #failedCaseNames()}，让 CI 在红的时候能直接指出是哪条用例、
  * 而不是让人去翻几千行 stdout。</p>
  *
- * <p><b>下界校验（防漏跑假绿）</b>：{@link #expectAtLeast(int)} 给出「用例总数」的
+ * <p><b>下界校验（防漏跑假绿）</b>：{@link #expectAtLeast(int)} 给出「用例数」的
  * 下界，{@link #meetsExpectedTotal()} 判定是否达到。漏跑的用例对退出码本隐形，
- * 下界把它变成一条可计数的失败。</p>
+ * 下界把它变成一条可计数的失败。下界按<b>用例</b>判（{@link #executedCaseCount()}），
+ * 不按报告里的「用例总数」判——后者含断言通过数，会给漏跑的用例充数。</p>
  */
 final class VerifyAggregator {
 
@@ -54,6 +55,13 @@ final class VerifyAggregator {
     private int unexpected;
     /** 与期望不符的条数。 */
     private int failed;
+    /**
+     * 已执行的<b>用例</b>条数（放行 + 阻断 + 意外异常，<b>不含断言</b>）。
+     *
+     * <p>与 {@link #total()} 的区别就在「断言」：断言是「对一批用例的总结」，
+     * 不是用例本身。下界按本计数判定，才回答得了「该跑的用例是不是都跑了」。</p>
+     */
+    private int executedCases;
 
     /** 不符合期望的用例名（保持发生顺序，便于定位首个失败点）。 */
     private final List<String> failedCases = new ArrayList<String>();
@@ -77,12 +85,16 @@ final class VerifyAggregator {
     }
 
     /**
-     * 实际用例总数是否达到下界。
+     * 实际执行的用例数是否达到下界。
+     *
+     * <p>按<b>用例数</b>判定，不按报告里的「用例总数」判定：报告总数含断言通过数
+     * （0.6.1 的既有口径），拿它当下界会让断言给漏跑的用例充数；
+     * 断言失败时它又会掉一位，把一次断言失败报成两条失败。</p>
      *
      * @return true=达到（或未设下界）
      */
     boolean meetsExpectedTotal() {
-        return minTotal < 0 || total() >= minTotal;
+        return minTotal < 0 || executedCases >= minTotal;
     }
 
     /** 期望的最少用例数（-1 = 未设下界）。 */
@@ -110,6 +122,7 @@ final class VerifyAggregator {
      */
     void recordAllowed(String name, boolean asExpected) {
         passed++;
+        executedCases++;
         if (!asExpected) {
             fail(name);
         }
@@ -123,6 +136,7 @@ final class VerifyAggregator {
      */
     void recordBlocked(String name, boolean asExpected) {
         blocked++;
+        executedCases++;
         if (!asExpected) {
             fail(name);
         }
@@ -135,6 +149,7 @@ final class VerifyAggregator {
      */
     void recordUnexpected(String name) {
         unexpected++;
+        executedCases++;
         fail(name);
     }
 
@@ -184,6 +199,15 @@ final class VerifyAggregator {
     /** 用例总数（放行 + 阻断 + 意外异常；断言通过计入放行，故含断言次数）。 */
     int total() {
         return passed + blocked + unexpected;
+    }
+
+    /**
+     * 已执行的用例数（放行 + 阻断 + 意外异常，<b>不含断言</b>）。
+     *
+     * <p>下界校验看的是本计数：断言是「对一批用例的总结」，不是用例本身。</p>
+     */
+    int executedCaseCount() {
+        return executedCases;
     }
 
     /**
