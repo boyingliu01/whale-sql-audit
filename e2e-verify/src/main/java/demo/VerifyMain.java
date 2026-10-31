@@ -60,7 +60,7 @@ public final class VerifyMain {
 
         Mode mode = parseMode(args);
 
-        banner("whaleAudit 真实场景验证 · 被测版本 0.6.1");
+        banner("whaleAudit 真实场景验证 · 被测版本 0.7.0");
 
         if (mode == Mode.PG) {
             runPgVerification();

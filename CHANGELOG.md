@@ -5,13 +5,20 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
-## [Unreleased]
+## [0.7.0.0] - 2026-11-01
 
-### 新增：PostgreSQL 静态审计支持（`0.7.0.0-M1` 试用版）
+> **本版本核心**：PostgreSQL 成为**一等公民方言**——静态规则、指纹、染色、
+> 执行计划采集（WH006 佐证 / WH009 全表扫描）、demo / e2e / 文档端到端可用。
+> MySQL/MariaDB 行为**逐字不变**（无参数 e2e 报告与基线一致）。
+>
+> 真实机验证只覆盖 **PostgreSQL 14.24**；PG 13 / 15 / 16 的逐版真机验证尚未执行。
+> 手工程序与逐项记录见 `docs/验证清单-真实PG-2026-10-31.md`。
 
-> 版本说明：M1 是 **PostgreSQL 支持的静态能力阶段**，按设计以临时标识 `0.7.0.0-M1`
-> 记录，**不动 `VERSION` 文件**（仍是 `0.6.1.0`）。M2（执行计划侧）完成后统一为
-> `0.7.0.0`。本条目描述的能力**已可用但属试用**：PG 的执行计划侧尚未接入。
+### 新增：PostgreSQL 静态审计支持（M1）
+
+> M1（静态能力）与 M2（执行计划侧）在本版本合并发布，`VERSION` 统一为 `0.7.0.0`。
+> 若只需要静态能力、暂不启用计划采集，PG 数据源保持
+> `whale.audit.explain.enabled=false` 即可，行为与 M1 试用阶段一致。
 
 - **WH001–WH008 在 PG 语法下按 PG 语义判定**：方言配置与探测（`whale.audit.dbtype=postgresql`）、
   指纹缓存键的方言隔离、CTE 与数据修改型 CTE、PG 的 `RETURNING` 投影、
@@ -26,11 +33,42 @@ All notable changes to whaleAudit will be documented in this file.
   MySQL 侧判定口径、幂等语义与参数化指纹不变。
 - **解析矩阵固化**：逐形态固化 PG 解析结论（成功 / 剥离恢复 / 失败），
   Druid 升级导致形状变化时会**显式变红**，而不是静默误报。
-- **边界（明确不宣称覆盖）**：执行计划侧（WH006 佐证 / WH009 全表扫描）仍只支持
-  MySQL/MariaDB，PG 数据源应保持 `whale.audit.explain.enabled=false`；
-  表值函数（`FROM generate_series(...)`）不下降；
+- **边界（明确不宣称覆盖）**：表值函数（`FROM generate_series(...)`）不下降；
   `WITH x AS (DELETE ... RETURNING id) SELECT ...` 的 RETURNING 不参与判定
-  （观测信号是 `ParseRecoveredCount` +1，而非 `ParseFailCount`）。
+  （观测信号是 `ParseRecoveredCount` +1，而非 `ParseFailCount`）；
+  **PG 13 / 15 / 16 的真机验证尚未执行**（本版本真机只覆盖 PG 14.24）。
+
+### 新增：PostgreSQL 执行计划支持（M2）
+
+- **PG 的 `EXPLAIN (FORMAT JSON)` 采集**：复用既有的旁路异步采集链路
+  （`explain.enabled=true` 才注册，不开则零 I/O / 零线程 / 零连接）。
+  计划文本以 **JSON 节点树**形态解析（内置解析器，**不新增 JSON 依赖**），
+  与 MySQL 的多列表格形态解析为两套并列适配器，同一套语义口径：
+  `Node Type` / `Index Name` / `Index Cond` / `Plan Rows`。
+- **WH006 佐证与 WH009 全表扫描在 PG 上可用**：
+  WH009 以 PG 的 `Seq Scan` 判定全表扫描（对应 MySQL 的 `type=ALL`），
+  `Index Scan` / `Index Only Scan` / `Bitmap Index Scan` 判定走索引；
+  行数阈值 `whale.audit.rule.full-scan-rows-threshold` 与 MySQL 侧共用。
+- **有效方言自动推导**：`whale.audit.explain.dialect` **未显式配置**时按
+  `whale.audit.dbtype` 推导（`postgresql` → PG 采集），无需额外配置。
+  显式配置且与 `dbtype` 冲突时计 `DialectMismatch`（**与 `UnsupportedDialect`
+  是两回事**：前者是配置冲突，后者是「该方言本来就不支持采集」）。
+- **多语句保护**：PG 的 `EXPLAIN (FORMAT JSON)` 只接受单语句，多语句 SQL 在
+  **提交前**跳过（计 `MultiStatementSkipped`），不发起采集、不产生虚假失败。
+- **查询超时**：`whale.audit.explain.query-timeout-seconds`（默认 `0` = 驱动默认，
+  有效范围 1..86400）。非法值回落 `0` 并计 `QueryTimeoutInvalid` + 一条 WARN。
+  该键**不支持热加载**，改后需重建数据源。
+- **失败分类按 SQLState 而非错误文案**：PG `42501`（insufficient_privilege）
+  归为 `PERMISSION_DENIED`（一次性 WARN），`57014`（query_canceled）归为
+  `COLLECT_ERROR`。
+- **既有 JMX 属性不重命名、不删除**：本次只**新增**三个计数器
+  （`DialectMismatch` / `MultiStatementSkipped` / `QueryTimeoutInvalid`），
+  原有属性名与 `ObjectName` 保持不变（由 `MetricsDocConsistencyTest` 门禁锁定）。
+- **真实 PG 验证**：`docs/验证清单-真实PG-2026-10-31.md` 记录了 P0 九项的
+  **真机实测**结果（JSON 采集、权限、超时、Seq Scan 阈值、索引证据、连接归还、
+  dollar-quote、RETURNING、大计划规模观测），每项含命令与预期。
+  清单结构由 `PostgresChecklistConsistencyTest` 门禁锁定（P0 恰好九项、
+  总条目 ≥ 18、每项含命令与预期、fixture 来源登记完整）。
 
 ### 新增：`e2e-verify` 端到端验证程序
 - 新增模块 `e2e-verify`，把 whaleAudit 装进一个「像真实业务」的最小 Java 应用
@@ -52,6 +90,9 @@ All notable changes to whaleAudit will be documented in this file.
   **验证不了真实 MySQL 上的执行计划判定**——WH009 在 H2 上结构上命中不了。
   它能证明的是「采集链路端到端连通」与「缺列时诚实降级为 UNKNOWN」，
   真机判定仍需按 `docs/验证清单-真实MySQL-2026-10-22.md` 人工执行。
+- **`--mode mysql|pg`**：PG 模式用自建的 PG 方言数据源
+  （`whale.audit.dbtype=postgresql`）跑同一套用例，逐条断言命中规则集合。
+  未知参数以退出码 2 结束（不静默回落 MySQL 模式）。
 
 ### 修复：真实工程接入时暴露的三处干扰信号
 - `dbType 探测不匹配` 日志级别 `ERROR` → `WARN`。原实现用 ERROR 输出一条明写

@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.6.1
+#    io.github.boyingliu01:whaleaudit-core:0.7.0
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -91,7 +91,8 @@ druid.validation-query=SELECT 1
 - **JMX 指标**：命中率、解析失败率、**审计盲区计数**（`UnknownNodeCounts` / `CallbackCoverageGapCount`）。
   最后两个是本项目最特别的地方——它不只报「发现了什么」，还报「**没看到什么**」。
 - **0.4 新增（默认关闭）**：旁路采集 `EXPLAIN` 执行计划，用真实索引使用情况消除 WH006 误报
-  （WARN→INFO，只降级不删除）。**仅支持 MySQL/MariaDB**，默认零线程零连接零 I/O。
+  （WARN→INFO，只降级不删除）。**支持 MySQL/MariaDB 与 PostgreSQL**（PG 自 0.7 M2 起），
+  默认零线程零连接零 I/O。
 - **0.5 新增 —— SQL 归因与染色**：违规日志附带 `attribution="类名#方法名"`，
   直接指出是哪个 DAO 方法发的 SQL（**默认开启**，只写日志不改 SQL）；
   可选在真实下发的 SQL 里插入 `/* whaleAudit: 类名#方法名 */` 注释，
@@ -112,14 +113,17 @@ druid.validation-query=SELECT 1
   （写法规范但没走索引扫大表）。同时修复了「采集供给从未接线」的缺陷——此前 v0.4 的计划
   采集在生产从未真正提交过 SQL，导致计划缓存恒空、WH006 佐证恒不命中。
   **双闸门**：`whale.audit.explain.enabled`（采集）与 `whale.audit.rule.WH009.level`
-  （产出）各自独立可回滚，默认均关，零回归。仅支持 MySQL/MariaDB（见手册 §10）。
-- **0.7 M1 新增 —— PostgreSQL 静态审计支持（试用中）**：WH001–WH008 的**静态规则**
-  在 PG 语法下可用——方言配置与探测、缓存键、CTE / 数据修改型 CTE、PG 的
-  `RETURNING` 投影、`$$...$$` dollar-quote 指纹归一化、SQL 染色锚点都已按 PG 适配，
-  并有逐形态的解析矩阵固化（Druid 形状变了会显式变红）。**边界**：
-  执行计划侧（WH006 佐证 / WH009 全表扫描）**仍只支持 MySQL/MariaDB**，
-  PG 数据源应保持 `whale.audit.explain.enabled=false`；PG 上尚未覆盖的语法
-  见下文「语法覆盖边界」。
+  （产出）各自独立可回滚，默认均关，零回归。支持 MySQL/MariaDB 与 PostgreSQL（见手册 §10）。
+- **0.7 新增 —— PostgreSQL 一等公民方言支持**：WH001–WH008 的**静态规则**在 PG 语法下可用
+  （M1：方言配置与探测、缓存键、CTE / 数据修改型 CTE、PG 的 `RETURNING` 投影、
+  `$$...$$` dollar-quote 指纹归一化、SQL 染色锚点，逐形态解析矩阵固化，Druid 形状变了会显式变红）；
+  **执行计划侧自 M2 起也支持**——采集 `EXPLAIN (FORMAT JSON)`、内置 JSON 解析（fail-open）、
+  PG 的 `Seq Scan` → 全表扫描（WH009）、`Index Scan`/`Index Only Scan`/`Bitmap Index Scan`
+  → WH006 佐证降级。方言**按 `whale.audit.dbtype` 自动推导**，未显式配置 `explain.dialect`
+  时不需要多配一行；显式配置与 `dbtype` 冲突会计 `DialectMismatch`（与「方言不可采集」的
+  `UnsupportedDialect` 是两回事）。**真实 PG 14.24 上的 P0 九项实测记录见
+  [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)**。PG 13–16 声明支持，
+  跨版本逐版验证尚未执行。PG 上尚未覆盖的语法见下文「语法覆盖边界」。
 
 ## 诚实的边界
 
@@ -147,6 +151,7 @@ druid.validation-query=SELECT 1
 | [设计-SQL归因与染色](docs/设计-SQL染色归因-2026-10-26.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
 | [设计-PostgreSQL 支持](docs/plans/2026-10-31-postgresql-support-design.md) | 0.7 PostgreSQL 支持的完整设计（方言矩阵、RETURNING/dollar-quote 口径、染色锚点、计划链路 M2 设计） |
 | [验证记录-PostgreSQL M1](docs/验证记录-PostgreSQL-M1-2026-10-31.md) | 0.7 M1 静态能力的实测验证记录（覆盖率棘轮实测值、门禁结论、已知环境缺陷） |
+| [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md) | 0.7 M2 计划能力的**真实 PostgreSQL** 手工验证清单（P0 九项 / P1 十条目、命令与预期、fixture 来源登记） |
 | [社区分享-大厂慢SQL治理实践](docs/社区分享-大厂慢SQL治理实践-2026-10-26.md) | 腾讯/阿里/字节/京东/美团等 11 家公司的慢 SQL 治理方案调研，含横向对比与团队自查清单 |
 | [CONTEXT.md](CONTEXT.md) | 项目上下文与决策记录 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发、本地门禁怎么跑 |
@@ -166,7 +171,7 @@ druid.validation-query=SELECT 1
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.6.1</version>
+  <version>0.7.0</version>
 </dependency>
 ```
 
@@ -296,8 +301,9 @@ try {
 - **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**：Druid 1.2.25 的 PG 解析器
   只接受裸 `RETURNING *`，带列清单的形态直接解析失败 → 走剥离恢复，RETURNING
   **不参与规则判定**（观测信号：`ParseRecoveredCount` +1，不是 `ParseFailCount`）；
-- **PG 的执行计划侧**（WH006 佐证 / WH009 全表扫描）尚未接入，PG 数据源应保持
-  `whale.audit.explain.enabled=false`。
+- **PG 的执行计划侧**（WH006 佐证 / WH009 全表扫描）自 **0.7 M2** 起已接入，
+  但**真机验证只覆盖 PG 14.24**（见 [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)）；
+  PG 13 / 15 / 16 声明支持但未逐版实测。
 
 **在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
@@ -351,7 +357,8 @@ try {
 | `whale.audit.config.path`（系统属性） | — | 外部配置文件路径（热加载来源） |
 | `whale.audit.explain.enabled` | `false` | **执行计划采集总开关**（0.4 新增）；`false` 时零线程/零连接/零 I/O |
 | `whale.audit.explain.corroborate` | `false` | **WH006 计划佐证降级开关**（0.4 新增）；`true` 才把确认误报的 WH006 降为 INFO |
-| `whale.audit.explain.dialect` | `mysql` | 计划的方言标识（小写）；当前仅 MySQL/MariaDB 支持采集 |
+| `whale.audit.explain.dialect` | `mysql` | 计划的方言标识（小写）；支持 `mysql` / `postgresql`。**未显式配置时按 `whale.audit.dbtype` 自动推导**（M2 起）；显式值与 `dbtype` 冲突时计 `DialectMismatch` |
+| `whale.audit.explain.query-timeout-seconds` | `0` | `EXPLAIN` 查询超时秒数（`0`=驱动默认，不调用 `setQueryTimeout`）；有效范围 1..86400，非法值回落 0 并计 `QueryTimeoutInvalid` |
 | `whale.audit.explain.sample-threshold` | `10` | 同 SQL 模板观测多少次后开始采样计划 |
 | `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多 `EXPLAIN` 次数 |
 | `whale.audit.explain.queue-size` | `1024` | 采样队列容量（满即丢弃并计数） |
@@ -378,7 +385,7 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（三段�
 
 **执行计划指标（0.4 新增，仅 `explain.enabled=true` 时注册）**：
 ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
-`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（20 个只读属性）。
+`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（25 个只读属性）。
 重点关注 `Enabled`（是否真的启用）、`Failed`（应恒为 0）、`Downgraded`（降级护栏）、
 `P95CollectLatencyMillis`（采集耗时）。完整清单与排查见使用手册 §8.5 / §8.8。
 
@@ -471,8 +478,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.6.1），而 VERSION 是四段式（0.6.1.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.6.1.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.7.0），而 VERSION 是四段式（0.7.0.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.7.0.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）
