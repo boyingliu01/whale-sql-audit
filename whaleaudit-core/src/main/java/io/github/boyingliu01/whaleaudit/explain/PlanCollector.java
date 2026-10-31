@@ -103,7 +103,7 @@ public final class PlanCollector {
 
     private final ExplainConfig config;
     private final ExplainConnectionProvider provider;
-    private final ExplainPlanParser parser;
+    private final PlanParser parser;
     private final PlanCache cache;
     private final NegativePlanMemory memory;
     private final PlanCollectionCircuitBreaker circuitBreaker;
@@ -137,7 +137,7 @@ public final class PlanCollector {
     @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW",
             justification = "构造期 fail-fast 校验，属设计意图：装配错误必须在初始化时暴露，"
                     + "而不是等到第一条慢 SQL 需要采集时才发现 provider 为 null")
-    public PlanCollector(ExplainConfig config, ExplainConnectionProvider provider, ExplainPlanParser parser,
+    public PlanCollector(ExplainConfig config, ExplainConnectionProvider provider, PlanParser parser,
                          PlanCache cache, NegativePlanMemory memory,
                          PlanCollectionCircuitBreaker circuitBreaker, NanoClock clock,
                          PlanMetricsSink metrics) {
