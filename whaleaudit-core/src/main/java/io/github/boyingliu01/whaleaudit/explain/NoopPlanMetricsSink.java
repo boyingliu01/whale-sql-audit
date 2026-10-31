@@ -113,6 +113,11 @@ final class NoopPlanMetricsSink implements PlanMetricsSink {
     }
 
     @Override
+    public void planQueryTimeoutGuardrailDisabled(long delta) {
+        // 有意为空：同上
+    }
+
+    @Override
     public void planFingerprintTableEvicted(long delta) {
         // 有意为空：同上
     }

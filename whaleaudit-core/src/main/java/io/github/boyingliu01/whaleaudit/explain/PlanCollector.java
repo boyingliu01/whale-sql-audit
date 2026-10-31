@@ -340,6 +340,8 @@ public final class PlanCollector {
         try {
             statement.setQueryTimeout(seconds);
         } catch (SQLException e) {
+            // 护栏没装上：WARN 去重（防刷屏），计数不去重（如实反映敞口频次）。
+            metrics.planQueryTimeoutGuardrailDisabled(1L);
             diagnostics.warnQueryTimeoutUnsupportedOnce(seconds, e);
             if (LOG.isDebugEnabled()) {
                 LOG.debug("whaleAudit 计划采集设置查询超时失败（已忽略）: {}", sanitizeForLog(e.getMessage()));

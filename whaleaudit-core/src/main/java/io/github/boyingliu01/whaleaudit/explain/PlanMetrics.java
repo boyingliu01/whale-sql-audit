@@ -205,6 +205,11 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     }
 
     @Override
+    public void planQueryTimeoutGuardrailDisabled(long delta) {
+        sink.planQueryTimeoutGuardrailDisabled(delta);
+    }
+
+    @Override
     public void planFingerprintTableEvicted(long delta) {
         sink.planFingerprintTableEvicted(delta);
     }
@@ -340,13 +345,15 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
             LOG.info("whaleAudit planMetrics[ds={}] enabled={}, submitted={}, dropped={}, eligible={}, sampled={}, "
                             + "ok={}, fail={}{}, cacheHit={}/miss={}, circuitOpen={}, rateLimited={}, "
                             + "unsupportedDialect={}, dialectMismatch={}, nonSelect={}, multiStatement={}, "
-                            + "sqlUnavailable={}, queryTimeoutInvalid={}, fpEvicted={}, fpDiscarded={}, "
+                            + "sqlUnavailable={}, queryTimeoutInvalid={}, timeoutGuardrailDisabled={}, "
+                            + "fpEvicted={}, fpDiscarded={}, "
                             + "latency(n={}, last={}ms, avg={}ms, p95={}ms)",
                     dataSourceId, enabled, funnel.submitted(), funnel.dropped(), funnel.eligible(), sampledCount,
                     funnel.succeeded(), funnel.failed(), funnel.failedByKindSnapshot(), cache.cacheHits(), cache.cacheMisses(),
                     diagnostics.circuitOpen(), diagnostics.rateLimited(), diagnostics.unsupportedDialect(),
                     diagnostics.dialectMismatch(), diagnostics.nonSelectSkipped(), diagnostics.multiStatementSkipped(),
                     diagnostics.sqlUnavailable(), diagnostics.queryTimeoutInvalid(),
+                    diagnostics.queryTimeoutGuardrailDisabled(),
                     cache.fingerprintTableEvicted(), cache.fingerprintCountsDiscarded(),
                     latency.count(), latency.lastMillis(),
                     String.format(Locale.ROOT, "%.2f", getAverageCollectLatencyMillis()),
@@ -464,6 +471,11 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     @Override
     public long getQueryTimeoutInvalid() {
         return diagnostics.queryTimeoutInvalid();
+    }
+
+    @Override
+    public long getQueryTimeoutGuardrailDisabled() {
+        return diagnostics.queryTimeoutGuardrailDisabled();
     }
 
     @Override

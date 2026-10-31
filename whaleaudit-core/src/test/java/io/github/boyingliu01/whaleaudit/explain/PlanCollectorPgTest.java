@@ -296,6 +296,49 @@ class PlanCollectorPgTest { // NOPMD UseUtilityClass JUnit 测试类须可实例
     }
 
     @Test
+    @DisplayName("★ 驱动拒绝 setQueryTimeout：采集照样成功（fail-open），护栏失效被计数")
+    void guardrailDisabledIsCountedWhileCollectionStillSucceeds() {
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider().setQueryTimeoutFails();
+        Properties props = new Properties();
+        props.setProperty(ExplainConfig.KEY_QUERY_TIMEOUT_SECONDS, "30");
+
+        collector(provider, props).collect(pgRequest(SELECT_SQL));
+
+        assertThat(metrics.deltaOf("planSucceeded"))
+                .as("护栏装不上不得让采集失败（HC-2 fail-open）")
+                .isEqualTo(1L);
+        assertThat(metrics.deltaOf("planFailed")).isZero();
+        assertThat(metrics.deltaOf("planQueryTimeoutGuardrailDisabled"))
+                .as("护栏失效必须有机器可读的计数，否则运维只能看到一次性 WARN、算不出敞口")
+                .isEqualTo(1L);
+        assertThat(metrics.deltaOf("planQueryTimeoutInvalid"))
+                .as("这是「装不上」，不是「配置写错」，两者必须分开计数")
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("★ 护栏失效只告警一次，但计数逐次累加（日志防刷屏，计数不失真）")
+    void guardrailDisabledWarnsOnceButCountsEveryOccurrence() {
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider().setQueryTimeoutFails();
+        Properties props = new Properties();
+        props.setProperty(ExplainConfig.KEY_QUERY_TIMEOUT_SECONDS, "30");
+
+        // 同一个采集器实例：一次性闩锁挂在采集器上（生产里一个采集器 = 一个数据源），
+        // 换采集器就换了一套闩锁，那不叫「去重」。
+        // 每轮换一条 SQL：否则第二轮命中计划缓存，压根不会执行 EXPLAIN，断言会假绿。
+        PlanCollector collector = collector(provider, props);
+        collector.collect(pgRequest(selectSql("g1")));
+        collector.collect(pgRequest(selectSql("g2")));
+
+        assertThat(metrics.deltaOf("planQueryTimeoutGuardrailDisabled"))
+                .as("计数必须如实反映发生频次")
+                .isEqualTo(2L);
+        assertThat(warnCount(logAppender))
+                .as("同一故障会在每条 SQL 上重复触发，WARN 必须去重")
+                .isEqualTo(1L);
+    }
+
+    @Test
     @DisplayName("★ 超时非法值在装配期计一次并告警一次（每 Filter 实例 × 每数据源）")
     void invalidTimeoutIsCountedAtAssemblyTime() {
         Properties props = new Properties();
