@@ -266,8 +266,9 @@ class RuleSupportUnknownNodeTest {
         // AC-2b 扩展性演示（issue #8「单点注册一行」）：
         //   ① 未注册 → 兜底计 unknown（不下降、只计数）；
         //   ② 以 DispatchRegistry.of(entry(...)) 单行注册 → 同一节点被正确分类/处置。
-        // 演示节点用 SQLArrayExpr（javap @ 1.2.25：SQLExprImpl 具体子类，不在 16 个
-        // expr 条目锚点内、不在 KNOWN_LEAF_TYPES 白名单内，且与两者无祖先-后代关系）。
+        // 演示节点用 SQLListExpr（javap @ 1.2.25：SQLExprImpl 具体子类，不在 expr
+        // 条目锚点内、不在 KNOWN_LEAF_TYPES 白名单内，且与两者无祖先-后代关系）。
+        // 2026-10-31 PG 支持（M1-B）起 SQLArrayExpr 已成为注册容器，故不再可用作"未注册"样例。
         // 等效性论证（设计 D3.3）：真实 EXPR_DISPATCH 声明块加行的路径由
         // RuleSupportDispatchStructureTest 的单行对齐断言 + DispatchRegistryInvariantTest
         // 的反 catch-all/不变量断言机械锁定（扩展 = 声明块加一行 + 如需复杂语义加一个
@@ -281,17 +282,17 @@ class RuleSupportUnknownNodeTest {
             }
         });
 
-        com.alibaba.druid.sql.ast.expr.SQLArrayExpr dummy = new com.alibaba.druid.sql.ast.expr.SQLArrayExpr();
+        com.alibaba.druid.sql.ast.expr.SQLListExpr dummy = new com.alibaba.druid.sql.ast.expr.SQLListExpr();
         // 前提自检（走查 R1-A Major 修复）：演示节点「不在任何注册表锚点/已知叶子白名单内」
         // 是本用例的前提，绑定 Druid 1.2.25 类层级；显式断言使 Druid 升级改变层级时 fail-loud
         // 在前提处而非行为断言处暴露（契约演进时按需求 AC-7 注记处理，不得静默换样例）。
         for (Class<? extends com.alibaba.druid.sql.ast.SQLExpr> anchor : AstWalker.EXPR_DISPATCH.anchors()) {
             assertThat(anchor.isInstance(dummy))
-                    .as("演示节点前提：SQLArrayExpr 不得命中任何 expr 注册条目锚点").isFalse();
+                    .as("演示节点前提：SQLListExpr 不得命中任何 expr 注册条目锚点").isFalse();
         }
         for (Class<? extends SQLObject> leaf : RuleSupport.KNOWN_LEAF_TYPES) {
             assertThat(leaf.isInstance(dummy))
-                    .as("演示节点前提：SQLArrayExpr 不得命中已知叶子白名单").isFalse();
+                    .as("演示节点前提：SQLListExpr 不得命中已知叶子白名单").isFalse();
         }
         RuleSupport.walkExpr(dummy, new RuleSupport.Walker());
         assertThat(reported).as("未注册节点应走兜底计 unknown").hasSize(1);
@@ -300,7 +301,7 @@ class RuleSupportUnknownNodeTest {
         final AtomicInteger handled = new AtomicInteger();
         DispatchRegistry<com.alibaba.druid.sql.ast.SQLExpr> extended = DispatchRegistry.of(
                 new DispatchRegistry.Entry<com.alibaba.druid.sql.ast.SQLExpr>(
-                        com.alibaba.druid.sql.ast.expr.SQLArrayExpr.class, null,
+                        com.alibaba.druid.sql.ast.expr.SQLListExpr.class, null,
                         new DispatchRegistry.Handler<com.alibaba.druid.sql.ast.SQLExpr>() {
                             @Override
                             public void handle(com.alibaba.druid.sql.ast.SQLExpr node,

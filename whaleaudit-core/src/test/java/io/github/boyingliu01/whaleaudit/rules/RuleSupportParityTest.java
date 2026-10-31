@@ -74,6 +74,19 @@ package io.github.boyingliu01.whaleaudit.rules;
  *   注：本改动是 Walker 契约的扩展（新增 no-op 默认回调），对所有规则的既有行为
  *   中性——parity 零 DIFF 即为佐证。—— 已评审
  *
+ * HISTORY（PG 一等公民 M1-B LATERAL 遍历 + 恒真 ON 收口，2026-10-31）：
+ *   diff 为 2 条 DIFF key，均为 LATERAL 语料，零 STALE、零 MISSING。逐条评审结论：
+ *   - "SELECT * FROM a JOIN LATERAL (SELECT * FROM b WHERE b.x = a.x) s ON true"
+ *     baseline=WH002+WH003 → current=WH002+WH002。两处变化都是本次改动的目的：
+ *     ① 恒真 ON 收口（AC-003）：`ON true` 在与 LATERAL 同形时属占位写法（子查询自身
+ *        在 WHERE 里引用外层列），不再是"缺连接条件"，故 WH003 命中消失；
+ *     ② LATERAL 子查询下钻（AC-004）：LATERAL 表源的 expr 是 SQLMethodInvokeExpr，
+ *        原先不下降，内层裸 `SELECT *` 对 WH002 不可见；现在多出一次 WH002，属合理新捕获。
+ *   - "SELECT * FROM a JOIN LATERAL (SELECT * FROM b) s ON (b.x = a.x)"
+ *     baseline=WH002 → current=WH002+WH002。原因同 ②，WH003 本就因有真实 ON 条件而豁免。
+ *   注：非 LATERAL 的 `JOIN b ON true` 仍报 WH003（WH003.ontrue 用例钉住），
+ *   豁免范围刻意收窄到 LATERAL 右表同形，不放松到一切恒真条件。—— 已评审
+ *
  * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
  * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════
