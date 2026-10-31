@@ -56,7 +56,7 @@ public class Whale003MissingJoinCondition implements WhaleRule {
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
         final List<Violation> violations = new ArrayList<Violation>();
-        RuleSupport.walkStatement(root, new RuleSupport.Walker() {
+        RuleSupport.walkStatement(root, new RuleSupport.Walker(dbType) {
             @Override
             void onTableSource(SQLTableSource ts) {
                 if (!(ts instanceof SQLJoinTableSource)) {

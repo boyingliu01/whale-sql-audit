@@ -128,4 +128,27 @@ class PgDollarQuoteRewriterTest {
         assertThat(SQLUtils.toSQLString(pr.getStatements().get(0), DbType.postgresql))
                 .contains("'%abc'");
     }
+
+    /**
+     * dollar-quote 体内的分号留在字面量里，不变成语句分隔符。
+     *
+     * <p>不做归一化时 Druid 解析 {@code $$a;b$$} 直接失败（实测
+     * {@code ParserException: not supported.pos}）。归一化后它是单引号字面量，
+     * 解析得到<b>一条</b>语句——这条用例把「体内分号」钉在单语句一侧，
+     * 否则采集侧会把它误判成多语句而跳过。</p>
+     */
+    @Test
+    void semicolonInsideDollarQuoteStaysInsideTheLiteral() {
+        assertThat(PgDollarQuoteRewriter.rewrite("SELECT id FROM t WHERE name = $$a;b$$"))
+                .isEqualTo("SELECT id FROM t WHERE name = 'a;b'");
+    }
+
+    @Test
+    void semicolonInsideDollarQuoteIsNotTreatedAsMultipleStatements() throws Exception {
+        SqlParser.ParseResult pr = SqlParser.parse(
+                "SELECT id FROM t WHERE name = $$a;b$$", DbType.postgresql);
+
+        assertThat(pr.isRecovered()).as("归一化后应直接解析成功").isFalse();
+        assertThat(pr.getStatements()).as("体内分号不得把一条语句拆成两条").hasSize(1);
+    }
 }

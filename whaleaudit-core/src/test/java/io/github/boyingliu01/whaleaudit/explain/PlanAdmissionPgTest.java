@@ -117,6 +117,51 @@ class PlanAdmissionPgTest { // NOPMD UseUtilityClass JUnit 测试类须可实例
                 .isZero();
     }
 
+    /**
+     * MySQL 侧：纯注释 SQL（解析出 0 条语句）仍按 0.6.x 放行。
+     *
+     * <p>INV-1：既有方言的准入判定不得漂移。0.6.x 的判定是「语句列表里没有非 SELECT」，
+     * 零条语句天然满足，因此继续放行；把它改成拒绝会改变 MySQL 侧的
+     * {@code planNonSelectSkipped} 计数与采样行为。</p>
+     */
+    @Test
+    @DisplayName("MySQL 纯注释 SQL 仍放行（0.6.x 判定不变）")
+    void mysqlCommentOnlySqlIsStillAdmitted() {
+        boolean admitted = admission.admit(mysqlRequest("-- 只有注释"), mysql());
+
+        assertThat(admitted)
+                .as("MySQL 侧准入判定与 0.6.x 一致：零条语句即「全是 SELECT」")
+                .isTrue();
+        assertThat(metrics.deltaOf("planNonSelectSkipped")).isZero();
+    }
+
+    /** PG 侧：要求恰好一条语句，零条（纯注释 SQL）同样不放行。 */
+    @Test
+    @DisplayName("PG 纯注释 SQL 被拒：不是「恰好一条」")
+    void pgCommentOnlySqlIsRejected() {
+        boolean admitted = admission.admit(pgRequest("-- 只有注释"), postgresql());
+
+        assertThat(admitted).isFalse();
+        assertThat(metrics.deltaOf("planMultiStatementSkipped")).isEqualTo(1L);
+    }
+
+    /**
+     * PG：dollar-quote 体内的分号不是语句分隔符。
+     *
+     * <p>归一化把 {@code $$a;b$$} 改写成单引号字面量 {@code 'a;b'}，解析器因此看到一条语句。
+     * 不做归一化时 Druid 解析该形态直接失败（实测 {@code ParserException: not supported.pos}），
+     * 而若分号被误当语句分隔符，这条 SQL 会被记成「多语句」而跳过——采样白跑一次，
+     * 指标上还多出一条 {@code planMultiStatementSkipped} 噪声。</p>
+     */
+    @Test
+    @DisplayName("PG：dollar-quote 体内的分号不构成多语句，仍放行")
+    void pgDollarQuoteWithSemicolonIsAdmitted() {
+        boolean admitted = admission.admit(pgRequest("SELECT id FROM t WHERE name = $$a;b$$"), postgresql());
+
+        assertThat(admitted).as("体内分号属于字面量内容，不是语句分隔符").isTrue();
+        assertThat(metrics.events()).as("放行路径不应有任何跳过计数").isEmpty();
+    }
+
     // ==================================================================
     // 三、非 SELECT / 无 SQL / 未知方言，各自计数
     // ==================================================================

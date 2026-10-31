@@ -789,11 +789,11 @@ SELECT id FROM t_order WHERE user_id = ? /* whaleAudit: com.acme.dao.OrderDao#fi
 - 已经带本组件注释的 SQL 不重复染（判定口径：最后一处 `/* whaleAudit: ... */`
   之后只有空白/注释/分号）。
 
-**④ 标记插在「尾部锚点」，不是无脑拼在末尾（0.7 M1 起）。**
+**④ 标记插在「尾部锚点」，不是无脑拼在末尾（0.7 M1 起，PG 生效）。**
 
 把注释直接拼在 SQL 末尾，在两种常见形态下会**白染**：
 
-| 原始 SQL | 旧行为（拼末尾） | 现在的行为 |
+| 原始 SQL | 旧行为（拼末尾） | PG 现在的行为 |
 |---|---|---|
 | `SELECT 1 -- note` | `SELECT 1 -- note/* whaleAudit: ... */` → **被行注释吞掉**，慢日志看不到归因 | 插在注释之前：`SELECT 1/* whaleAudit: ... */ -- note` |
 | `SELECT 1;` | `SELECT 1;/* whaleAudit: ... */` → 标记落在分号之外，不属于这条语句 | 插在分号之前：`SELECT 1/* whaleAudit: ... */;` |
@@ -802,8 +802,10 @@ SELECT id FROM t_order WHERE user_id = ? /* whaleAudit: com.acme.dao.OrderDao#fi
 否则有尾部注释则插在注释之前；否则追加到末尾。分号与注释按**词法**判断——
 字符串字面量里的 `;` 是数据、注释里的 `;` 是装饰，都不是语句分隔符。
 
-该规则**不按方言分叉**：尾注释吞标记是缺陷而不是方言特性。MySQL 侧的判定口径、
-幂等语义与参数化指纹均不变（普通 SELECT 的输出逐字节相同）。
+该规则**按方言为门**：**只有 PostgreSQL 走尾部锚点**，MySQL/MariaDB 仍沿用 0.6.x 的
+「标记追加在 SQL 末尾」。MySQL 侧的标记文本、幂等判定与参数化指纹逐字节不变
+（护栏：`MySqlBehaviourBaselineTest` 与 `SqlMarkingAnchorTest` 的 MySQL 金样用例）。
+MySQL 若要迁移到锚点语义，需要独立变更评审（会改变既有部署产出的 SQL 文本）。
 
 ### 9.5 怎么验证染色真的生效了
 

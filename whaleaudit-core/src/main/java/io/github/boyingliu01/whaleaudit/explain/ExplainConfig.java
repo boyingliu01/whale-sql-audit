@@ -144,6 +144,14 @@ public final class ExplainConfig {
      * <p>未配置时<b>不调用</b> {@link Builder#dialect(String)}：调用即视为显式，
      * 那会把「没写」误记成「写了 mysql」。</p>
      *
+     * <p><b>为什么这里用 {@code raw()} 而超时项用 {@code lookupIgnoreCase}</b>：
+     * 两者的「空白」含义不同，刻意不对称。方言留空白（{@code explain.dialect=   }）
+     * 视为<b>没写</b>，随 {@code AuditConfig.dbType} 走——运维手滑多打了空格不该
+     * 把库判成「不支持」；而超时键留空白视为<b>非法</b>（计数 + 告警），因为该键一旦
+     * 出现就说明运维想设置超时，写了空白是配置错误，必须让运维看见。
+     * 键名大小写不敏感与 trim 两项语义两者一致（{@code raw()} 正是
+     * {@code lookupIgnoreCase} + trim + 空白归 null）。</p>
+     *
      * @param b     目标 Builder
      * @param props 配置源（此处必非 null）
      */
@@ -250,6 +258,13 @@ public final class ExplainConfig {
         return fullScanRowsThreshold;
     }
 
+    /**
+     * 调试用文本表示。
+     *
+     * <p><b>不是对外契约</b>：本方法只在排障时被人工阅读，没有任何调用方把它写进日志、
+     * 指标或报告（因此字段增删不会改变任何外部可观测输出）。字段里只有配置项与布尔标志，
+     * 不含 SQL 文本与字面量（HC-4）。</p>
+     */
     @Override
     public String toString() {
         return "ExplainConfig{enabled=" + enabled + ", corroborate=" + corroborate

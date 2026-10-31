@@ -36,9 +36,12 @@ import com.alibaba.druid.sql.ast.statement.SQLUnionQuery;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQueryTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateSetItem;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
+import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
 import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGInsertStatement;
 
 import io.github.boyingliu01.whaleaudit.rules.RuleSupport.Walker;
+
+import java.util.List;
 
 /**
  * 规则包的 AST 遍历骨架：注册表声明 + 分发循环 + 每个锚点类型的处置动作。
@@ -174,11 +177,11 @@ final class AstWalker {
     private static void handleUpdateStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLUpdateStatement u = (SQLUpdateStatement) root;
         w.onDmlStatement(root);
-        RuleSupport.walkWithClause(u.getWith(), w);
+        walkDmlWithClause(u.getWith(), w);
         RuleSupport.walkTableSource(u.getTableSource(), w);
         // PG UPDATE ... FROM s：s 与目标表并列参与过滤，子查询/函数包裹列都要进入规则
         RuleSupport.walkTableSource(u.getFrom(), w);
-        walkSetItems(u.getItems(), w);
+        walkUpdateSetItems(u.getItems(), w);
         RuleSupport.walkExpr(u.getWhere(), w, Walker.ExprContext.WHERE);
         walkReturning(u.getReturning(), w);
     }
@@ -186,7 +189,7 @@ final class AstWalker {
     private static void handleDeleteStatement(SQLStatement root, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
         SQLDeleteStatement d = (SQLDeleteStatement) root;
         w.onDmlStatement(root);
-        RuleSupport.walkWithClause(d.getWith(), w);
+        walkDmlWithClause(d.getWith(), w);
         RuleSupport.walkTableSource(d.getTableSource(), w);
         // PG DELETE ... USING s：新增下钻点（getFrom() 在 PG 为 null，MySQL 多表删除不在此扩展）
         RuleSupport.walkTableSource(d.getUsing(), w);
@@ -200,11 +203,44 @@ final class AstWalker {
      * <p>由注册条目 lambda 直调（非方法引用），故不需要 UnusedPrivateMethod 豁免标记。</p>
      */
     private static void handleInsertStatement(SQLInsertStatement ins, Walker w) {
-        RuleSupport.walkWithClause(ins.getWith(), w);
+        walkDmlWithClause(ins.getWith(), w);
         RuleSupport.walkQuery(ins.getQuery(), w);
         if (ins instanceof PGInsertStatement) {
             handlePgInsertClause((PGInsertStatement) ins, w);
         }
+    }
+
+    /**
+     * DML 上挂着的 WITH 子句（{@code WITH ... UPDATE/DELETE/INSERT}）：<b>只在 PG 方言下钻</b>。
+     *
+     * <p><b>为什么方言为门</b>：MySQL 8.0 也支持 {@code WITH ... UPDATE} 与
+     * {@code WITH ... INSERT ... SELECT}，一旦对所有方言下钻，CTE 体里的
+     * {@code SELECT *} 就会新增一条 WH002 —— 实测同一批 SQL 在 0.6.1 与本分支的
+     * 判定结果不同（{@code WITH c AS (SELECT * FROM t) UPDATE t SET ...}：
+     * 旧版只报 WH001，本分支会多报 WH002），违反「MySQL 零回归」。
+     * PG 侧的下钻是 REQ-002 明确要求的能力，故按方言打开。</p>
+     */
+    private static void walkDmlWithClause(SQLWithSubqueryClause with, Walker w) {
+        if (!w.isPostgresqlDialect()) {
+            return;
+        }
+        RuleSupport.walkWithClause(with, w);
+    }
+
+    /**
+     * UPDATE 的 SET 赋值项：<b>只在 PG 方言下钻</b>。
+     *
+     * <p><b>为什么方言为门</b>：SET 值里可以藏子查询（{@code SET c = (SELECT ...)}），
+     * 下钻后 MySQL 侧会多出 WH002（裸 *）、WH007（IN 子查询）、WH006（函数包裹列）
+     * 三类判定，与 0.6.1 的结论不一致（实测差分）。UPDATE 的 SET 值不是
+     * REQ-002 要求补齐的下钻点（该要求针对的是 PG 的 ON CONFLICT DO UPDATE SET），
+     * 故按方言打开，把 MySQL 的判定结论完整还回 0.6.1。</p>
+     */
+    private static void walkUpdateSetItems(List<SQLUpdateSetItem> items, Walker w) {
+        if (!w.isPostgresqlDialect()) {
+            return;
+        }
+        walkSetItems(items, w);
     }
 
     /**
@@ -230,7 +266,7 @@ final class AstWalker {
      * 复用同一遍历，避免两处各写一遍导致口径漂移。列表可能为 null
      * （DO NOTHING 时无冲突更新项），逐项判空。</p>
      */
-    private static void walkSetItems(java.util.List<SQLUpdateSetItem> items, Walker w) {
+    private static void walkSetItems(List<SQLUpdateSetItem> items, Walker w) {
         if (items == null) {
             return;
         }
@@ -239,11 +275,11 @@ final class AstWalker {
         }
     }
 
-    private static void walkReturning(java.util.List<SQLExpr> returning, Walker w) {
+    private static void walkReturning(List<SQLExpr> returning, Walker w) {
         walkEach(returning, w, Walker.ExprContext.OTHER);
     }
 
-    private static void walkEach(java.util.List<SQLExpr> exprs, Walker w, Walker.ExprContext ctx) {
+    private static void walkEach(List<SQLExpr> exprs, Walker w, Walker.ExprContext ctx) {
         if (exprs == null) {
             return;
         }

@@ -57,6 +57,11 @@ final class ExplainConfigValues {
      * （YAML 转 properties、环境变量回灌）常混用大小写，直接 {@code getProperty}
      * 会静默取不到值 —— 而「取不到」在这里意味着配置被无视，属难以发现的故障。</p>
      *
+     * <p><b>返回值 null 只可能意味着「键不存在」</b>：{@code Properties} 继承
+     * {@code Hashtable}，不接受 null 值（{@code setProperty(k, null)} 直接抛 NPE），
+     * 因此不存在「键存在但值为 null」的中间态。调用方据此区分
+     * 「未配置」（null）与「配置了空白值」（空串）——后者由各类型解析自行判非法。</p>
+     *
      * @param props 配置
      * @param key   属性键
      * @return 值；未配置时 null
@@ -158,6 +163,9 @@ final class ExplainConfigValues {
      * 后者是配置错误（必须让运维看见）。{@link #raw(Properties, String)} 会把两者
      * 一起折叠成 {@code null}，因此本方法改用 {@link #lookupIgnoreCase} 拿到原始值。</p>
      *
+     * <p>非法时保留的是<b>运维原样写下的值</b>（未 trim）：告警要能让人看见自己
+     * 到底写了什么，空白值也要能看出来是空白而不是「没配」。</p>
+     *
      * @param props 配置（可为 null → 视为未配置）
      * @param key   属性键
      * @return 超时设置，永不为 null
@@ -172,16 +180,16 @@ final class ExplainConfigValues {
         }
         String trimmed = value.trim();
         if (!isUnsignedInteger(trimmed)) {
-            return QueryTimeout.invalid(trimmed);
+            return QueryTimeout.invalid(value);
         }
         long parsed;
         try {
             parsed = Long.parseLong(trimmed);
         } catch (NumberFormatException e) {
-            return QueryTimeout.invalid(trimmed); // 超出 long 范围
+            return QueryTimeout.invalid(value); // 超出 long 范围
         }
         if (parsed > QueryTimeout.MAX_SECONDS) {
-            return QueryTimeout.invalid(trimmed);
+            return QueryTimeout.invalid(value);
         }
         return QueryTimeout.valid((int) parsed);
     }

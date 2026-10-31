@@ -55,7 +55,7 @@ Druid filter 链、JMX 注册、异步旁路线程——而这些恰恰是最容
 ```bash
 # 在仓库根目录
 mvn -q package -DskipTests
-java -jar e2e-verify/target/whaleaudit-e2e-verify-0.6.1-jar-with-dependencies.jar
+java -jar e2e-verify/target/whaleaudit-e2e-verify-0.7.0-jar-with-dependencies.jar
 echo "exit=$?"
 ```
 
@@ -63,7 +63,7 @@ echo "exit=$?"
 
 ```bash
 mvn -q -pl e2e-verify -am package -DskipTests
-java -jar e2e-verify/target/whaleaudit-e2e-verify-0.6.1-jar-with-dependencies.jar
+java -jar e2e-verify/target/whaleaudit-e2e-verify-0.7.0-jar-with-dependencies.jar
 ```
 
 不需要外部数据库：默认用 H2（`MODE=MySQL`）内存库。

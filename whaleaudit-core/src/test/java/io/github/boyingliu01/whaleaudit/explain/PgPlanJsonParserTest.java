@@ -31,6 +31,18 @@ class PgPlanJsonParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
 
     private static final String FIXTURE_ROOT = "fixtures/pg/";
 
+    /**
+     * JSON 里的反斜杠（1 个字符）。
+     *
+     * <p><b>为什么不直接写转义序列</b>：Java 在<b>词法阶段</b>就处理
+     * 反斜杠-u 转义，源码里写成「两个反斜杠 + u + 4 位十六进制」根本不是 6 个字符的
+     * 转义序列，而是已被编译器折叠成一个字符（实测：写成
+     * 「两个反斜杠 + u + d83d」得到的是 1 个代理字符，不是 6 个字符的序列）。
+     * 若照常写法构造断言，期望值会与「解析器没做任何事」的巧合结果相等，
+     * 测试就假绿了。所以这里用拼接绕开词法阶段，并在用例里自证序列长度。</p>
+     */
+    private static final String BS = "\\";
+
     // ------------------------------------------------------------------
     // 辅助
     // ------------------------------------------------------------------
@@ -278,6 +290,30 @@ class PgPlanJsonParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
             PgJsonValue value = PgPlanJsonParser.parse("{\"a\":\"line\\nbreak\\ttab\\\"q\\\"\"}");
 
             assertThat(value.member("a").text()).isEqualTo("line\nbreak\ttab\"q\"");
+        }
+
+        @Test
+        @DisplayName("反斜杠-u 转义被还原为真实字符（中文）")
+        void unicodeEscapeIsDecoded() {
+            assertThat(BS + "u4e2d")
+                    .as("测试常量必须是字面 6 字符的转义序列，否则断言会假绿").hasSize(6);
+
+            PgJsonValue value = PgPlanJsonParser.parse("{\"a\":\"" + BS + "u4e2d" + BS + "u6587\"}");
+
+            assertThat(value).isNotNull();
+            assertThat(value.member("a").text()).isEqualTo("中文");
+        }
+
+        @Test
+        @DisplayName("反斜杠-u 代理对解码为单个码点 U+1F600（两个 UTF-16 码元）")
+        void surrogatePairIsDecodedAsOneCodePoint() {
+            PgJsonValue value = PgPlanJsonParser.parse("{\"a\":\"" + BS + "ud83d" + BS + "ude00\"}");
+
+            assertThat(value).isNotNull();
+            String text = value.member("a").text();
+            assertThat(text).as("代理对 = 2 个 UTF-16 码元").hasSize(2);
+            assertThat(text.codePointAt(0)).as("高代理 + 低代理合成一个码点").isEqualTo(0x1F600);
+            assertThat(text).isEqualTo(new String(Character.toChars(0x1F600)));
         }
 
         @Test
