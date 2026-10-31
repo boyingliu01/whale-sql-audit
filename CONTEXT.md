@@ -1,22 +1,22 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-10-25 ｜ 基线 `main`（0.4.3.0）
+> 最后核实：2026-10-31 ｜ 基线 `main`（0.6.1.0，HEAD `1b0dba9`）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.5.1.0` | `VERSION` ↔ pom `0.5.1` |
-| 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS |
-| 测试 | ✅ **1100 例全绿** | core 1084 + demo 16 |
-| 覆盖率 | ✅ **行 91.67% / 分支 82.94%** | 棘轮水位 0.91 / 0.81 |
-| 静态分析 | ✅ **0 problem** | `wc-java-lint check`（34 info 为忽略项） |
+| 版本 | `0.6.1.0` | `VERSION` ↔ pom `0.6.1` |
+| 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
+| 测试 | ✅ **1144 例全绿** | core 1144（demo 模块另有冒烟链路，不在该计数内） |
+| 覆盖率 | ✅ **行 92.69% / 分支 83.11%** | 棘轮水位 0.91 / 0.81 |
+| 静态分析 | ✅ **0 problem** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 6 项 + 解析器 13 例 |
 | 工作区 | ✅ 干净 | `git status` 空 |
-| 远端 | origin ✅ / rdc ✅ **均已同步** | 三方均为 `082076e`，tag `v0.5.0.0` 已推双远端 |
+| 远端 | origin ✅ / rdc ✅ **均已同步** | 以 `git ls-remote` 为准，不看推送退出码 |
 
-## 二、版本演进（0.4.x）
+## 二、版本演进（0.4.x → 0.6.x）
 
 | 版本 | 主题 | 要点 |
 |---|---|---|
@@ -26,6 +26,9 @@
 | 0.4.3.0 | 还技术债 + 拧紧棘轮 | fail-open 安全网首次被测；覆盖率水位 0.85/0.70 → 0.91/0.81 |
 | 0.5.0.0 | SQL 归因与染色 | 违规日志直接说出 `类名#方法名`；染色默认关闭；抓栈缓存按指纹 + configVersion 失效 |
 | 0.5.1.0 | 补上漏注册的 JMX | `AttributionMetrics` 有 13 个计数器却从未注册 MBean；补 `AttributionMXBean` + 三条生命周期路径 |
+| 0.6.0.0 | 真实工程接入打磨 | dbType 探测不匹配日志 ERROR→WARN；文档补 `druid.filters` 短名与 `validation-query` 陷阱 |
+| 0.6.1.0 | 质量收敛（无行为变更） | CCN>10 清零；补 4 个 explain 测试类；core 1113 → 1144；行 92.69% / 分支 83.11% |
+| 0.7.0.0（本次） | PostgreSQL 一等方言 | 静态规则/解析/指纹/染色 + EXPLAIN/WH006/WH009 + demo/e2e/文档 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -128,13 +131,16 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1100 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1144 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
                                                             # 文档⇄代码同源（分类表 / 指标 / 阈值 / 版本号）
 npx xp-gate gate-3                                          # CCN ratchet（无源码改动时 SKIP 属正常）
 ```
+
+**JDK 21 前置**：本机默认 Maven 绑定 JDK 8，`--release` 会失败。
+执行前 `export JAVA_HOME='C:\Users\admin\tools\jdk21'` 并把其 `bin` 置于 `PATH` 最前。
 
 **文档数字不要手写**：覆盖率阈值、版本号这类"写错也不报错"的数字已由
 `DocNumericConsistencyTest` 锁到 pom / VERSION 上。新增历史版本引用或第三方依赖
