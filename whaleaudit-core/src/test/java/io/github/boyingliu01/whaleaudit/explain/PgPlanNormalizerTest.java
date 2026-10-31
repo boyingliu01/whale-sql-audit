@@ -357,6 +357,27 @@ class PgPlanNormalizerTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
         }
 
         @Test
+        @DisplayName("Plan Rows 越界（超出 long）→ null：不是 0 行，是读不出来")
+        void planRowsOverflowsLong() {
+            assertThat(normalizeJson(
+                    "{\"Node Type\":\"Seq Scan\",\"Plan Rows\":99999999999999999999}")).isNull();
+        }
+
+        @Test
+        @DisplayName("Index Cond 存在但不是字符串 → null（不得静默当作「无 Cond」）")
+        void indexCondNotString() {
+            assertThat(normalizeJson("{\"Node Type\":\"Index Scan\",\"Plan Rows\":10,"
+                    + "\"Index Name\":\"idx_orders_customer\",\"Index Cond\":42}")).isNull();
+        }
+
+        @Test
+        @DisplayName("Index Cond 为 null（JSON null）→ 整份计划作废")
+        void indexCondIsJsonNull() {
+            assertThat(normalizeJson("{\"Node Type\":\"Index Scan\",\"Plan Rows\":10,"
+                    + "\"Index Name\":\"idx_orders_customer\",\"Index Cond\":null}")).isNull();
+        }
+
+        @Test
         @DisplayName("Node Type 缺失 → null")
         void nodeTypeMissing() {
             assertThat(normalizeJson("{\"Plan Rows\":10}")).isNull();

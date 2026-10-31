@@ -286,6 +286,27 @@ class SqlMarkingAnchorTest {
         assertThat(marked).isEqualTo(sql + MARK);
     }
 
+    /**
+     * PG：业务 SQL 自带的同名注释不算「已染色」，仍会被染上（归因不丢）。
+     *
+     * <p>本工具注入的标记内容恒为 {@code 类名#方法名}；业务注释写成别的形态
+     * （如 {@code spoof}）时不能顶替我们的标记，否则这条语句就永远没有归因。</p>
+     */
+    @Test
+    void postgresDoesNotTreatBusinessCommentAsAlreadyMarked() {
+        String sql = "SELECT id FROM orders /* whaleAudit: spoof */";
+        String marked = pgMarking().apply(sql, DAO, DbType.postgresql);
+        assertThat(marked).contains("whaleAudit: spoof").contains(MARK);
+    }
+
+    /** PG：本工具自己的标记仍然被认出来（幂等不受收紧影响）。 */
+    @Test
+    void postgresStillRecognizesOwnMarker() {
+        SqlMarking marking = pgMarking();
+        String once = marking.apply("SELECT id FROM orders", DAO, DbType.postgresql);
+        assertThat(marking.apply(once, DAO, DbType.postgresql)).isEqualTo(once);
+    }
+
     @Test
     void mysqlStillSkipsMultiStatementAndInvalidSql() {
         SqlMarking marking = mysqlMarking();

@@ -9,7 +9,7 @@ All notable changes to whaleAudit will be documented in this file.
 
 > **本版本核心**：PostgreSQL 成为**一等公民方言**——静态规则、指纹、染色、
 > 执行计划采集（WH006 佐证 / WH009 全表扫描）、demo / e2e / 文档端到端可用。
-> MySQL/MariaDB 行为**逐字不变**（无参数 e2e 报告与基线一致）。
+> MySQL/MariaDB 行为**逐字不变**（无参数 e2e 报告除首行版本标识外与 0.6.1 基线逐字一致）。
 >
 > 真实机验证只覆盖 **PostgreSQL 14.24**；PG 13 / 15 / 16 的逐版真机验证尚未执行。
 > 手工程序与逐项记录见 `docs/验证清单-真实PG-2026-10-31.md`。
@@ -95,6 +95,10 @@ All notable changes to whaleAudit will be documented in this file.
 - **`--mode mysql|pg`**：PG 模式用自建的 PG 方言数据源
   （`whale.audit.dbtype=postgresql`）跑同一套用例，逐条断言命中规则集合。
   未知参数以退出码 2 结束（不静默回落 MySQL 模式）。
+- **非功能性变更（需下游知悉）**：报告首行的版本标识由 `被测版本 0.6.1`
+  改为 `被测版本 0.7.0`（它标的是「被测版本」，随发布版本走）。
+  MySQL 模式其余输出（汇总行、成功明细、局限说明、退出码）逐字不变；
+  若有脚本按首行做版本断言，需同步更新该字符串。
 
 ### 修复：真实工程接入时暴露的三处干扰信号
 - `dbType 探测不匹配` 日志级别 `ERROR` → `WARN`。原实现用 ERROR 输出一条明写

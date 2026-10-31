@@ -164,4 +164,24 @@ final class PgJsonValue {
             return 0L;
         }
     }
+
+    /**
+     * 数字字面量 → long；非整数或越界返回 {@code null}。
+     *
+     * <p>与 {@link #asLong()} 的区别在于「越界」：{@code asLong()} 把越界兜底成 0，
+     * 于是「0 行」与「读不出来」无法区分；本方法让调用方能把越界当作
+     * 「形状变了、读不出来」处理（整份计划作废）。</p>
+     *
+     * @return 整数取值；非整数或越界返回 {@code null}
+     */
+    Long asLongOrNull() {
+        if (!isIntegerNumber()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
 }

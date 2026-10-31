@@ -119,7 +119,14 @@ public final class VerifyMain {
         throw usageError("--mode 非法取值: " + value + "（合法值: mysql, pg）");
     }
 
-    /** 用法错误：打印用法后以退出码 2 结束（区别于「用例不符合期望」的退出码 1）。 */
+    /**
+     * 用法错误：打印用法后以退出码 2 结束（区别于「用例不符合期望」的退出码 1）。
+     *
+     * <p>返回异常而不是 void，是为了让调用点写成 {@code throw usageError(...)}：
+     * 编译器据此保证「打印用法之后不会再往下走」。{@link #exit(int)} 正常路径会终止 JVM，
+     * 后面那行 return 只是为了让方法在所有路径上都有返回值（也是 exit 被换成
+     * 不终止进程的测试替身时，仍能以异常形式暴露「用法错误」而不是静默继续）。</p>
+     */
     private static IllegalStateException usageError(String message) {
         out("");
         out("  用法错误: " + message);

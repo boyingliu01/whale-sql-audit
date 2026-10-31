@@ -85,6 +85,14 @@ class SqlLexicalSkipperTest {
     }
 
     @Test
+    void dollarTagMayNotStartWithDigit() {
+        // PG 的 dollar-quote tag 形似标识符，不能以数字开头：$1$ 不是 dollar-quote
+        assertThat(SqlLexicalSkipper.skipNonStructural("$1$2", 0)).isEqualTo(1);
+        // tag 可以含数字（但首字符仍须是字母/下划线）
+        assertThat(SqlLexicalSkipper.skipNonStructural("$tag1$abc$tag1$X", 0)).isEqualTo(15);
+    }
+
+    @Test
     void unclosedConstructSkipsToEnd() {
         assertThat(SqlLexicalSkipper.skipNonStructural("/* unclosed", 0)).isEqualTo(11);
         assertThat(SqlLexicalSkipper.skipNonStructural("'unclosed", 0)).isEqualTo(9);
