@@ -146,6 +146,39 @@ class PlanAdmissionPgTest { // NOPMD UseUtilityClass JUnit 测试类须可实例
     }
 
     /**
+     * 解析失败必须归口为「非 SELECT」，不得折叠成「零语句」。
+     *
+     * <p>解析失败时 {@code parseStatements} 返回 {@code null}。若把它折叠成空列表，
+     * MySQL 侧的判定会变成「零条语句即全是 SELECT」从而<b>放行</b>一条连语句类型都
+     * 判定不了的 SQL——方向与「解析失败保守不采集」相反；PG 侧则会把解析失败误记成
+     * {@code planMultiStatementSkipped}，让运维以为业务 SQL 在拼接多语句。</p>
+     *
+     * <p>本用例同时钉住 MySQL 侧与 0.6.x 的行为一致：0.6.x 的
+     * {@code allStatementsAreSelect} 在解析失败时返回 false，
+     * 即「解析失败 → 记 {@code planNonSelectSkipped} → 不采集」。</p>
+     */
+    @Test
+    @DisplayName("解析失败的 SQL 被拒：归口 planNonSelectSkipped，不折叠成零语句")
+    void unparsableSqlIsRejectedAsNonSelect() {
+        boolean pgAdmitted = admission.admit(pgRequest("SELEC id FROM t_order"), postgresql());
+
+        assertThat(pgAdmitted).isFalse();
+        assertThat(metrics.deltaOf("planNonSelectSkipped")).isEqualTo(1L);
+        assertThat(metrics.deltaOf("planMultiStatementSkipped"))
+                .as("解析失败不是「解析出零条」，不该记多语句")
+                .isZero();
+
+        PlanTestFixtures.RecordingMetricsSink mysqlMetrics = new PlanTestFixtures.RecordingMetricsSink();
+        PlanAdmission mysqlAdmission = new PlanAdmission(mysqlMetrics, new PlanFailureDiagnostics());
+
+        boolean mysqlAdmitted = mysqlAdmission.admit(mysqlRequest("SELEC id FROM t_order"), mysql());
+
+        assertThat(mysqlAdmitted)
+                .as("MySQL 侧与 0.6.x 一致：解析失败即不采集")
+                .isFalse();
+        assertThat(mysqlMetrics.deltaOf("planNonSelectSkipped")).isEqualTo(1L);
+    }
+    /**
      * PG：dollar-quote 体内的分号不是语句分隔符。
      *
      * <p>归一化把 {@code $$a;b$$} 改写成单引号字面量 {@code 'a;b'}，解析器因此看到一条语句。
