@@ -61,6 +61,9 @@ class ArchitectureConstraintTest {
     private static final Pattern IMPORT_LINE =
             Pattern.compile("(?m)^\\s*import\\s+(?:static\\s+)?(io\\.github\\.boyingliu01\\.whaleaudit\\.[\\w.]+)\\s*;");
 
+    /** ADR-001：cache 层允许触达 sql 层的唯一类。 */
+    private static final String SQL_PARSER_FQCN = "io.github.boyingliu01.whaleaudit.sql.SqlParser";
+
     @Test
     @DisplayName("架构声明可被严格解析，且层名不重复、依赖均指向已声明层")
     void declarationParsesAndIsInternallyConsistent() throws IOException {
@@ -167,6 +170,69 @@ class ArchitectureConstraintTest {
                 "api 层必须是纯契约层（allowed_imports: []），实际: " + api.allowedImports());
     }
 
+    @Test
+    @DisplayName("cache 层访问 sql 层只允许 SqlParser 一个类（ADR-001），且该依赖确实存在")
+    void cacheLayerMayOnlyReachSqlParser() throws IOException {
+        ArchitectureDeclaration decl = ArchitectureDeclaration.load(ARCHITECTURE_YAML);
+        List<String> illegal = new ArrayList<>();
+        int allowedCount = 0;
+        for (Path file : listMainJavaFiles()) {
+            String rel = relativeUnixPath(file);
+            String source = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            illegal.addAll(illegalCacheToSqlImports(decl, rel, source));
+            Matcher m = IMPORT_LINE.matcher(source);
+            while (m.find()) {
+                if (SQL_PARSER_FQCN.equals(m.group(1))) {
+                    LayerSpec owner = layerOf(decl, rel);
+                    if (owner != null && "cache".equals(owner.name())) {
+                        allowedCount++;
+                    }
+                }
+            }
+        }
+        if (!illegal.isEmpty()) {
+            fail("cache/fingerprint 层只允许依赖 sql.SqlParser（ADR-001），发现越界 import: " + illegal
+                    + "。dollar-quote 归一化必须收敛到 SqlParser.normalizeForDialect 唯一入口。");
+        }
+        assertTrue(allowedCount > 0,
+                "未发现 cache/fingerprint -> sql.SqlParser 的 import，ADR-001 唯一链路可能已断开（fail-closed）");
+    }
+
+    @Test
+    @DisplayName("合成负例：指纹层直接 import PgDollarQuoteRewriter 必须被判定为越层依赖")
+    void syntheticFingerprintImportingRewriterIsRejected() throws IOException {
+        ArchitectureDeclaration decl = ArchitectureDeclaration.load(ARCHITECTURE_YAML);
+        String rel = "src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/FakeProbe.java";
+        String source = "package io.github.boyingliu01.whaleaudit.fingerprint;\n"
+                + "import io.github.boyingliu01.whaleaudit.sql.PgDollarQuoteRewriter;\n";
+        List<String> illegal = illegalCacheToSqlImports(decl, rel, source);
+        assertEquals(Collections.singletonList("io.github.boyingliu01.whaleaudit.sql.PgDollarQuoteRewriter"),
+                illegal, "直接引用 sql 包内非 SqlParser 的类必须被拒绝");
+
+        String allowedSource = "package io.github.boyingliu01.whaleaudit.fingerprint;\n"
+                + "import io.github.boyingliu01.whaleaudit.sql.SqlParser;\n";
+        assertTrue(illegalCacheToSqlImports(decl, rel, allowedSource).isEmpty(),
+                "SqlParser 是 ADR-001 明确允许的唯一入口");
+    }
+
+    @Test
+    @DisplayName("合成负例：sql 层反向 import cache/fingerprint/explain 必须被判定为越层依赖")
+    void syntheticSqlReverseImportsAreRejected() throws IOException {
+        ArchitectureDeclaration decl = ArchitectureDeclaration.load(ARCHITECTURE_YAML);
+        String rel = "src/main/java/io/github/boyingliu01/whaleaudit/sql/FakeProbe.java";
+        String[] forbidden = {
+            "io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints",
+            "io.github.boyingliu01.whaleaudit.cache.LruCache",
+            "io.github.boyingliu01.whaleaudit.explain.PlanCollector",
+        };
+        for (String fqcn : forbidden) {
+            String source = "package io.github.boyingliu01.whaleaudit.sql;\nimport " + fqcn + ";\n";
+            List<Violation> violations = scanSourceViolations(decl, rel, source);
+            assertEquals(1, violations.size(),
+                    "sql -> " + fqcn + " 是反向依赖，必须恰好报 1 处越层");
+        }
+    }
+
     // ---------- 扫描与判定 ----------
 
     /** 扫描主源码，收集全部越层依赖。 */
@@ -174,25 +240,55 @@ class ArchitectureConstraintTest {
         List<Violation> violations = new ArrayList<>();
         for (Path file : listMainJavaFiles()) {
             String rel = relativeUnixPath(file);
-            LayerSpec owner = layerOf(decl, rel);
-            if (owner == null) {
-                continue; // 已由 everyPackageBelongsToSomeLayer 单独报告
-            }
             String source = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
-            Matcher m = IMPORT_LINE.matcher(source);
-            while (m.find()) {
-                String targetFqcn = m.group(1);
-                LayerSpec target = layerOfFqcn(decl, targetFqcn);
-                if (target == null || target.name().equals(owner.name())) {
-                    continue;
-                }
-                if (!owner.allowedImports().contains(target.name())) {
-                    violations.add(new Violation(owner.name(), target.name(), rel,
-                            lineOf(source, m.start()), packageOfFqcn(targetFqcn)));
-                }
+            violations.addAll(scanSourceViolations(decl, rel, source));
+        }
+        return violations;
+    }
+
+    /**
+     * 扫描一段源码里的越层依赖。单独拆出以便用合成源码做负例
+     * （真实的「不该出现」的 import 无法写进仓库，否则编译/门禁先失败）。
+     */
+    private static List<Violation> scanSourceViolations(ArchitectureDeclaration decl,
+                                                        String relPath, String source) {
+        LayerSpec owner = layerOf(decl, relPath);
+        if (owner == null) {
+            return Collections.emptyList(); // 已由 everyPackageBelongsToSomeLayer 单独报告
+        }
+        List<Violation> violations = new ArrayList<>();
+        Matcher m = IMPORT_LINE.matcher(source);
+        while (m.find()) {
+            String targetFqcn = m.group(1);
+            LayerSpec target = layerOfFqcn(decl, targetFqcn);
+            if (target == null || target.name().equals(owner.name())) {
+                continue;
+            }
+            if (!owner.allowedImports().contains(target.name())) {
+                violations.add(new Violation(owner.name(), target.name(), relPath,
+                        lineOf(source, m.start()), packageOfFqcn(targetFqcn)));
             }
         }
         return violations;
+    }
+
+    /** cache 层对 sql 层的 import 中，除 SqlParser 之外的全部越界项。 */
+    private static List<String> illegalCacheToSqlImports(ArchitectureDeclaration decl,
+                                                         String relPath, String source) {
+        LayerSpec owner = layerOf(decl, relPath);
+        if (owner == null || !"cache".equals(owner.name())) {
+            return Collections.emptyList();
+        }
+        List<String> illegal = new ArrayList<>();
+        Matcher m = IMPORT_LINE.matcher(source);
+        while (m.find()) {
+            String targetFqcn = m.group(1);
+            LayerSpec target = layerOfFqcn(decl, targetFqcn);
+            if (target != null && "sql".equals(target.name()) && !SQL_PARSER_FQCN.equals(targetFqcn)) {
+                illegal.add(targetFqcn);
+            }
+        }
+        return illegal;
     }
 
     /** 一个文件归属的层；不属于任何层返回 null。 */

@@ -38,11 +38,26 @@ public final class SqlParser {
      * @throws Exception 直接解析异常（恢复不适用或二次失败时外抛的均为首次异常）
      */
     public static ParseResult parse(String sql, DbType dbType) throws Exception {
+        String normalized = normalizeForDialect(sql, dbType);
         try {
-            return new ParseResult(SQLUtils.parseStatements(sql, dbType), false);
+            return new ParseResult(SQLUtils.parseStatements(normalized, dbType), false);
         } catch (Exception original) {
-            return recoverOrRethrow(sql, dbType, original);
+            return recoverOrRethrow(normalized, dbType, original);
         }
+    }
+
+    /**
+     * 方言入参归一化：仅 {@link DbType#postgresql} 把 dollar-quote 改写为单引号字面量
+     * （Druid 1.2.25 会把 {@code $$...$$} 拆成取模表达式），其余方言原样返回。
+     *
+     * <p>解析与指纹共用此入口，保证二者看到同一文本；指纹走
+     * {@code SqlFingerprints.parameterize(String, DbType)} → 本方法（ADR-001 唯一链路）。</p>
+     */
+    public static String normalizeForDialect(String sql, DbType dbType) {
+        if (dbType != DbType.postgresql) {
+            return sql;
+        }
+        return PgDollarQuoteRewriter.rewrite(sql);
     }
 
     /**
