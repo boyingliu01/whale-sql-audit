@@ -11,6 +11,7 @@ import com.alibaba.druid.sql.ast.statement.SQLSelectItem;
 import com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock;
 import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
+import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGDeleteStatement;
 import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGInsertStatement;
 import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGUpdateStatement;
 import io.github.boyingliu01.whaleaudit.api.RuleConfig;
@@ -29,10 +30,19 @@ import java.util.Set;
  * {@link SQLAllColumnExpr} 且 owner 为 null）判违规；{@code t.*}（owner 非空，
  * 含 {@code a.*, b.*} 多限定形态）豁免；{@code COUNT(*)} 是聚合函数参数而非
  * select item，天然不判。覆盖 INSERT-SELECT 嵌套与子查询内的 SELECT *。</p>
+ *
+ * <p><b>RETURNING 子句</b>：{@code UPDATE/INSERT/DELETE ... RETURNING *} 的投影挂在 DML
+ * 语句根上，不产生 select item，故单独判定（见 {@link #returningList}）。</p>
  */
 public class Whale002BareSelectStar implements WhaleRule {
 
     public static final String ID = "WH002";
+
+    /** SELECT 投影列表的告警文案（金样固化，勿改）。 */
+    private static final String MSG_SELECT_LIST = "SELECT 列表存在裸 *（未指定列清单），建议改为显式列";
+
+    /** RETURNING 投影列表的告警文案（指向 RETURNING 子句，别让运维去找 SELECT 列表）。 */
+    private static final String MSG_RETURNING = "RETURNING 列表存在裸 *（未指定列清单），建议改为显式列";
 
     @Override
     public String id() {
@@ -57,12 +67,12 @@ public class Whale002BareSelectStar implements WhaleRule {
             @Override
             void onQueryBlock(SQLSelectQueryBlock block) {
                 for (SQLSelectItem item : block.getSelectList()) {
-                    addIfBareStar(item.getExpr(), cfg, dbType, violations);
+                    addIfBareStar(item.getExpr(), MSG_SELECT_LIST, cfg, dbType, violations);
                 }
             }
         });
         for (SQLExpr returning : returningList(root)) {
-            addIfBareStar(returning, cfg, dbType, violations);
+            addIfBareStar(returning, MSG_RETURNING, cfg, dbType, violations);
         }
         return violations;
     }
@@ -77,30 +87,49 @@ public class Whale002BareSelectStar implements WhaleRule {
      * （{@code getReturning()} 返回 {@code [*]}），所以这是可检的，不是不可避免的盲区。</p>
      *
      * <p><b>各方言 API 形态不一致</b>（实测）：{@code PGUpdateStatement.getReturning()} 返回
-     * {@code List<SQLExpr>}；{@code PGInsertStatement.getReturning()} 返回单个 {@code SQLExpr}；
-     * {@code PGDeleteStatement} 无结构化访问器（RETURNING 仅保留在 toString 中）——
-     * DELETE 的 {@code RETURNING *} 因此仍是已知限制。取不到就跳过，不臆造违规。</p>
+     * {@code List<SQLExpr>}（惰性初始化，永不为 null）；{@code PGInsertStatement.getReturning()}
+     * 返回单个 {@code SQLExpr}（无 RETURNING 时为 null）；{@code PGDeleteStatement} 只有
+     * {@code isReturning()} 布尔位——见 {@link #addDeleteReturning}。</p>
      */
     private static List<SQLExpr> returningList(SQLStatement root) {
         List<SQLExpr> out = new ArrayList<SQLExpr>();
         if (root instanceof PGUpdateStatement) {
-            List<SQLExpr> list = ((PGUpdateStatement) root).getReturning();
-            if (list != null) {
-                out.addAll(list);
-            }
+            out.addAll(((PGUpdateStatement) root).getReturning());
         } else if (root instanceof PGInsertStatement) {
             SQLExpr single = ((PGInsertStatement) root).getReturning();
             if (single != null) {
                 out.add(single);
             }
+        } else if (root instanceof PGDeleteStatement) {
+            addDeleteReturning(out, (PGDeleteStatement) root);
         }
         return out;
     }
 
+    /**
+     * DELETE 的 RETURNING 投影（实测 Druid 1.2.25 的形状限制）。
+     *
+     * <p>{@code PGDeleteStatement} 没有结构化投影访问器，只有 {@code isReturning()} 布尔位。
+     * 但该布尔位足以定位裸 {@code *}：Druid 的 PG 解析器对 DELETE 的 RETURNING
+     * <b>只接受</b> {@code RETURNING *}——{@code RETURNING id}、{@code RETURNING t.*}、
+     * {@code RETURNING *, id} 一律直接解析失败（走 RETURNING 剥离恢复，RETURNING 不参与规则）。
+     * 因此 {@code isReturning()} 为 true ⟺ 源码里是裸 {@code *}。</p>
+     *
+     * <p>该推断由 {@code ReturningMatrixTest} 的 delete-returning-columns 行反证保护：
+     * Druid 升级后若 DELETE 支持了列清单，该行会先红（预期结局从「剥离恢复」变为「直接解析」）。</p>
+     */
+    private static void addDeleteReturning(List<SQLExpr> out, PGDeleteStatement stmt) {
+        if (stmt.isReturning()) {
+            // Druid 只留了布尔位，投影本身无处可取：按裸 * 建一个占位投影走统一判定路径
+            out.add(new SQLAllColumnExpr());
+        }
+    }
+
     /** 单个投影表达式是裸 * 则记一条违规（{@code t.*} 带 owner 属明确指定表，不算违规） */
-    private static void addIfBareStar(SQLExpr expr, RuleConfig cfg, DbType dbType, List<Violation> violations) {
+    private static void addIfBareStar(SQLExpr expr, String message, RuleConfig cfg, DbType dbType,
+                                      List<Violation> violations) {
         if (expr instanceof SQLAllColumnExpr && ((SQLAllColumnExpr) expr).getOwner() == null) {
-            violations.add(RuleSupport.violation(ID, cfg, dbType, "SELECT 列表存在裸 *（未指定列清单），建议改为显式列"));
+            violations.add(RuleSupport.violation(ID, cfg, dbType, message));
         }
     }
 }
