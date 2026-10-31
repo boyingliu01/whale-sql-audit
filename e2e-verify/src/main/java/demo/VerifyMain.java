@@ -50,6 +50,21 @@ public final class VerifyMain {
     private static final String[] PG_EXPECTED_RULES = {
         "WH001", "WH002", "WH004", "WH005", "WH006", "WH007", "WH008"};
 
+    /**
+     * 被测版本标识（banner 行）。
+     *
+     * <p><b>唯一一处「MySQL 报告逐字不变」的豁免</b>：banner 里的版本号必然随版本变，
+     * 它不是行为差异。豁免在此显式声明，改动它必须同步更新 CHANGELOG
+     * （0.7.0.0 的发布说明里已写明「除首行版本标识外逐字一致」）。</p>
+     */
+    private static final String VERSION = "0.7.0";
+
+    /** MySQL 模式的用例总数下界（9 规则命中 + 1 断言 + 3 阻断 + 2 合规 + 1 采集断言）。 */
+    private static final int EXPECTED_MYSQL_CASES = 16;
+
+    /** PG 模式的用例总数下界（8 规则命中 + 1 断言 + 3 阻断 + 2 合规 + 1 采集断言）。 */
+    private static final int EXPECTED_PG_CASES = 15;
+
     private VerifyMain() {
     }
 
@@ -59,8 +74,9 @@ public final class VerifyMain {
         ViolationCapture.install();
 
         Mode mode = parseMode(args);
+        AGGREGATOR.expectAtLeast(mode == Mode.PG ? EXPECTED_PG_CASES : EXPECTED_MYSQL_CASES);
 
-        banner("whaleAudit 真实场景验证 · 被测版本 0.7.0");
+        banner("whaleAudit 真实场景验证 · 被测版本 " + VERSION);
 
         if (mode == Mode.PG) {
             runPgVerification();
@@ -140,6 +156,7 @@ public final class VerifyMain {
     // -----------------------------------------------------------------
 
     private static void runMysqlVerification() throws SQLException {
+        ViolationCapture.reset();
         banner("一、规则命中验证（治理模式 baseline：只告警，不阻断）");
         withDataSource("baseline", VerifyMain::runBaselineSuite);
 
@@ -168,6 +185,7 @@ public final class VerifyMain {
      * 规则层仍保留该规则（MySQL 侧照常生效），PG 侧如实标注为「无合法触发面」。</p>
      */
     private static void runPgVerification() throws SQLException {
+        ViolationCapture.reset();
         out(MARKER_MODE + "pg");
 
         banner("一、PostgreSQL 规则命中验证（治理模式 baseline：只告警，不阻断）");
@@ -198,6 +216,7 @@ public final class VerifyMain {
      */
     private static void reportAndExit(Mode mode) {
         banner("汇总");
+        checkExpectedCaseCount();
         out(AGGREGATOR.summary());
         out("");
 
@@ -243,6 +262,26 @@ public final class VerifyMain {
         out("  局限：本程序跑在 H2(MODE=MySQL) 上，不验证「真实 MySQL 的");
         out("  执行计划判定」。WH009 / WH006 佐证需要真机数据，见");
         out("  docs/验证清单-真实MySQL-2026-10-22.md。");
+    }
+
+    /**
+     * 断言「用例总数」不低于期望下界（防漏跑假绿）。
+     *
+     * <p>退出码只回答「有没有用例不符合期望」，回答不了「该跑的用例是不是都跑了」。
+     * 漏跑的用例对退出码完全隐形——这正是本程序历史上栽过的
+     * 「一个场景没跑却打印全部通过」的假绿。这里把漏跑记成一次失败，
+     * 让退出码随之翻红。</p>
+     *
+     * <p>正常路径下本方法不产生任何输出：MySQL 报告因此与既有版本逐字一致。</p>
+     */
+    private static void checkExpectedCaseCount() {
+        if (AGGREGATOR.meetsExpectedTotal()) {
+            return;
+        }
+        outf("  [失败!] %-32s %s%n", "用例总数不足",
+                "期望 ≥ " + AGGREGATOR.expectedTotal() + "，实际 " + AGGREGATOR.total()
+                        + "（有用例没跑，退出码必须翻红）");
+        AGGREGATOR.recordMissingCases("用例总数不足");
     }
 
     private static String joinNames(List<String> names) {

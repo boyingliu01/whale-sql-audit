@@ -20,7 +20,7 @@ import java.util.Map;
  * <p>本类只服务于「读出 {@code Node Type} / {@code Plan Rows} / {@code Index Name} /
  * {@code Index Cond} / {@code Plans} 这几个字段」这一件事，
  * <b>不承诺完整 JSON 规范</b>：不做 Unicode 归一化、不做数字精度扩展、
- * 不保留重复键（取首次）。若将来换成熟 JSON 库，只需替换
+ * 重复键取首次出现（后出现的同名键被丢弃）。若将来换成熟 JSON 库，只需替换
  * {@link PgPlanJsonParser}，输出契约（本类的取值语义）不变。</p>
  *
  * <h3>为什么数字保留原文而不是 double</h3>
@@ -153,24 +153,13 @@ final class PgJsonValue {
         return text.indexOf('.') < 0 && text.indexOf('e') < 0 && text.indexOf('E') < 0;
     }
 
-    /** 数字字面量 → long；非整数或越界返回 0。 */
-    long asLong() {
-        if (!isIntegerNumber()) {
-            return 0L;
-        }
-        try {
-            return Long.parseLong(text);
-        } catch (NumberFormatException e) {
-            return 0L;
-        }
-    }
-
     /**
      * 数字字面量 → long；非整数或越界返回 {@code null}。
      *
-     * <p>与 {@link #asLong()} 的区别在于「越界」：{@code asLong()} 把越界兜底成 0，
-     * 于是「0 行」与「读不出来」无法区分；本方法让调用方能把越界当作
-     * 「形状变了、读不出来」处理（整份计划作废）。</p>
+     * <p>为什么不给「兜底成 0」的口径：越界与「读不出来」在下游的含义完全不同
+     * —— 前者说明计划形状变了（该作废整份计划），后者说明这个字段不是整数。
+     * 兜底成 0 会让两者都变成「0 行」，而「0 行」是 WH009 阈值判定里的一个真实取值，
+     * 混淆它等于凭空造一份「扫描了 0 行」的证据。</p>
      *
      * @return 整数取值；非整数或越界返回 {@code null}
      */

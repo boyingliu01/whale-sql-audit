@@ -59,8 +59,15 @@ final class ExplainConfigValues {
      *
      * <p><b>返回值 null 只可能意味着「键不存在」</b>：{@code Properties} 继承
      * {@code Hashtable}，不接受 null 值（{@code setProperty(k, null)} 直接抛 NPE），
-     * 因此不存在「键存在但值为 null」的中间态。调用方据此区分
-     * 「未配置」（null）与「配置了空白值」（空串）——后者由各类型解析自行判非法。</p>
+     * 因此不存在「键存在但值为 null」的中间态。</p>
+     *
+     * <p><b>直接调用方与经 {@link #raw} 调用方的口径不同</b>：本方法返回的是
+     * <b>未 trim 的原值</b>，因此直接调用方（如
+     * {@link #readQueryTimeoutSeconds}）能区分「未配置」（null）与
+     * 「配置了空白值」（空串或全空白）——后者要判为<b>非法</b>（计数 + 告警）。
+     * 而经 {@link #raw} 的调用方拿到的是 trim 后的值，空白已被折叠成
+     * {@code null}，即「配置了空白」在那一侧表现为「未配置」，
+     * 走的是「回落默认」的静默路径。二者都是有意设计，取值口径不同。</p>
      *
      * @param props 配置
      * @param key   属性键

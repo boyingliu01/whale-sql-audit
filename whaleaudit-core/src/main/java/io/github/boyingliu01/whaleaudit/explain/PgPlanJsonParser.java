@@ -32,6 +32,11 @@ import java.util.Map;
  * 后者会为整串再分配一份字节数组（1 MiB 输入 = 再来 1 MiB 垃圾），
  * 而我们只需要知道「有没有超过 1 MiB」。</p>
  *
+ * <p>该字节数是<b>输入文本</b>的 UTF-8 长度，不是解码后内容的字节数：
+ * 源码里写成「反斜杠 + u + 4 位十六进制」形态的字符按其源码形态（6 字节）计入，
+ * 解码后是一个 3 字节的汉字。两者只差一个常数级系数，
+ * 而上限保护的是「这份输入有多大」，按源码计更贴近要防的东西（超大的畸形输入）。</p>
+ *
  * <h3>三、失败一律返回 null，绝不抛异常</h3>
  * <p>解析是旁路只读动作（HC-1 fail-open）：非法输入、截断、超限、深度炸弹，
  * 一律收敛为「解析不出来」= 没有计划证据，而不是把采集线程的失败计数污染成
@@ -55,6 +60,15 @@ final class PgPlanJsonParser {
 
     /** 值节点数上限。 */
     static final int MAX_NODES = 10000;
+
+    /** Unicode 转义（反斜杠 + u + 4 位十六进制）的十六进制位数。 */
+    private static final int HEX_DIGITS = 4;
+
+    /** 十六进制基数。 */
+    private static final int HEX_RADIX = 16;
+
+    /** 代理对（一个码点）的 UTF-8 字节数。 */
+    private static final int SURROGATE_PAIR_UTF8_BYTES = 4;
 
     /** 简单转义字符 → 实际字符（Unicode 转义单独处理）。 */
     private static final Map<Character, String> SIMPLE_ESCAPES;
@@ -89,7 +103,7 @@ final class PgPlanJsonParser {
      * @return 解析结果；非法输入/超限/截断时返回 null（绝不抛异常）
      */
     static PgJsonValue parse(String text) {
-        // 字符数 ≥ 字节数的反面不成立，但字符数 > 上限时字节数必然 > 上限 → 可先按字符数快速拒绝。
+        // UTF-8 下字节数 ≥ 字符数，故字符数已超限时字节数必然超限 → 可先按字符数快速拒绝。
         // 这一步避免为「明显超限」的输入做完整扫描。
         if (text == null || text.length() > MAX_INPUT_BYTES) {
             return null;
@@ -275,7 +289,33 @@ final class PgPlanJsonParser {
         if (c == '\0' || c < 0x20) {
             throw new ParseException("字符串未闭合或含控制字符");
         }
+        if (Character.isHighSurrogate(c)) {
+            appendRawSurrogatePair(sb, c);
+            return;
+        }
+        if (Character.isLowSurrogate(c)) {
+            throw new ParseException("字符串含孤立代理项");
+        }
         sb.append(c);
+        advance();
+    }
+
+    /**
+     * 追加源码里成对出现的代理项（原文中的真实字符，非转义形式）。
+     *
+     * <p>{@link #advance()} 按「代理对 = 4 字节」前进（一次跳过两个码元），
+     * 因此这里必须把<b>两个</b>码元都追加进模型：只追加高代理会让模型里留下
+     * 一个孤立代理项，写出去就是非法 UTF-16。落单的代理项一律判非法
+     * （fail-open 到 unknown），而不是把非法编码放进模型。</p>
+     *
+     * @param sb   目标串
+     * @param high 已读到的高代理项
+     */
+    private void appendRawSurrogatePair(StringBuilder sb, char high) {
+        if (pos + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(pos + 1))) {
+            throw new ParseException("字符串含孤立代理项");
+        }
+        sb.append(high).append(text.charAt(pos + 1));
         advance();
     }
 
@@ -296,17 +336,48 @@ final class PgPlanJsonParser {
 
     private void appendUnicodeEscape(StringBuilder sb) {
         advance();
-        sb.append((char) readHex4());
+        char first = (char) readHex4();
+        if (Character.isHighSurrogate(first)) {
+            sb.append(first).append(readPairedLowSurrogate());
+            return;
+        }
+        if (Character.isLowSurrogate(first)) {
+            throw new ParseException("\\u 转义含孤立代理项");
+        }
+        sb.append(first);
+    }
+
+    /**
+     * 读取紧跟高代理转义之后的低代理转义。
+     *
+     * <p>JSON 规定代理对必须成对出现。高代理后若不是「反斜杠 + u + 4 位十六进制」
+     * 形式的低代理转义，
+     * 说明这份 JSON 描述的是非法 UTF-16：放行会让模型里留下孤立代理项，
+     * 写出去就是非法编码。按 fail-open 口径整份判为 unknown（解析入口返回 null）。</p>
+     *
+     * @return 低代理项
+     */
+    private char readPairedLowSurrogate() {
+        if (pos + 1 >= text.length() || text.charAt(pos) != '\\' || text.charAt(pos + 1) != 'u') {
+            throw new ParseException("\\u 高代理后缺少配对的低代理转义");
+        }
+        advance();
+        advance();
+        char low = (char) readHex4();
+        if (!Character.isLowSurrogate(low)) {
+            throw new ParseException("\\u 高代理后缺少配对的低代理转义");
+        }
+        return low;
     }
 
     private int readHex4() {
         int value = 0;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < HEX_DIGITS; i++) {
             int digit = hexDigit(peek());
             if (digit < 0) {
                 throw new ParseException("非法 \\u 转义");
             }
-            value = value * 16 + digit;
+            value = value * HEX_RADIX + digit;
             advance();
         }
         return value;
@@ -432,7 +503,7 @@ final class PgPlanJsonParser {
         char c = text.charAt(pos);
         if (Character.isHighSurrogate(c) && pos + 1 < text.length()
                 && Character.isLowSurrogate(text.charAt(pos + 1))) {
-            byteCount += 4;
+            byteCount += SURROGATE_PAIR_UTF8_BYTES;
             pos += 2;
         } else {
             byteCount += utf8Length(c);

@@ -277,11 +277,11 @@ class PgPlanJsonParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
             assertThat(value.member("s").text()).isEqualTo("abc");
             assertThat(value.member("n").isNumber()).isTrue();
             assertThat(value.member("n").isIntegerNumber()).isTrue();
-            assertThat(value.member("n").asLong()).isEqualTo(123L);
+            assertThat(value.member("n").asLongOrNull()).isEqualTo(123L);
             assertThat(value.member("b").boolValue()).isTrue();
             assertThat(value.member("z").type()).isEqualTo(PgJsonValue.Type.NULL);
             assertThat(value.member("f").isIntegerNumber()).as("带小数点的数字不是整数").isFalse();
-            assertThat(value.member("neg").asLong()).isEqualTo(-7L);
+            assertThat(value.member("neg").asLongOrNull()).isEqualTo(-7L);
         }
 
         @Test
@@ -314,6 +314,31 @@ class PgPlanJsonParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
             assertThat(text).as("代理对 = 2 个 UTF-16 码元").hasSize(2);
             assertThat(text.codePointAt(0)).as("高代理 + 低代理合成一个码点").isEqualTo(0x1F600);
             assertThat(text).isEqualTo(new String(Character.toChars(0x1F600)));
+        }
+
+        @Test
+        @DisplayName("原文里成对出现的代理项被完整保留（不高代理 + 丢低代理）")
+        void rawSurrogatePairIsKeptIntact() {
+            String emoji = new String(Character.toChars(0x1F600));
+            PgJsonValue value = PgPlanJsonParser.parse("{\"a\":\"" + emoji + "\"}");
+
+            assertThat(value).isNotNull();
+            assertThat(value.member("a").text())
+                    .as("代理对的两个码元都必须进模型，否则写出去是非法 UTF-16")
+                    .isEqualTo(emoji);
+        }
+
+        @Test
+        @DisplayName("孤立代理项（转义 / 原文）一律判非法 → null（fail-open）")
+        void loneSurrogateIsRejected() {
+            assertThat(PgPlanJsonParser.parse("{\"a\":\"" + BS + "ud83d\"}"))
+                    .as("高代理后缺少低代理 → 非法").isNull();
+            assertThat(PgPlanJsonParser.parse("{\"a\":\"" + BS + "ude00\"}"))
+                    .as("落单的低代理 → 非法").isNull();
+            assertThat(PgPlanJsonParser.parse("{\"a\":\"" + BS + "ud83d" + BS + "u0041\"}"))
+                    .as("高代理后跟的不是低代理 → 非法").isNull();
+            assertThat(PgPlanJsonParser.parse("{\"a\":\"" + (char) 0xD83D + "\"}"))
+                    .as("原文里的落单高代理 → 非法").isNull();
         }
 
         @Test
