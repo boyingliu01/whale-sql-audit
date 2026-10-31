@@ -928,6 +928,16 @@
   reason: "日志实参为异常消息，内部生成"
   reviewBy: "2027-10-20"
 
+- file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/PostgresDialectDemoHarness.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "demo 语料为预置 SQL 常量，无外部输入"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/PostgresDialectDemoHarness.java"
+  rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  reason: "demo 语料为预置 SQL 常量，无外部输入"
+  reviewBy: "2027-10-31"
+
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
@@ -1470,6 +1480,11 @@
   rule: "AvoidCatchingThrowable"
   reason: "端到端验证程序取证：执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
   reviewBy: "2027-10-30"
+
+- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "PG 模式执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
+  reviewBy: "2027-10-31"
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
   rule: "CloseResource"
