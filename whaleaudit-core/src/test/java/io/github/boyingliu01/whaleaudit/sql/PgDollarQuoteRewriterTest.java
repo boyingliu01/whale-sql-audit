@@ -151,4 +151,57 @@ class PgDollarQuoteRewriterTest {
         assertThat(pr.isRecovered()).as("归一化后应直接解析成功").isFalse();
         assertThat(pr.getStatements()).as("体内分号不得把一条语句拆成两条").hasSize(1);
     }
+
+    /**
+     * 压力形态：超长 SQL + 密集特殊字符 + 大量 dollar-quote，必须终止且语义不漂移。
+     *
+     * <p>改写器是逐字符扫描的自研词法器，理论上存在「扫描指针不前进」的缺陷面。
+     * 常规用例都是短串，看不出这种缺陷；本用例用 200 段拼接体把扫描路径拉长，
+     * 再断言三件事：① 一定返回（不抛异常、不死循环）；② 段数一一对应
+     * （每一段都被改写成单引号字面量，没有漏改写）；③ 改写后仍能解析成一条语句。</p>
+     *
+     * <p><b>为什么用带 tag 的 {@code $sN$…$sN$} 而不是 {@code $$…$$}</b>：
+     * 无 tag 的 {@code $$} 遇下一个 {@code $$} 即闭合（见
+     * {@link #untaggedDollarQuoteEndsAtFirstClosingMarker}），段内嵌套 {@code $$} 会让
+     * 闭合点落在段内，段落边界随之错位。带 tag 的写法才有确定的段边界。</p>
+     */
+    @Test
+    void longDenseInputTerminatesAndKeepsSegmentCount() throws Exception {
+        StringBuilder sb = new StringBuilder("SELECT ");
+        int segments = 200;
+        for (int i = 0; i < segments; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append("$s").append(i).append("$seg").append(i)
+                    .append("; it's % \\ -- /* x").append(i).append("$s").append(i).append("$");
+        }
+        sb.append(" FROM t");
+        String sql = sb.toString();
+
+        String rewritten = PgDollarQuoteRewriter.rewrite(sql);
+
+        assertThat(rewritten).isNotNull();
+        assertThat(rewritten).as("每一段都应被改写成单引号字面量")
+                .doesNotContain("$s0$");
+        assertThat(rewritten.split("'seg", -1)).as("改写后的段数应与输入段数一一对应")
+                .hasSize(segments + 1);
+        SqlParser.ParseResult pr = SqlParser.parse(rewritten, DbType.postgresql);
+        assertThat(pr.isRecovered()).as("改写结果应可直接解析").isFalse();
+        assertThat(pr.getStatements()).hasSize(1);
+    }
+
+    /**
+     * 无 tag 的 {@code $$} 遇下一个 {@code $$} 即闭合（PG 语义）。
+     *
+     * <p>这条语义决定了「段边界在哪」：{@code $$a$$b$$} 是「字面量 a」+「文本 b」+
+     * 「<b>未闭合</b>的 {@code $$}」，不是「字面量 a」+「字面量 b」。末尾那个 {@code $$}
+     * 因为没有配对的闭合标记，按「未闭合原样保留」的既定口径留给解析器兜底
+     * （见 {@link #unclosedDollarQuoteIsLeftForParserFallback}）——改写器不替它猜闭合点。</p>
+     */
+    @Test
+    void untaggedDollarQuoteEndsAtFirstClosingMarker() {
+        assertThat(PgDollarQuoteRewriter.rewrite("SELECT $$a$$b$$"))
+                .isEqualTo("SELECT 'a'b$$");
+    }
 }
