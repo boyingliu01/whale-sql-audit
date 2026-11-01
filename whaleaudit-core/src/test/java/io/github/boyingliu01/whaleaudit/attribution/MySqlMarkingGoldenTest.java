@@ -34,7 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>尾分号 + 尾注释（双要素）；</li>
  *   <li>分号出现在<b>字符串字面量</b> / <b>块注释</b> / <b>行注释</b>里
  *       （分号是数据或装饰，不是语句分隔符）；</li>
- *   <li>尾随空白（尾分号 + 空格、尾分号 + 尾注释 + 换行）。</li>
+ *   <li>尾随空白（尾分号 + 空格、尾分号 + 尾注释 + 换行）；</li>
+ *   <li>尾块注释内含 {@code --}（块注释里的 {@code --} 不是行注释）；</li>
+ *   <li>多行 SQL（标记落在<b>整个文本</b>末尾，不是最后一行末尾）。</li>
  * </ul>
  *
  * <h3>三、每行锁住四件事</h3>
@@ -45,6 +47,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li><b>仍是单条语句</b>：Druid 解析出的语句数恒为 1；</li>
  *   <li><b>方言门确实在分叉</b>：锚点会移位的形态上，MySQL 与 PG 的输出必须不同。</li>
  * </ol>
+ *
+ * <p>另外单独有一条断言锁住 <b>MariaDB</b>：INV-1 覆盖的是「MySQL/MariaDB」两个方言，
+ * 而方言门一旦被写成「非 MySQL 即锚点语义」，MariaDB 就会在无人察觉的情况下被改掉——
+ * 矩阵里只有 mysql 行的话，这条改动不会被任何断言抓住。</p>
  *
  * <h3>四、矩阵同时暴露了一个已知缺陷</h3>
  * <p>标记「追加到末尾」在<b>尾部是行注释</b>时会落在行注释内部：
@@ -129,7 +135,17 @@ class MySqlMarkingGoldenTest {
                         "SELECT id FROM orders; -- note\n",
                         "SELECT id FROM orders WHERE user_id = ?; -- note\n",
                         "SELECT id FROM orders; -- note\n" + MARK,
-                        true, false));
+                        true, false),
+                new Row("尾块注释内含 --",
+                        "SELECT id FROM orders /* -- c */",
+                        "SELECT id FROM orders WHERE user_id = ? /* -- c */",
+                        "SELECT id FROM orders /* -- c */" + MARK,
+                        true, false),
+                new Row("多行 SQL",
+                        "SELECT id\nFROM orders",
+                        "SELECT id\nFROM orders WHERE user_id = ?",
+                        "SELECT id\nFROM orders" + MARK,
+                        false, false));
     }
 
     @Test
@@ -192,8 +208,9 @@ class MySqlMarkingGoldenTest {
      * 将来修它时这几行会变红，改动因此是显式且可评审的。</p>
      *
      * <p>判定口径：标记恒在文本末尾，故它落在<b>最后一行</b>；
-     * 若最后一行在标记之前出现 {@code --}，标记就在该行注释内部。
-     * 本矩阵中的形态都不含字符串字面量里的 {@code --}，该口径在其上无歧义。</p>
+     * 若最后一行在标记之前出现一个<b>真正的</b>行注释起始符，标记就在该行注释内部。
+     * 「真正的」三个字不能省——块注释里的 {@code --} 不是行注释
+     * （形态「尾块注释内含 --」就是这种情形），用「出现 -- 就吞」的粗口径会把它判反。</p>
      */
     @Test
     @DisplayName("尾部行注释会吞掉标记（已知缺陷 #15，事实被钉住）")
@@ -201,12 +218,115 @@ class MySqlMarkingGoldenTest {
         for (Row row : matrix()) {
             String marked = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
             String lastLine = marked.substring(marked.lastIndexOf('\n') + 1);
-            int dash = lastLine.indexOf("--");
-            int marker = lastLine.indexOf(MARK);
-            boolean swallowed = dash >= 0 && marker > dash;
-            assertThat(swallowed)
+            assertThat(markerIsInsideLineComment(lastLine))
                     .as("标记是否落在尾部行注释内（形态：%s）", row.shape)
                     .isEqualTo(row.swallowedByLineComment);
+        }
+    }
+
+    /**
+     * 标记是否落在行注释内部。
+     *
+     * <p>逐字符扫一遍标记之前的部分，跟踪「是否在块注释里」「是否在字符串里」，
+     * 只有两者都不在时遇到的 {@code --} 才是行注释的起始。</p>
+     *
+     * @param lastLine 标记所在的最后一行
+     * @return true=标记被行注释吞掉
+     */
+    private static boolean markerIsInsideLineComment(String lastLine) {
+        int marker = lastLine.indexOf(MARK);
+        if (marker < 0) {
+            return false;
+        }
+        return scanForLineComment(lastLine, marker);
+    }
+
+    /**
+     * 扫描 {@code text} 的 {@code [0, limit)} 区间，看是否遇到行注释起始。
+     *
+     * <p>块注释与字符串里的 {@code --} 都不是行注释，必须跳过；
+     * 块注释用 {@code indexOf} 整段跳过，而不是逐字符找闭合标记。</p>
+     *
+     * @param text  待扫描文本
+     * @param limit 扫描区间的结束下标（不含）
+     * @return true=遇到行注释起始
+     */
+    private static boolean scanForLineComment(String text, int limit) {
+        boolean inBlockComment = false;
+        boolean inString = false;
+        int i = 0;
+        while (i < limit) {
+            char c = text.charAt(i);
+            if (inBlockComment) {
+                i = skipBlockComment(text, i);
+                inBlockComment = false;
+            } else if (inString) {
+                inString = c != '\'';
+                i++;
+            } else if (isBlockCommentStart(text, i)) {
+                inBlockComment = true;
+                i += 2;
+            } else if (c == '\'') {
+                inString = true;
+                i++;
+            } else if (isLineCommentStart(text, i)) {
+                return true;
+            } else {
+                i++;
+            }
+        }
+        return false;
+    }
+
+    /** 块注释自 {@code i} 起，跳过整段后返回其结束下标。 */
+    private static int skipBlockComment(String text, int i) {
+        int end = text.indexOf("*/", i + 2);
+        return end < 0 ? text.length() : end + 2;
+    }
+
+    /** {@code i} 处是否为块注释起始 {@code /&#47;}。 */
+    private static boolean isBlockCommentStart(String text, int i) {
+        return text.charAt(i) == '/' && i + 1 < text.length() && text.charAt(i + 1) == '*';
+    }
+
+    /** {@code i} 处是否为行注释起始 {@code --}。 */
+    private static boolean isLineCommentStart(String text, int i) {
+        return text.charAt(i) == '-' && i + 1 < text.length() && text.charAt(i + 1) == '-';
+    }
+
+    /**
+     * MariaDB 与 MySQL 的染色结果必须逐字相同。
+     *
+     * <p>INV-1 覆盖的是「MySQL/MariaDB」<b>两个</b>方言。矩阵里只有 mysql 行的话，
+     * 有人把方言门改成「非 MySQL 即走锚点语义」时，MariaDB 会在无人察觉的情况下
+     * 被改掉——它的标记落点从「末尾追加」变成「锚点插入」，发往数据库的 SQL 字节序列
+     * 随之改变。这条断言把 MariaDB 也钉在同一套金样上。</p>
+     */
+    @Test
+    @DisplayName("MariaDB 与 MySQL 输出逐字相同（方言门只对 PostgreSQL 生效）")
+    void mariadbMatchesMysqlByteForByte() {
+        SqlMarking mariadb = new SqlMarking(true, false,
+                Collections.singletonList(DbType.mariadb), 200, null);
+        for (Row row : matrix()) {
+            String mysqlOut = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
+            String mariadbOut = mariadb.apply(row.sql, DAO, DbType.mariadb);
+            assertThat(mariadbOut)
+                    .as("MariaDB 染色输出必须与 MySQL 逐字相同（形态：%s）", row.shape)
+                    .isEqualTo(mysqlOut);
+        }
+    }
+
+    /** MariaDB 侧的染色同样幂等。 */
+    @Test
+    @DisplayName("MariaDB 侧染色幂等：再染一次文本不变")
+    void mariadbMarkingIsIdempotent() {
+        SqlMarking mariadb = new SqlMarking(true, false,
+                Collections.singletonList(DbType.mariadb), 200, null);
+        for (Row row : matrix()) {
+            String once = mariadb.apply(row.sql, DAO, DbType.mariadb);
+            assertThat(mariadb.apply(once, DAO, DbType.mariadb))
+                    .as("MariaDB 染色幂等（形态：%s）", row.shape)
+                    .isEqualTo(once);
         }
     }
 
