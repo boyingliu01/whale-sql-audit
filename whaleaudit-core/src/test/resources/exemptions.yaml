@@ -1590,3 +1590,13 @@
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
   reviewBy: "2027-10-31"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaseline.java"
+  rule: "COMMAND_INJECTION"
+  reason: "子进程命令表由 JVM 系统属性拼成（java.home + surefire 暴露的 classpath），无外部输入"
+  reviewBy: "2027-11-02"
