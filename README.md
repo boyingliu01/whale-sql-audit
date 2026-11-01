@@ -191,6 +191,12 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
   而 `--release` 参数自 JDK 9 起才提供——用 JDK 8 的 `javac` 构建会报
   `无效的标记: --release`（该报错只提标记不提 JDK，与「代码用了新语法」无关）。
   `JAVA_HOME` 指向 JDK 8 时，pre-commit 门禁同样会在这一步失败。
+  > **构建期编码**：`.mvn/jvm.config` 固定 `-Dfile.encoding` / `-Dstdout.encoding` /
+  > `-Dstderr.encoding` / `-Dsun.stdout.encoding` / `-Dsun.stderr.encoding` 五个属性为 UTF-8。
+  > 实测（JDK 8 与 JDK 21 各跑一遍）：JDK 8 认 `sun.*`（忽略 `stdout.encoding`，
+  > 但 `file.encoding` 同时决定其 `System.out/err`），JDK 19+ 认 `stdout/stderr.encoding`；
+  > 五个并列，哪个代际都至少有一条生效。该清单**只作用于构建 JVM**——
+  > 接入方应用自己的控制台编码仍由其运行环境决定。
 - 质量保障：**本地 XP-Gate 门禁**驱动（静态分析 / 重复代码 / 复杂度 / 覆盖率 / 架构分层），
   不依赖托管 CI。详见 [§7 测试与构建](#7-测试与构建)。
 
