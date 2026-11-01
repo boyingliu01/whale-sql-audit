@@ -86,23 +86,34 @@ class SubprocessEncodingTest { // NOPMD UseUtilityClass JUnit 测试类须可实
                 .isNotEqualTo(gbk);
     }
 
+    /**
+     * 编码属性清单必须<b>恰好</b>是那 5 条。
+     *
+     * <p>这里刻意不用「形态断言」（每条都以 {@code -D} 开头、以 {@code =UTF-8} 结尾）：
+     * 形态断言对属性名没有任何拦截力——{@code -Dstdout.encoding=GBK} 同样满足形态，
+     * 却把子进程的编码改回了平台默认，而断言照样绿。它给人「已校验形态」的错觉，
+     * 实际钉不住任何事实。</p>
+     *
+     * <p>精确键集断言把三件事一次钉死：<b>键名</b>（拼错即红）、
+     * <b>值</b>（漏写 {@code =UTF-8} 即红）、<b>条数</b>（多一条可能改写编码的属性即红）。
+     * 属性名的分工：{@code stdout.encoding}/{@code stderr.encoding} 是 JDK 19+ 的生效名，
+     * {@code sun.stdout.encoding}/{@code sun.stderr.encoding} 是 JDK 8 的生效名（19+ 仍认），
+     * {@code file.encoding} 两代都认——三者并列，哪个代际都至少有一条生效。</p>
+     */
     @Test
-    @DisplayName("编码属性清单覆盖两个 JDK 代际各自的生效名")
+    @DisplayName("编码属性清单恰好覆盖两个 JDK 代际各自的生效名")
     void encodingFlagsCoverBothGenerations() {
         List<String> flags = MySqlReportBaseline.encodingFlags();
 
         assertThat(flags)
-                .as("JDK 8 认 sun.* 系列；JDK 19+ 认 stdout/stderr.encoding；"
-                        + "file.encoding 两代都认。三者并列，哪个代际都至少有一条生效")
-                .contains("-Dsun.stdout.encoding=UTF-8", "-Dsun.stderr.encoding=UTF-8",
-                        "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-                        "-Dfile.encoding=UTF-8");
-        assertThat(flags)
-                .as("清单里不得有重复项（重复的属性只会掩盖拼写错误）")
-                .doesNotHaveDuplicates();
-        assertThat(Arrays.asList(flags.toArray(new String[0])))
-                .as("每条属性都必须是 -D<key>=UTF-8 形态")
-                .allMatch(f -> f.startsWith("-D") && f.endsWith("=UTF-8"));
+                .as("编码属性清单必须恰好是这 5 条：少一条 = 某个 JDK 代际漏钉了生效名；"
+                        + "多一条 = 有人加了个可能改写编码的属性（形态断言拦不住这种）")
+                .containsExactlyInAnyOrder(
+                        "-Dfile.encoding=UTF-8",
+                        "-Dstdout.encoding=UTF-8",
+                        "-Dstderr.encoding=UTF-8",
+                        "-Dsun.stdout.encoding=UTF-8",
+                        "-Dsun.stderr.encoding=UTF-8");
     }
 
     /** 当前 JVM 的 java 可执行文件路径。 */
