@@ -255,7 +255,7 @@ public class WhaleAuditFilter extends FilterAdapter {
      */
     private void initSidecars(AuditConfig ac, DataSourceProxy dataSource, Properties jdbcParams, String dsId) {
         PlanCollectorFactory.Assembly assembly =
-                PlanCollectorFactory.assemble(dataSource, jdbcParams, dsId);
+                PlanCollectorFactory.assemble(dataSource, jdbcParams, dsId, ac.getDbType());
         if (assembly.isAvailable()) {
             this.planSidecar = assembly.getSidecar();
             this.planMetrics = assembly.getMetrics();

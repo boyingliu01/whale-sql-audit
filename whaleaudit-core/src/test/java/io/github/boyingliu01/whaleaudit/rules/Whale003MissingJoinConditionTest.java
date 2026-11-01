@@ -89,20 +89,22 @@ class Whale003MissingJoinConditionTest extends RuleTestSupport {
                 DbType.oracle, warnCfg("WH003"))).isEmpty();
     }
 
-    // ---------- ON true 恒真条件（2026-10-20 全量扫描 E-05 复核）----------
+    // ---------- ON true 恒真条件（2026-10-20 全量扫描 E-05 复核；2026-10-31 PG 支持修正 LATERAL 口径）----------
 
     /**
      * PG 最常见的 LATERAL 写法：{@code ON true} 占位。
      *
-     * <p>修复前 Druid 把 {@code ON true} 解析成非 null condition，被"有显式 ON"豁免掉；
-     * 但从优化器视角 {@code ON true} 与没有连接条件等价，会退化成笛卡尔积——
-     * 正是 WH003 要抓的形态。</p>
+     * <p><b>口径变更（PG 支持 sprint，AC-003）</b>：此前的实现把 LATERAL 的
+     * {@code ON true} 也判为 WH003。但 LATERAL 子查询的连接语义由子查询自身在
+     * 外层 WHERE 里的相关引用承载，{@code ON true} 只是语法占位，不是"缺失连接条件"。
+     * 现按需求口径豁免<b>精确 LATERAL 形状</b>下的 {@code ON true}；
+     * 非 LATERAL 的 {@code JOIN b ON true} 仍命中（见 joinWithOnTrueIsViolation）。</p>
      */
     @Test
-    void postgresJoinLateralWithOnTrueIsViolation() {
+    void postgresJoinLateralWithOnTrueIsExempt() {
         assertThat(check(rule,
                 "SELECT * FROM a JOIN LATERAL (SELECT * FROM b WHERE b.x = a.x) s ON true",
-                DbType.postgresql, warnCfg("WH003"))).hasSize(1);
+                DbType.postgresql, warnCfg("WH003"))).isEmpty();
     }
 
     @Test

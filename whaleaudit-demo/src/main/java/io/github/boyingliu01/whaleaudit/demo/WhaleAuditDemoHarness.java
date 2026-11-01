@@ -52,13 +52,14 @@ public class WhaleAuditDemoHarness {
 
 
     /**
-     * 全部合法场景名（命令行参数白名单，含由 {@link DialogSurveyE2EHarness} 承载的场景 6）。
+     * 全部合法场景名（命令行参数白名单，含由 {@link DialogSurveyE2EHarness} 承载的场景 6
+     * 与由 {@link PostgresDialectDemoHarness} 承载的场景 7）。
      *
      * <p>启动参数校验以此为准：未知场景名必须 fail-fast，不得静默跳过——否则拼错参数
      * 会「一个场景都没跑却打印全部通过」，比直接报错危险得多。</p>
      */
     static final List<String> KNOWN_SCENARIOS = Arrays.asList(
-            "scenario1", "scenario2", "scenario3", "scenario4", "scenario5", "scenario6");
+            "scenario1", "scenario2", "scenario3", "scenario4", "scenario5", "scenario6", "scenario7");
 
     // 文件内已 import ch.qos.logback.classic.Logger（日志 appender 场景用），SLF4J Logger 用全限定名区分
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger(WhaleAuditDemoHarness.class);

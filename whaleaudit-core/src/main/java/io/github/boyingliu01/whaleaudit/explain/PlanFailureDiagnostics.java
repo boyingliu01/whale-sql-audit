@@ -41,28 +41,54 @@ final class PlanFailureDiagnostics {
     /** 表级权限拒绝。 */
     static final int ERR_TABLE_ACCESS_DENIED = 1142;
 
+    /** PostgreSQL 权限不足的 SQLState（{@code insufficient_privilege}）。 */
+    static final String PG_SQLSTATE_INSUFFICIENT_PRIVILEGE = "42501";
+
     /** 一次性 WARN 标志：非 MySQL 方言（HC-4「一次性 WARN」）。 */
     private final AtomicBoolean unsupportedDialectWarned = new AtomicBoolean(false);
 
     /** 一次性 WARN 标志：权限拒绝（设计 §3.3「首次 WARN，不刷屏」）。 */
     private final AtomicBoolean permissionWarned = new AtomicBoolean(false);
 
+    /** 一次性 WARN 标志：EXPLAIN 查询超时设置失败（护栏静默失效）。 */
+    private final AtomicBoolean queryTimeoutWarned = new AtomicBoolean(false);
+
     /**
      * 把 {@link SQLException} 归到 {@link PlanCollector.FailureKind}（设计 §3.3 的表格）。
      *
-     * <p>用查表式的两分支而不是 if 链：1044/1142 是两个<b>具体</b>取值，
-     * 其余一律 {@code COLLECT_ERROR}。把「错误码集合」写成一个名的判定，
-     * 是为了让「哪些码算权限问题」这件事只有一处定义。</p>
+     * <p><b>口径随方言而变</b>：MySQL/MariaDB 用 vendor code（1044 库级 /
+     * 1142 表级），PostgreSQL 用 SQLState（42501 = {@code insufficient_privilege}）。
+     * 跨方言套用会误判：MySQL 的权限拒绝 SQLState 是 42000（通用语法错），
+     * PG 的权限拒绝 vendor code 是 42P01 这类自定义码。</p>
      *
-     * @param e 采集期间的 SQL 异常
+     * <p>其余一律 {@code COLLECT_ERROR}：PG 的 57014（{@code query_canceled}，
+     * 含超时）与 H2 的 42001（语法错）都落在这里 —— 有意合并，因为它们对运维
+     * 是同一类结论：「采集没成功，但没有权限问题，去看日志里的错误码」。</p>
+     *
+     * @param e       采集期间的 SQL 异常
+     * @param dialect 有效方言
      * @return 失败分类，永不为 null
      */
-    static PlanCollector.FailureKind classify(SQLException e) {
-        int code = e.getErrorCode();
-        if (code == ERR_DB_ACCESS_DENIED || code == ERR_TABLE_ACCESS_DENIED) {
+    static PlanCollector.FailureKind classify(SQLException e, EffectiveDialect dialect) {
+        if (isPermissionDenied(e, dialect)) {
             return PlanCollector.FailureKind.PERMISSION_DENIED;
         }
         return PlanCollector.FailureKind.COLLECT_ERROR;
+    }
+
+    /**
+     * 是否属于「权限不足」：判定口径由方言决定。
+     *
+     * @param e       采集期间的 SQL 异常
+     * @param dialect 有效方言
+     * @return true=权限不足
+     */
+    private static boolean isPermissionDenied(SQLException e, EffectiveDialect dialect) {
+        if (dialect.isPostgresql()) {
+            return PG_SQLSTATE_INSUFFICIENT_PRIVILEGE.equals(e.getSQLState());
+        }
+        int code = e.getErrorCode();
+        return code == ERR_DB_ACCESS_DENIED || code == ERR_TABLE_ACCESS_DENIED;
     }
 
     /**
@@ -72,13 +98,14 @@ final class PlanFailureDiagnostics {
      * <p>权限不足只提示一次：它对每条 SQL 都会重复触发，刷屏毫无信息增量；
      * 其余失败每次都 WARN，因为它们的错误码本身就是排查入口。</p>
      *
-     * @param e 采集期间的 SQL 异常
+     * @param e       采集期间的 SQL 异常
+     * @param dialect 有效方言
      */
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
             justification = "CRLF_INJECTION_LOGS 日志实参为采集器自身的错误码/失败分类与驱动消息，"
                     + "且每条文本实参都先过 sanitizeForLog（CR/LF 已替换为空格），不含 SQL 原文与口令，无日志注入面")
-    void logSqlFailure(SQLException e) {
-        PlanCollector.FailureKind kind = classify(e);
+    void logSqlFailure(SQLException e, EffectiveDialect dialect) {
+        PlanCollector.FailureKind kind = classify(e, dialect);
         if (kind != PlanCollector.FailureKind.PERMISSION_DENIED) {
             if (LOG.isWarnEnabled()) {
                 LOG.warn("whaleAudit 计划采集失败 errorCode={} sqlState={} kind={}: {}",
@@ -88,8 +115,9 @@ final class PlanFailureDiagnostics {
             return;
         }
         if (permissionWarned.compareAndSet(false, true) && LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 计划采集权限不足 errorCode={}（仅首次提示）：采集账号需要原语句的 SELECT 权限；"
-                    + "建议使用只读账号，DML 语句不会发起 EXPLAIN", e.getErrorCode());
+            LOG.warn("whaleAudit 计划采集权限不足 errorCode={} sqlState={}（仅首次提示）：采集账号需要原语句的 SELECT 权限；"
+                    + "建议使用只读账号，DML 语句不会发起 EXPLAIN",
+                    e.getErrorCode(), sanitizeForLog(e.getSQLState()));
         }
     }
 
@@ -139,7 +167,7 @@ final class PlanFailureDiagnostics {
             return false; // 已告警过：CAS 失败说明另有线程先打过了
         }
         if (LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 计划采集不支持方言 dialect='{}'（仅支持 mysql/mariadb），"
+            LOG.warn("whaleAudit 计划采集不支持方言 dialect='{}'（仅支持 mysql/mariadb 与 postgresql），"
                     + "采集不会发生；这不等于「计划显示没有问题」", sanitizeForLog(dialect));
             return true;
         }
@@ -157,14 +185,54 @@ final class PlanFailureDiagnostics {
     }
 
     /**
+     * EXPLAIN 查询超时设置失败的口径（一次性 WARN）。
+     *
+     * <p>超时是「尽力而为」的护栏：设置失败不阻断采集（HC-2 fail-open），
+     * 但必须让运维知道<b>护栏没生效</b>——否则一次可能长跑的 EXPLAIN
+     * 会静默地占住采样线程，而日志里没有任何线索。同一故障会在每条 SQL 上重复出现，
+     * 故只提示一次（与权限不足同一口径）。</p>
+     *
+     * @param seconds 期望设置的秒数
+     * @param e       驱动抛出的异常
+     * @return true = 本次调用打印了 WARN（供测试断言「只打一次」）
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
+            justification = "CRLF_INJECTION_LOGS 日志实参为超时秒数与驱动消息，"
+                    + "驱动消息先过 sanitizeForLog（CR/LF 已替换为空格），不含 SQL 原文与口令，无日志注入面")
+    boolean warnQueryTimeoutUnsupportedOnce(int seconds, Throwable e) {
+        if (!queryTimeoutWarned.compareAndSet(false, true)) {
+            return false; // 已告警过：CAS 失败说明另有线程先打过了
+        }
+        if (LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit 计划采集未能设置 EXPLAIN 查询超时（{}秒，已忽略，不影响业务）：{}；"
+                    + "该护栏本次未生效，大计划可能长时间占用采样线程",
+                    seconds, sanitizeForLog(e.getMessage()));
+            return true;
+        }
+        return false; // 日志级别关闭：不构造消息，但仍已标记为「已告警过」
+    }
+
+    /** 因超时设置失败而告警过（测试与观测口）。 */
+    boolean isQueryTimeoutWarned() {
+        return queryTimeoutWarned.get();
+    }
+
+    /**
      * 日志实参的 CR/LF 转义（<b>只转义换行</b>，不做脱敏）。
      *
      * <p>为什么需要：驱动异常消息可能含换行，会把一条 WARN 断成多行，
      * 让日志采集把它识别成两条事件（与仓库既有的 {@code CRLF_INJECTION_LOGS}
      * 处置口径一致）。</p>
-     * <p>为什么<b>不做</b> SQL 脱敏：本包从不把 SQL 原文传给日志 —— 全部日志只输出
-     * 错误码 / 分类 / 驱动消息 / 方言名，原文只出现在 {@code EXPLAIN + sql} 的
-     * {@code executeQuery} 实参里（SF-5 的口径是「证据、日志、JMX」不得含明文）。</p>
+     * <p>为什么<b>不做</b> SQL 脱敏：本包从不把 SQL 原文<b>作为实参</b>传给日志 ——
+     * 全部日志只输出错误码 / 分类 / 驱动消息 / 方言名，原文只出现在
+     * {@code EXPLAIN + sql} 的 {@code executeQuery} 实参里（SF-5 的口径是
+     * 「证据、日志、JMX」不得含明文）。</p>
+     * <p><b>但驱动消息本身可能引用语句片段</b>（PG 的
+     * {@code syntax error at or near "..."} 会带上出错的词），这是服务端生成、
+     * 我们无法在不丢失诊断信息的前提下还原的内容。此处保留驱动消息是
+     <b>与 0.6.x 的 MySQL 口径一致</b>（MySQL 侧同样打印驱动消息）：
+     去掉它会让 MySQL 的日志行为发生变化，那才是真正的零回归破口。
+     驱动消息里的标识符片段不等于业务 SQL 原文（无字面量、无口令）。</p>
      *
      * @param raw 原始文本，可为 null
      * @return 换行被替换为空格后的文本；null 渲染为字面量 "null"

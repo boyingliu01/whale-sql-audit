@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.boyingliu01</groupId>
         <artifactId>whaleaudit-parent</artifactId>
-        <version>0.6.1</version>
+        <version>0.7.0</version>
     </parent>
 
     <artifactId>whaleaudit-e2e-verify</artifactId>
@@ -66,14 +66,37 @@
             <artifactId>logback-classic</artifactId>
             <scope>compile</scope>
         </dependency>
+
+        <!--
+          单测依赖（AC-018）：聚合器必须能被单测「塞进一条错误期望」，
+          看退出码是否翻成 1 —— 这在 main 型程序里无法从外部做到
+          （退出码只能来自整轮运行，而整轮运行的输入不可控）。
+
+          本模块的「测试」主体仍是运行这个程序本身（见下方 jacoco 说明），
+          单测只覆盖那部分「可被单测覆盖」的纯逻辑。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
             <!--
-              本模块没有单元测试：它的「测试」就是运行这个程序本身。
-              跳过覆盖率检查，否则 parent 的 jacoco-check（行 >= 91%）会因为
-              「无代码被覆盖」而失败 —— 那不是质量倒退，是模块性质不同。
+              覆盖率检查对本模块关闭：它的「测试」主体是运行这个程序本身
+              （main 里的四阶段验证），不是可被单测覆盖的类方法，
+              jacoco 采集不到那些路径。跳过覆盖率检查，否则 parent 的
+              jacoco-check（行 >= 91%）会因为「无代码被覆盖」而失败 ——
+              那不是质量倒退，是模块性质不同。
+
+              但「无单元测试」已不成立：AC-018 要求聚合器可被单测注入错误期望，
+              故上方补了 junit/assertj 依赖。覆盖率仍跳过（覆盖率数据在
+              main 流程里采集不到），单测则由 surefire 正常执行。
             -->
             <plugin>
                 <groupId>org.jacoco</groupId>

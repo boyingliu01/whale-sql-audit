@@ -1,0 +1,60 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Incremental Sort",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Startup Cost": 0.76,
+      "Total Cost": 4512.92,
+      "Plan Rows": 40000,
+      "Plan Width": 13,
+      "Sort Key": ["o.id", "oi.sku"],
+      "Presorted Key": ["o.id"],
+      "Plans": [
+        {
+          "Node Type": "Merge Join",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Join Type": "Inner",
+          "Startup Cost": 0.58,
+          "Total Cost": 3087.43,
+          "Plan Rows": 40000,
+          "Plan Width": 13,
+          "Inner Unique": false,
+          "Merge Cond": "(o.id = oi.order_id)",
+          "Plans": [
+            {
+              "Node Type": "Index Only Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Scan Direction": "Forward",
+              "Index Name": "orders_pkey",
+              "Relation Name": "orders",
+              "Alias": "o",
+              "Startup Cost": 0.29,
+              "Total Cost": 528.29,
+              "Plan Rows": 20000,
+              "Plan Width": 8
+            },
+            {
+              "Node Type": "Index Scan",
+              "Parent Relationship": "Inner",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Scan Direction": "Forward",
+              "Index Name": "idx_order_items_order",
+              "Relation Name": "order_items",
+              "Alias": "oi",
+              "Startup Cost": 0.29,
+              "Total Cost": 2009.14,
+              "Plan Rows": 40000,
+              "Plan Width": 13
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

@@ -11,12 +11,12 @@ import java.util.List;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
- * demo 启动入口：默认重放全部 6 场景并断言（设计 §7 断言清单 + 场景 6
- * dialog-survey 真实 SQL 端到端）。
+ * demo 启动入口：默认重放全部 7 场景并断言（设计 §7 断言清单 + 场景 6
+ * dialog-survey 真实 SQL 端到端 + 场景 7 PostgreSQL 方言端到端）。
  *
  * <p>可选择性重放单场景：{@code java -jar whaleaudit-demo.jar scenario2}
- * （scenario6 = dialog-survey 端到端，单独重放亦可）。未知场景名属用法错误，
- * 打印合法值后立刻失败退出，<b>不会</b>静默跳过。</p>
+ * （scenario6 = dialog-survey 端到端，scenario7 = PG 方言端到端，单独重放亦可）。
+ * 未知场景名属用法错误，打印合法值后立刻失败退出，<b>不会</b>静默跳过。</p>
  *
  * <p>退出码语义：{@code 0}=全部断言通过；非 0=失败。断言失败抛 {@link AssertionError}；
  * 场景参数非法抛 {@link IllegalStateException}（消息前缀
@@ -30,10 +30,13 @@ public class WhaleAuditDemoHarnessRunner implements CommandLineRunner {
 
     private final WhaleAuditDemoHarness harness;
     private final DialogSurveyE2EHarness dialogSurveyE2E;
+    private final PostgresDialectDemoHarness postgresDialect;
 
-    public WhaleAuditDemoHarnessRunner(WhaleAuditDemoHarness harness, DialogSurveyE2EHarness dialogSurveyE2E) {
+    public WhaleAuditDemoHarnessRunner(WhaleAuditDemoHarness harness, DialogSurveyE2EHarness dialogSurveyE2E,
+                                       PostgresDialectDemoHarness postgresDialect) {
         this.harness = harness;
         this.dialogSurveyE2E = dialogSurveyE2E;
+        this.postgresDialect = postgresDialect;
     }
 
     @Override
@@ -45,11 +48,14 @@ public class WhaleAuditDemoHarnessRunner implements CommandLineRunner {
             rejectUnknownScenarios(unknown);
         }
         if (LOG.isInfoEnabled()) {
-            LOG.info("[demo] 开始重放场景: {}", only.isEmpty() ? "全部（scenario1-6）" : only);
+            LOG.info("[demo] 开始重放场景: {}", only.isEmpty() ? "全部（scenario1-7）" : only);
         }
         harness.runAll(only);
         if (only.isEmpty() || only.contains("scenario6")) {
             dialogSurveyE2E.runScenario();
+        }
+        if (only.isEmpty() || only.contains("scenario7")) {
+            postgresDialect.runScenario();
         }
         LOG.info("[demo] 全部场景断言通过");
     }
