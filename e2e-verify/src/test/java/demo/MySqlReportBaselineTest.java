@@ -589,6 +589,57 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                 .hasMessageNotContaining("报告变了");
     }
 
+    /**
+     * 超时失败理由的文本必须逐字固定。
+     *
+     * <p>为什么值得单独钉：失败理由里带着三样只有失败时才看得到的事实——
+     * 超时秒数、仍在运行的读取线程名、旁路关流的配额用量。
+     * 它们此前是一段内联拼接，只能靠「真的跑一次超时」才能观察到；
+     * 而超时路径在正常 CI 里从不发生，于是这三种组合<b>从未被验证过</b>。</p>
+     *
+     * <p>断言写成<b>完整字面量</b>而不是「包含某几个词」：
+     * 「包含」口径挡不住「少写一个括号」「把两个短句的顺序调换」这类改动，
+     * 而这些恰恰是排查者照着失败理由去核对现场时会踩的坑。</p>
+     *
+     * <p>硬上限「8」写成独立字面量，不复用被测类的常量：
+     * 常量被改动时断言会跟着漂移而不会红，钉住的只是「文本自洽」，不是「文本等于某个事实」。</p>
+     */
+    @Test
+    @DisplayName("超时失败理由逐字固定（含读取线程与关流配额用量）")
+    void timeoutReasonTextIsFixed() {
+        assertThat(MySqlReportBaseline.timeoutMessage(30, "", 0, 0))
+                .as("没有存活的读取线程、也没有配额拒绝时的理由")
+                .isEqualTo("e2e MySQL 模式在 30 秒内未结束，已强制终止");
+
+        assertThat(MySqlReportBaseline.timeoutMessage(30, "stdout", 0, 0))
+                .as("有存活的读取线程时，理由必须点名到它")
+                .isEqualTo("e2e MySQL 模式在 30 秒内未结束，已强制终止"
+                        + "（输出读取线程仍未停止：stdout；读取线程是守护线程，不会阻止 JVM 退出）");
+
+        assertThat(MySqlReportBaseline.timeoutMessage(30, "stdout、stderr", 3, 1))
+                .as("关流配额被拒时，理由必须带上用量，否则上限就成了隐性截断")
+                .isEqualTo("e2e MySQL 模式在 30 秒内未结束，已强制终止"
+                        + "（输出读取线程仍未停止：stdout、stderr；读取线程是守护线程，不会阻止 JVM 退出）"
+                        + "；旁路关流线程已达硬上限 8（进程累计创建 3 个），1 次关流请求被拒绝");
+    }
+
+    /**
+     * 关流配额用量的说明：没被拒绝时必须是空串。
+     *
+     * <p>空串这条也要钉：一旦它在「没拒绝」时也拼出一段文字，
+     * 每一条失败理由后面都会挂着一句与本次失败无关的话，排查者得先把它剥掉才知道要查什么。</p>
+     */
+    @Test
+    @DisplayName("关流配额用量说明：没被拒绝时为空串")
+    void cappedNoteIsEmptyWhenNothingWasRefused() {
+        assertThat(MySqlReportBaseline.cappedNote(8, 0))
+                .as("没有被拒绝的关流请求时，不应附加任何说明")
+                .isEmpty();
+        assertThat(MySqlReportBaseline.cappedNote(3, 1))
+                .as("被拒绝过就必须把用量说清楚")
+                .isEqualTo("；旁路关流线程已达硬上限 8（进程累计创建 3 个），1 次关流请求被拒绝");
+    }
+
     /** 记录 {@code close()} 是否被调用、并可等待它发生的流。 */
     private static final class CloseTrackingStream extends InputStream {
 

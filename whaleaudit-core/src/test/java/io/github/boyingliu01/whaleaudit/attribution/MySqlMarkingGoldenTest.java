@@ -659,6 +659,86 @@ class MySqlMarkingGoldenTest {
     }
 
     /**
+     * 测试辅助的注释判定必须与 Druid 1.2.25 的真实词法<b>并排</b>核对。
+     *
+     * <p><b>为什么需要这条</b>：本类的「标记是否落在尾部行注释内」
+     * （{@link #markerIsInsideLineComment}）是一条<b>不经过 Druid</b> 的纯词法判定。
+     * 若它与 Druid 的真实词法不一致，就会出现「辅助说被吞、解析器说没被吞」的矛盾：
+     * 矩阵里的 {@code swallowedByLineComment} 列会因此说谎，
+     * 而基于它的「染色后仍是单条语句」断言可能变成假红。
+     * 只钉一边都不够——只钉辅助，它可能整体跑偏；只钉 Druid，辅助与它脱节也看不出来。</p>
+     *
+     * <p><b>四种形态，两边一致，两边不一致</b>：</p>
+     * <ul>
+     *   <li>{@code # 注释}：辅助与 Druid 一致（都当注释）；</li>
+     *   <li>{@code -- + 空白}：一致（都当注释）；</li>
+     *   <li>{@code --x}：一致（都不是注释，是减号减号）；</li>
+     *   <li>{@code -- + DEL(0x7F)}：<b>不一致</b>。辅助按 MySQL 服务器规则判定
+     *       （{@code --} 后跟控制字符即注释，见 {@link #mysqlDashDashFollowedByDelIsALineCommentStart()}），
+     *       而 Druid 1.2.25 把 {@code --} 当成两个减号。</li>
+     * </ul>
+     *
+     * <p>最后一种不一致<b>不是本产品的缺陷</b>，但必须被显式登记：
+     * 辅助实现的是<b>服务器</b>语义，Druid 实现的是另一套更窄的规则。
+     * 两者的分歧只在 {@code -- + DEL} 这一形态上显形，而该形态下产品的最终结果是
+     * 「Druid 解析不了 → fail-open 逐字返回」或「标记落在服务器眼中的尾注释内」
+     * （即已登记的缺陷 #15）。两个结果都不引入新的行为偏差，
+     * 但把这个事实钉在这里，才能防止将来某一方改动后无人察觉。</p>
+     */
+    @Test
+    @DisplayName("注释判定与 Druid 的真实词法并排核对（# / --+空白 / --x / --+DEL）")
+    void commentLexerAgreesWithDruid() {
+        // (1) '#' 注释：两侧一致 —— 都当注释。
+        String hash = "SELECT id FROM orders # note";
+        assertThat(markerIsInsideLineComment(hash + MARK))
+                .as("辅助判定：# 直接起始行注释")
+                .isTrue();
+        assertThat(SQLUtils.parseStatements(hash + MARK, DbType.mysql))
+                .as("Druid 判定：# 之后是注释，染色后仍是单条语句")
+                .hasSize(1);
+
+        // (2) '--' + 空白：两侧一致 —— 都当注释。
+        String dashSpace = "SELECT id FROM orders -- note";
+        assertThat(markerIsInsideLineComment(dashSpace + MARK))
+                .as("辅助判定：-- 后跟空白即行注释")
+                .isTrue();
+        assertThat(SQLUtils.parseStatements(dashSpace + MARK, DbType.mysql))
+                .as("Druid 判定：-- 之后是注释，染色后仍是单条语句")
+                .hasSize(1);
+
+        // (3) '--x'：两侧一致 —— 都不是注释，是减号减号。
+        String dashX = "SELECT 1 --x";
+        assertThat(markerIsInsideLineComment(dashX + MARK))
+                .as("辅助判定：-- 后不跟空白，不是行注释")
+                .isFalse();
+        assertThat(SQLUtils.parseStatements(dashX, DbType.mysql))
+                .as("Druid 判定：这一条能解析")
+                .hasSize(1);
+        assertThat(SQLUtils.parseStatements(dashX, DbType.mysql).get(0).toString())
+                .as("Druid 把它当表达式：-- 变成两个减号，而不是注释")
+                .contains("- -x");
+
+        // (4) '--' + DEL：两侧不一致 —— 辅助按服务器规则，Druid 按两个减号。
+        String dashDel = "SELECT id FROM orders --" + DEL;
+        assertThat(markerIsInsideLineComment(dashDel + MARK))
+                .as("辅助判定（MySQL 服务器规则）：-- 后跟控制字符 DEL 即行注释")
+                .isTrue();
+        assertThatThrownBy(() -> SQLUtils.parseStatements(dashDel, DbType.mysql))
+                .as("Druid 1.2.25 判定：-- 被当成两个减号，随后解析失败（与服务器规则不同）")
+                .isInstanceOf(Exception.class);
+
+        // (4b) 分歧真正显形的那一条：-- + DEL 之后还有内容时 Druid 能解析，
+        //      但它解析出来的是「减号减号」，而不是服务器眼中的「注释」。
+        String dashDelWithTail = "SELECT id FROM orders WHERE a=1 --" + DEL + " trailing";
+        assertThat(SQLUtils.parseStatements(dashDelWithTail, DbType.mysql))
+                .as("Druid 判定：这一条能解析（分歧在此显形）")
+                .hasSize(1);
+        assertThat(SQLUtils.parseStatements(dashDelWithTail, DbType.mysql).get(0).toString())
+                .as("Druid 把 --+DEL 解析成两个减号；MySQL 服务器按手册则把它当注释——两者的分歧被钉在这里")
+                .contains("- -trailing");
+    }
+
+    /**
      * {@code --} 后面必须跟空白才是行注释，否则是减号减号。
      *
      * <p>这条守的是判定口径本身：MySQL 里 {@code SELECT a--b} 是「a 减 (-b)」，

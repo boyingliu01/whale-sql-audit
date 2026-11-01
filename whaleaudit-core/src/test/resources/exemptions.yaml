@@ -1604,12 +1604,12 @@
 
 - file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
   rule: "RegexpSinglelineJava"
-  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（同因第 1/2 处）"
+  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（本条对应第 1/2 处：Probe.main 里 System.out.println(MARKER) 之前、注释为 the probe must write to the real stdout stream 的 -@cs[RegexpSinglelineJava] 压制标记）"
   reviewBy: "2027-11-02"
 
 - file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
   rule: "RegexpSinglelineJava"
-  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（同因第 2/2 处）"
+  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（本条对应第 2/2 处：Probe.main 里 System.err.println(MARKER) 之前、注释为 the probe must write to the real stderr stream 的 -@cs[RegexpSinglelineJava] 压制标记）"
   reviewBy: "2027-11-02"
 
 - file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
@@ -1635,4 +1635,34 @@
 - file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
   rule: "CloseResource"
   reason: "该流被故意不关，用于断言「额度用尽即不再创建关流线程」：它从未被放行，因而不存在需要关闭的资源"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "CloseResource"
+  reason: "该流的 close() 按设计永久阻塞（用于确定性地复现「关流永不返回」这一最坏情况），调用它等于把测试自己挂住，因此刻意不关。压制点见本文件 blockingCloseNeverBlocksTheCallingThread 方法里 BlockingCloseStream 局部变量声明行末的 NOPMD 注释"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "CloseResource"
+  reason: "该流的 close() 按设计永久阻塞（用于确定性地复现「关流永不返回」这一最坏情况），调用它等于把测试自己挂住，因此刻意不关。压制点见本文件 blockedCloserRunsOnADaemonThread 方法里 BlockingCloseStream 局部变量声明行末的 NOPMD 注释"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "字符化观测结果必须打到标准输出才能成为可复核的实测记录（关流在观测窗口内是否返回、耗时多久、读取线程有没有被唤醒）；它只进 surefire 输出，不进断言。压制点见本文件 closeDuringBlockedReadIsCharacterized 方法里 System.out.println 之前的 -@cs[RegexpSinglelineJava] 标记"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "探针程序必须写 JVM 默认的 System.out，读取线程才能真的读到数据、进而阻塞在 read 上（这是被观测的前提）；改用自建 PrintStream 会绕开这条真实路径。压制点见本文件 Probe.main 里 System.out.println 之前的 -@cs[RegexpSinglelineJava] 标记"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "COMMAND_INJECTION"
+  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入。压制点见本文件 closeDuringBlockedReadIsCharacterized 方法上的 @SuppressFBWarnings；命令表的来源见同文件 probeCommand() 方法"
   reviewBy: "2027-11-02"
