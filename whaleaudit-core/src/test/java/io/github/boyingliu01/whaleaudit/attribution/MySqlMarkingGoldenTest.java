@@ -260,6 +260,40 @@ class MySqlMarkingGoldenTest {
     }
 
     /**
+     * PG 侧的反向保护：尾部是行注释时，锚点把标记放在<b>注释之前</b>，因此标记<b>不在</b>注释内。
+     *
+     * <p>为什么这条必须单独写：{@link #trailingLineCommentSwallowsMarker()} 只断言
+     * MySQL 侧「标记被吞」，它<b>完全不涉及</b> PG 侧。而方言门真正要守住的是
+     * 「PG 的锚点语义把标记放到注释之前，数据库侧能看到归因」。
+     * 若将来有人把 PG 侧的锚点退化回「也追加到末尾」，
+     * 上面那条断言<b>照样全绿</b>——它只看 MySQL 侧；
+     * 只有这条断言会变红。</p>
+     *
+     * <p>判定方式与 MySQL 侧同口径：标记恒在文本末尾，
+     * 取最后一行看它前面有没有真正的行注释起始符。
+     * PG 侧标记落在行注释<b>之前</b>，因此最后一行以行注释起始符结尾、
+     * 标记<b>不在</b>其内部。</p>
+     */
+    @Test
+    @DisplayName("PG 侧锚点把标记放在尾注释之前：标记不落在行注释内（方言门反向保护）")
+    void pgAnchorKeepsMarkerOutsideTrailingLineComment() {
+        for (Row row : matrix()) {
+            if (!row.swallowedByLineComment) {
+                // MySQL 侧本来就没被吞的形态，PG 侧自然也无从谈起；只断言有意义的那些。
+                continue;
+            }
+            String pgMarked = pgMarking().apply(row.sql, DAO, DbType.postgresql);
+            assertThat(pgMarked)
+                    .as("PG 侧标记落在尾注释之前，形态「%s」不应与 MySQL 侧逐字相同", row.shape)
+                    .isNotEqualTo(mysqlMarking().apply(row.sql, DAO, DbType.mysql));
+            String lastLine = pgMarked.substring(pgMarked.lastIndexOf('\n') + 1);
+            assertThat(markerIsInsideLineComment(lastLine))
+                    .as("PG 侧标记不得落在尾部行注释内（形态：%s）", row.shape)
+                    .isFalse();
+        }
+    }
+
+    /**
      * 标记是否落在行注释内部。
      *
      * <p>逐字符扫一遍标记之前的部分，跟踪「是否在块注释里」「是否在字符串里」，
@@ -364,6 +398,22 @@ class MySqlMarkingGoldenTest {
      * 反斜杠转义漏掉时，{@code 'it\'s -- x'} 里的字符串会被提前判成结束，
      * 后面的 {@code --} 就会被误认成行注释起始。反引号标识符不支持反斜杠转义，
      * 故按引号字符分别处理。</p>
+     *
+     * <p><b>已知边界（{@code NO_BACKSLASH_ESCAPES}）</b>：本方法一律把 {@code \}
+     * 当作转义符，即假定 MySQL 处于<b>默认 sql_mode</b>（反斜杠转义开启）。
+     * 若业务库开了 {@code NO_BACKSLASH_ESCAPES}，{@code \} 只是一个普通字符，
+     * 于是 {@code 'a\'} 的真实含义是「字符串 {@code a\} 到此结束」，而本方法会
+     * 越过那个收尾引号继续扫，把字符串的结束位置判错。</p>
+     *
+     * <p>判错的后果<b>只限本测试的预言机</b>：本方法是「标记是否落在尾部行注释内」
+     * 的纯词法判定器（不经过 Druid），它判错只会让<b>该形态下本测试给出的
+     * 「标记被吞 / 未被吞」结论不可信</b>。MySQL 侧的染色输出是「原串 + 标记」的
+     * 直接拼接，<b>不经过本方法</b>，因此产品的输出不受此边界影响。
+     * 矩阵里的 15 种形态都不含反斜杠，故当前结论不受影响；
+     * 将来若往矩阵里加入含反斜杠的形态，必须先按目标库的 sql_mode 调整本方法。</p>
+     *
+     * <p>产品侧另有一处同源的边界（PG 的 {@code standard_conforming_strings}），
+     * 记在 {@code SqlLexicalSkipper.skipQuoted} 的说明里，不在本方法重复展开。</p>
      *
      * @param text  待扫描文本
      * @param i     引号起始下标
@@ -504,6 +554,14 @@ class MySqlMarkingGoldenTest {
      * 是标识符的一部分（{@code `a--b`} 是一个列名），不是减号减号，更不是注释；
      * 双写反引号（{@code ``}）是 MySQL 的标识符内转义写法，
      * 识别时不能把它当成引号段的结束。</p>
+     *
+     * <p><b>为什么必须用「{@code --} + 空白」而不是「{@code --} + 普通字符」</b>：
+     * MySQL 的行注释要求 {@code --} 后面跟空白或控制字符，
+     * 所以 {@code `a--b`} 里的 {@code --} <b>即便引号段没被跳过</b>也判不出行注释
+     * （后面跟的是 {@code b}，不是空白）——那样这条用例就<b>证伪不了</b>
+     * 「引号段没被整体跳过」这个缺陷，它恒绿。
+     * 真正能证伪它的是 {@code `a-- b`}：{@code --} 后面跟的是空白，
+     * 引号段一旦没被跳过就会被认成行注释起始、标记被吞。</p>
      */
     @Test
     @DisplayName("反引号标识符内的 -- 与双写反引号都不构成行注释")
@@ -523,6 +581,32 @@ class MySqlMarkingGoldenTest {
         assertThat(SQLUtils.parseStatements(doubled + MARK, DbType.mysql))
                 .as("双写反引号被正确识别为一个标识符，染色后仍是单条语句")
                 .hasSize(1);
+    }
+
+    /**
+     * 反引号标识符里含「{@code --} + 空白」时，标记<b>不得</b>被吞。
+     *
+     * <p>这条是 {@link #mysqlBacktickIdentifierContentIsNotComment()} 的<b>可证伪版本</b>：
+     * 那一条用的是 {@code `a--b`}，{@code --} 后跟非空白字符，
+     * 按 MySQL 规则本来就<b>不</b>是行注释起始——即便引号段整体跳过这条规则失效，
+     * 那条用例也照样绿，因此它守不住「引号段整体跳过」。
+     * 这里换成 {@code `a-- b`}：{@code --} 后跟空白，满足行注释起始条件；
+     * 只要引号段没被整体跳过，扫描就会在这里认出行注释、判定「标记被吞」，
+     * 断言随之变红。这条断言因此<b>真的能证伪</b>反引号分支。</p>
+     */
+    @Test
+    @DisplayName("反引号标识符内的「-- + 空白」不是行注释（可证伪反引号分支）")
+    void mysqlBacktickIdentifierWithDashAndSpaceIsNotComment() {
+        String sql = "SELECT `a-- b` FROM orders";
+        assertThat(mysqlMarking().apply(sql, DAO, DbType.mysql))
+                .as("标记恒追加在末尾")
+                .isEqualTo(sql + MARK);
+        assertThat(SQLUtils.parseStatements(sql + MARK, DbType.mysql))
+                .as("反引号标识符内的空格是标识符的一部分，染色后仍是单条语句")
+                .hasSize(1);
+        assertThat(markerIsInsideLineComment(sql + MARK))
+                .as("引号段被整体跳过，标识符内的「-- + 空白」没有构成行注释，标记没被吞")
+                .isFalse();
     }
 
     /**

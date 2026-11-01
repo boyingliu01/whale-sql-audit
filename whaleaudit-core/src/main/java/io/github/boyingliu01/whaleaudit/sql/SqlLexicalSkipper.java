@@ -139,6 +139,23 @@ final class SqlLexicalSkipper {
      * 反引号标识符（MySQL，双写转义）。同时处理<b>反斜杠转义</b>（{@code \'} / {@code \"}）
      * ——覆盖 PG {@code E'...'} 字符串与通用转义写法，避免转义引号被误判为字符串结束、
      * 进而把串内的 RETURNING 字样误当关键字剥离（假阳性）。未闭合跳到末尾。
+     *
+     * <p><b>已知边界（PG 的 {@code standard_conforming_strings}）</b>：本方法对
+     * <b>所有</b>引号一律把 {@code \} 当作转义符，即假定「反斜杠开启转义」。
+     * PG 侧这个假设只对 {@code E'...'} 成立：普通字面量 {@code '...'} 是否把
+     * {@code \} 当转义，取决于会话参数 {@code standard_conforming_strings}
+     * （PG 9.1 起的默认值是 {@code on}，即普通字面量里 {@code \} 只是一个普通字符）。</p>
+     *
+     * <p><b>后果与方向</b>：在 {@code standard_conforming_strings = on} 下，
+     * {@code 'a\'} 是「值为 {@code a\} 的字符串」，本方法却会越过那个收尾引号，
+     * 把余下文本一并当成串内容——从而漏剥顶层 RETURNING、漏判串外的分号。
+     * 漏剥 RETURNING 只影响「Druid 解析失败后的恢复路径」：
+     * 该路径剥不掉 RETURNING，重试仍然失败，最终<b>fail-open 放行</b>，
+     * 也就是<b>漏检</b>（该 SQL 没被检查），<b>不是误报</b>。
+     * 方向与 fail-open 的默认口径一致：宁可漏检，不可误拦。</p>
+     *
+     * <p>本类不接收方言参数，因此无法按方言切换这条规则；
+     * 若将来要按会话参数精确化，需要把方言（或该参数）传进扫描层。</p>
      */
     private static int skipQuoted(String sql, int start, char quote) {
         int i = start + 1;

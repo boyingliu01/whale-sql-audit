@@ -144,6 +144,14 @@ druid.validation-query=SELECT 1
   与 **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**（Druid 解析失败，
   fail-open 放行））明确列在 README 下方，并给出观测信号。
 - 「零告警」**不等于**「SQL 完全合规」——盲区部分的 SQL 没有被检查过。
+- **反斜杠的词法口径按「反斜杠开启转义」处理**，且该口径不随会话参数切换：
+  - PG 侧：普通字面量 `'...'` 里 `\` 是否是转义，取决于会话参数
+    `standard_conforming_strings`（PG 9.1 起默认 `on`，即 `\` 只是普通字符）；
+    本工具的词法扫描一律按「`\` 是转义」处理，只对 `E'...'` 与 PG 的默认值一致。
+  - MySQL 侧：默认 sql_mode 下 `\` 是转义；若业务库开了 `NO_BACKSLASH_ESCAPES`，
+    则 `\` 只是普通字符。
+  - 命中该边界时的表现是**漏检而非误报**：含这类字面量的语句可能解析失败并
+    fail-open 放行，该 SQL 没被检查，但不会因此拦住业务 SQL。
 
 > 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
 > 所以本项目把「没检查到什么」也做成了一等公民指标。
@@ -495,6 +503,20 @@ mvn install -DskipTests
 mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
+
+> **覆盖率数据目录（工程路径含非 ASCII 字符时必读）**
+>
+> JaCoCo agent（0.8.12）在执行数据文件路径含非 ASCII 字符时**静默不写任何数据**：
+> 进程退出码仍是 0，stderr 一行都不打，文件也不存在。于是 `mvn verify` 会打印
+> `Skipping JaCoCo execution due to missing execution data file` 后**跳过覆盖率检查并保持绿色**——
+> 「绿」是「没测」而不是「达标」，`jacoco-check` 的棘轮形同虚设。
+>
+> 因此本仓把执行数据统一落到 ASCII 目录
+> （`${java.io.tmpdir}/whaleaudit-jacoco/<模块名>.exec`，每模块一个文件），
+> 报告输出仍在 `target/site/jacoco/`（报告由 Maven 插件写，非 ASCII 输出路径没有问题）。
+> 若你的系统临时目录本身含非 ASCII 字符（如中文用户名），用
+> `-Djacoco.data.dir=C:/some/ascii/dir` 指向一个纯 ASCII 目录。
+> 根因与可复现证据见 [xp-gate#703](https://github.com/boyingliu01/xp-gate/issues/703)。
 
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
