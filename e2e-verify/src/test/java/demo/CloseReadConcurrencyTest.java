@@ -1,5 +1,6 @@
 package demo;
 
+// @no-test-required: 本文件自身即测试，无需配套测试类
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
