@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * MySQL 染色的<b>金样护栏</b>：把「MySQL 侧不随 PostgreSQL 锚点改动」这件事
@@ -41,10 +42,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       尾分号 + 尾块注释 + 换行；多行 SQL + 尾分号。</li>
  * </ul>
  *
- * <p>另有两类形态<b>不进矩阵</b>，各有理由：
- * {@code #} 行注释是 MySQL 专有（PostgreSQL 里它根本不是注释，同一形态两侧不可比），
- * 单独一条用例覆盖；{@code --x}（{@code --} 后不跟空白）在 MySQL 里是减号减号，
- * 属于判定口径本身的用例，不属于落点矩阵。</p>
+ * <p>另有几类形态<b>不进矩阵</b>，各有理由，各自有单独用例覆盖：</p>
+ * <ul>
+ *   <li>{@code #} 行注释：MySQL 专有（PostgreSQL 里它根本不是注释，同一形态两侧不可比）；</li>
+ *   <li>反引号标识符：MySQL 专有语法，PG 侧<b>解析不了</b>（不是「能解析但落点不同」），
+ *       方言门断言在它上面没有意义；</li>
+ *   <li>{@code --x}（{@code --} 后不跟空白）：在 MySQL 里是减号减号，
+ *       属于判定口径本身的用例，不属于落点矩阵。</li>
+ * </ul>
+ *
+ * <p>还有一类形态<b>根本不会被染色</b>：{@code --} 后跟 DEL(0x7F)、未闭合块注释——
+ * Druid 1.2.25 解析不了，fail-open 使业务 SQL 逐字返回。这类单独断言，
+ * 因为「标记落点」在它们身上<b>不成立</b>：没有标记。</p>
  *
  * <h3>三、每行锁住四件事</h3>
  * <ol>
@@ -74,6 +83,15 @@ class MySqlMarkingGoldenTest {
 
     /** 本工具注入的标记全文。 */
     private static final String MARK = "/* whaleAudit: com.x.OrderDao#findByUser */";
+
+    /**
+     * DEL(0x7F)：ASCII 里的删除控制字符。
+     *
+     * <p>写成常量而不是 {@code "\\u007F"} 字面量——源码里的 Unicode 转义会被
+     * Checkstyle 的 {@code AvoidEscapedUnicodeCharacters} 拦下，而且转义形式在
+     * 肉眼阅读时完全看不出那个字符是 DEL。</p>
+     */
+    private static final String DEL = String.valueOf((char) 0x7F);
 
     private static SqlMarking mysqlMarking() {
         return new SqlMarking(true, false,
@@ -308,6 +326,13 @@ class MySqlMarkingGoldenTest {
      * <p>MySQL 的规则：{@code #} 直接起始行注释；{@code --} 需要后面跟空白或控制字符。
      * 文本以 {@code --} 结束时同样算注释——其后已无内容可解析。</p>
      *
+     * <p><b>「控制字符」的取值依据</b>：MySQL 手册《Comments》一节写明——
+     * 「the {@code --} (double-dash) comment style requires the second dash to be
+     * followed by at least one whitespace or <b>control character</b>」。
+     * 控制字符即 C0 区（0x00–0x1F）与 DEL(0x7F)，故此处判 {@code next < 0x20 || next == 0x7F}，
+     * 而不是只判 {@code next < 0x20}——漏掉 DEL 会把 {@code --} 后跟 DEL 的语句
+     * 误判成减号减号。</p>
+     *
      * @param text 待扫描文本
      * @param i    当前位置
      * @return true=行注释起始
@@ -444,6 +469,109 @@ class MySqlMarkingGoldenTest {
         assertThat(markerIsInsideLineComment(marked.substring(marked.lastIndexOf('\n') + 1)))
                 .as("# 是行注释起始符，标记落在它内部")
                 .isTrue();
+    }
+
+    /**
+     * MySQL 的反引号标识符：标记照常追加在末尾。
+     *
+     * <p><b>不进矩阵的原因</b>：反引号标识符是 MySQL 专有语法，PostgreSQL 用双引号。
+     * 同一段文本在 PG 侧根本解析不了（不是「解析得了但落点不同」），因此
+     * 「MySQL 与 PG 输出是否相同」这条方言门断言在它上面<b>没有意义</b>：
+     * PG 侧压根不染色，两侧输出必然不同，那不是方言门在工作，是解析失败。
+     * 与 {@code #} 行注释同因，故同样单列。</p>
+     */
+    @Test
+    @DisplayName("MySQL 的反引号标识符：标记照常追加在末尾（MySQL 专有形态）")
+    void mysqlBacktickIdentifierIsMarkedAtEnd() {
+        String sql = "SELECT `id` FROM `orders`";
+        String marked = mysqlMarking().apply(sql, DAO, DbType.mysql);
+
+        assertThat(marked)
+                .as("MySQL 侧标记恒追加在末尾")
+                .isEqualTo(sql + MARK);
+        assertThat(SQLUtils.parseStatements(marked, DbType.mysql))
+                .as("染色后仍是单条语句")
+                .hasSize(1);
+        assertThat(markerIsInsideLineComment(marked.substring(marked.lastIndexOf('\n') + 1)))
+                .as("反引号标识符不是行注释，标记没被吞")
+                .isFalse();
+    }
+
+    /**
+     * 反引号标识符<b>内部</b>的 {@code --} 与双写反引号都不是行注释起始。
+     *
+     * <p>守的是判定口径里「引号段整体跳过」这条规则：反引号里的 {@code --}
+     * 是标识符的一部分（{@code `a--b`} 是一个列名），不是减号减号，更不是注释；
+     * 双写反引号（{@code ``}）是 MySQL 的标识符内转义写法，
+     * 识别时不能把它当成引号段的结束。</p>
+     */
+    @Test
+    @DisplayName("反引号标识符内的 -- 与双写反引号都不构成行注释")
+    void mysqlBacktickIdentifierContentIsNotComment() {
+        String dashes = "SELECT `a--b` FROM orders";
+        assertThat(mysqlMarking().apply(dashes, DAO, DbType.mysql))
+                .as("标记恒追加在末尾")
+                .isEqualTo(dashes + MARK);
+        assertThat(markerIsInsideLineComment(dashes + MARK))
+                .as("反引号标识符内的 -- 是列名的一部分，不是行注释，标记没被吞")
+                .isFalse();
+
+        String doubled = "SELECT `a``b` FROM orders";
+        assertThat(mysqlMarking().apply(doubled, DAO, DbType.mysql))
+                .as("标记恒追加在末尾")
+                .isEqualTo(doubled + MARK);
+        assertThat(SQLUtils.parseStatements(doubled + MARK, DbType.mysql))
+                .as("双写反引号被正确识别为一个标识符，染色后仍是单条语句")
+                .hasSize(1);
+    }
+
+    /**
+     * {@code --} 后跟 DEL(0x7F)：按 MySQL 的规则，它是行注释起始。
+     *
+     * <p><b>依据</b>：MySQL 手册《Comments》一节写明——
+     * 「the {@code --} (double-dash) comment style requires the second dash to be
+     * followed by at least one whitespace or <b>control character</b>」。
+     * 控制字符即 C0 区（0x00–0x1F）与 DEL(0x7F)，故 {@code --} 后跟 DEL 是行注释，
+     * 而 {@code --} 后跟普通可见字符是减号减号。</p>
+     */
+    @Test
+    @DisplayName("-- 后跟 DEL(0x7F) 算行注释起始（MySQL 规则：空白或控制字符）")
+    void mysqlDashDashFollowedByDelIsALineCommentStart() {
+        assertThat(markerIsInsideLineComment("SELECT a--" + DEL + " " + MARK))
+                .as("-- 后紧跟 DEL，DEL 是控制字符，故是行注释，标记被吞")
+                .isTrue();
+    }
+
+    /**
+     * Druid 1.2.25 解析不了的 SQL：原样返回、不染色（fail-open）。
+     *
+     * <p>覆盖两种形态：{@code --} 后跟 DEL（MySQL 认作行注释，Druid 拒绝解析）
+     * 与未闭合块注释（MySQL 认作语法错误，Druid 同样拒绝解析）。</p>
+     *
+     * <p>本工具的 fail-open 方向是「解析不了就不染」：业务 SQL 逐字返回，
+     * 代价是这条 SQL 没有归因线索——少一条线索好过改坏业务 SQL。
+     * 未闭合块注释这条同时解释了「标记是否被吞」在这里<b>不成立</b>：
+     * 根本没有标记。</p>
+     */
+    @Test
+    @DisplayName("Druid 解析不了的 SQL 原样返回、不染色（fail-open）")
+    void unparsableSqlIsReturnedVerbatim() {
+        String dashDel = "SELECT id FROM orders --" + DEL;
+        assertThatThrownBy(() -> SQLUtils.parseStatements(dashDel, DbType.mysql))
+                .as("本用例的前提：Druid 1.2.25 解析不了「-- 后跟 DEL」；"
+                        + "若将来 Druid 能解析，这条会先红，届时需复核标记落点")
+                .isInstanceOf(Exception.class);
+        assertThat(mysqlMarking().apply(dashDel, DAO, DbType.mysql))
+                .as("解析不了就不染，业务 SQL 逐字返回")
+                .isEqualTo(dashDel);
+
+        String unclosed = "SELECT id FROM orders /* c";
+        assertThatThrownBy(() -> SQLUtils.parseStatements(unclosed, DbType.mysql))
+                .as("本用例的前提：Druid 1.2.25 解析不了未闭合块注释")
+                .isInstanceOf(Exception.class);
+        assertThat(mysqlMarking().apply(unclosed, DAO, DbType.mysql))
+                .as("解析不了就不染，业务 SQL 逐字返回")
+                .isEqualTo(unclosed);
     }
 
     /**

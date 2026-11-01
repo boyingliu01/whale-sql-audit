@@ -87,6 +87,15 @@ final class MySqlReportBaseline {
      */
     private static final long READER_JOIN_MILLIS = 5000L;
 
+    /**
+     * 关流后等待读取线程收尾的宽限（毫秒）。
+     *
+     * <p>关流是<b>旁路</b>做的（见 {@link #closeAsync(InputStream)}），主线程不等它。
+     * 这段宽限给的是「关流刚好把读取线程唤醒了」的那一小段时间：
+     * 能被唤醒了却没在这段时间里退出，就说明它真的停不下来，如实报出来。</p>
+     */
+    private static final long READER_WAKE_MILLIS = 200L;
+
     /** 日志行时间戳前缀（logback pattern 的 {@code %d{HH:mm:ss.SSS}}）。 */
     private static final Pattern LOG_TIMESTAMP = Pattern.compile("^\\d{2}:\\d{2}:\\d{2}\\.\\d{3} ");
 
@@ -435,7 +444,21 @@ final class MySqlReportBaseline {
         errReader.start();
 
         int timeout = timeoutSeconds();
-        if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
+        boolean exited;
+        try {
+            exited = process.waitFor(timeout, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            // 中断：调用方已要求中止。先把子进程与读取线程收拾干净，再把中断原样抛回去。
+            // 不收拾的后果是子进程继续跑、两个读取线程一直阻塞在读上：
+            // 它们都是守护线程，不会阻止 JVM 退出，但会一直占着管道与文件描述符。
+            // 恢复中断位再收拾，是为了让 stopReaders 走「中断即短路」那条路：
+            // 中止的时候不该再花 10 秒去等两个读取线程。
+            Thread.currentThread().interrupt();
+            process.destroyForcibly();
+            stopReaders(process, outReader, errReader);
+            throw e;
+        }
+        if (!exited) {
             process.destroyForcibly();
             // 强杀之后必须再等一次，确认进程真的退出了：
             // 否则子进程可能还在跑（占着端口、写同一个输出文件），
@@ -448,9 +471,14 @@ final class MySqlReportBaseline {
             }
             // 进程已死，它自己那侧的管道写端随之关闭，读取线程通常会读到 EOF 后自行结束。
             // 但「通常」不够：孙进程可能仍持有继承来的写端，这时读取线程收不到 EOF，
-            // 会一直阻塞在读上。stopReaders 因此在 join 超时后主动关流把它唤醒。
-            // 不检查读失败：超时的根因是超时，读失败是它的下游现象，
-            // 报出「超时」才是可执行的那条结论。
+            // 会一直阻塞在读上——而且关流也救不了它（见 stopReaders 的说明）。
+            //
+            // 这里<b>有意不检查</b> readFailure：关流会把阻塞中的读取唤醒成一次读失败，
+            // 而超时的根因是超时、读失败是它的下游现象。报出「超时」才是可执行的那条结论，
+            // 把读失败混进来只会让人去查一个不存在的第二故障。
+            //
+            // 缓冲也不读：这条路径直接抛异常，缓冲里的内容不会被拿去做比对，
+            // 因此读取线程之后还在往里写不会造成内容层面的不一致。
             String alive = stopReaders(process, outReader, errReader);
             throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止"
                     + (alive.isEmpty() ? ""
@@ -459,9 +487,15 @@ final class MySqlReportBaseline {
         outReader.join(READER_JOIN_MILLIS);
         errReader.join(READER_JOIN_MILLIS);
         if (outReader.isAlive() || errReader.isAlive()) {
-            // 先关流把阻塞中的读取线程唤醒，别让它带着未读完的缓冲活到下一次调用。
-            closeQuietly(process.getInputStream());
-            closeQuietly(process.getErrorStream());
+            // 读取线程在 join 时限内没结束：尽力关流，再给一段短宽限，
+            // 让「能被唤醒的线程」真正退出，之后如实报告哪些还没停。
+            // 关流<b>不在主线程上做</b>：实测 JDK 的进程流在另一线程阻塞读取期间，
+            // close() 会一直阻塞到那次读返回，既不唤醒读取线程、也不返回。
+            // 放在主线程上关流，等于把「读取线程没停」变成「主线程无限期挂住」。
+            closeAsync(process.getInputStream());
+            closeAsync(process.getErrorStream());
+            joinQuietly(outReader, READER_WAKE_MILLIS);
+            joinQuietly(errReader, READER_WAKE_MILLIS);
         }
         assertReadersFinished(outReader, errReader);
         assertNoReadFailure(readFailure);
@@ -473,15 +507,22 @@ final class MySqlReportBaseline {
     /**
      * 尽力让两个读取线程停止，返回仍在运行的流名（逗号分隔；空串表示都停了）。
      *
-     * <p>「尽力」不等于「含糊」，这里有两个明确规则：</p>
+     * <p>「尽力」不等于「含糊」，这里有三个明确规则：</p>
      * <ul>
      *   <li><b>中断即短路</b>：调用方要求中止时，继续等另一个线程就是吞掉中断语义
      *       （被要求中止却还在等）。捕获 {@link InterruptedException} 后恢复中断位并直接返回，
      *       不再 join 第二个线程。</li>
-     *   <li><b>join 超时即关流</b>：进程被杀不等于管道写端关闭——孙进程可能仍持有
-     *       继承来的写端，此时读取线程收不到 EOF，会一直阻塞在读上。关闭输入流能让它
-     *       从阻塞中醒来；读失败走独立的失败通道（{@code readFailure}），不污染 stdout 缓冲。</li>
+     *   <li><b>关流不在主线程上做</b>：进程被杀不等于管道写端关闭——孙进程可能仍持有
+     *       继承来的写端，此时读取线程收不到 EOF，会一直阻塞在读上。
+     *       关流放到旁路线程去做（{@link #closeAsync(InputStream)}），主线程不等它。</li>
+     *   <li><b>关流救不了它</b>：实测 JDK 的进程流在另一线程阻塞读取期间，
+     *       {@code close()} 会<b>一直阻塞到那次读返回</b>——它既不唤醒读取线程，自己也不返回。
+     *       所以「关流来唤醒读取线程」这个做法是不成立的：读取线程能不能停下，
+     *       取决于管道写端是否真的被关掉；停不下的就如实报出来，不靠关流去「解决」。</li>
      * </ul>
+     *
+     * <p>读失败通道（{@code readFailure}）在超时路径上<b>被有意忽略</b>，
+     * 决定这件事的地方在 {@link #runProgram()} 的超时分支，那里有理由说明。</p>
      *
      * @param process 子进程（用于取到两条输入流）
      * @param outReader stdout 读取线程
@@ -492,15 +533,15 @@ final class MySqlReportBaseline {
         boolean outStopped = joinQuietly(outReader);
         boolean errStopped;
         if (Thread.currentThread().isInterrupted()) {
-            errStopped = false;
+            errStopped = !errReader.isAlive();
         } else {
             errStopped = joinQuietly(errReader);
         }
         if (!outStopped) {
-            closeQuietly(process.getInputStream());
+            closeAsync(process.getInputStream());
         }
         if (!errStopped) {
-            closeQuietly(process.getErrorStream());
+            closeAsync(process.getErrorStream());
         }
         StringBuilder alive = new StringBuilder();
         if (!outStopped) {
@@ -513,6 +554,32 @@ final class MySqlReportBaseline {
             alive.append("stderr");
         }
         return alive.toString();
+    }
+
+    /**
+     * 旁路关流：把关闭动作放到一个守护线程上做，主线程不等它。
+     *
+     * <p><b>为什么不能在主线程上直接关流</b>：实测 JDK 的进程流在另一线程阻塞读取期间，
+     * {@code close()} 会一直阻塞到那次读返回——它既不唤醒读取线程，自己也不返回。
+     * 放在主线程上关流，等于把「读取线程在时限内没停下」变成「主线程无限期挂住」：
+     * 后者比前者糟得多，因为前者至少还给出一条可诊断的失败。</p>
+     *
+     * <p>旁路线程是守护线程：它自己卡在 close() 里也不会阻止 JVM 退出。</p>
+     *
+     * @param in 待关闭的流
+     */
+    private static void closeAsync(final InputStream in) {
+        if (in == null) {
+            return;
+        }
+        Thread closer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                closeQuietly(in);
+            }
+        });
+        closer.setDaemon(true);
+        closer.start();
     }
 
     /** 关闭一个流；关闭失败不改变失败理由（流已不可用正是我们想要的状态）。 */
@@ -582,19 +649,32 @@ final class MySqlReportBaseline {
      * 不该把它变成另一条失败理由。等待本身带时限（{@link #READER_JOIN_MILLIS}），
      * 不会挂住。</p>
      *
-     * <p><b>中断即返回</b>：捕获 {@link InterruptedException} 后恢复中断位并立刻返回
-     * false，不吞掉中断语义——调用方已要求中止，此刻返回「没结束」比继续等另一个
-     * 线程更诚实。</p>
+     * <p><b>中断即返回</b>：捕获 {@link InterruptedException} 后恢复中断位并立刻返回，
+     * 不吞掉中断语义——调用方已要求中止，此刻返回比继续等另一个线程更诚实。</p>
      *
      * @param thread 待等待的线程
-     * @return 线程是否已在时限内结束
+     * @return 线程是否已结束
      */
     private static boolean joinQuietly(Thread thread) {
+        return joinQuietly(thread, READER_JOIN_MILLIS);
+    }
+
+    /**
+     * 尽力等待一个线程在给定时限内结束。
+     *
+     * <p><b>返回值的含义是「线程是否已结束」</b>，不是「join 是否成功」：
+     * 中断导致 join 提前返回时，若线程其实已经结束，返回的仍是 true。
+     * 调用方据此决定「还要不要收尾」，据实判断比据「join 成功与否」判断更准。</p>
+     *
+     * @param thread 待等待的线程
+     * @param millis 时限（毫秒）
+     * @return 线程是否已结束
+     */
+    private static boolean joinQuietly(Thread thread, long millis) {
         try {
-            thread.join(READER_JOIN_MILLIS);
+            thread.join(millis);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
         }
         return !thread.isAlive();
     }

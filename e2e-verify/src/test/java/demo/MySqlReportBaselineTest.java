@@ -48,6 +48,15 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     /** 归一化后的版本标识行。 */
     private static final String NORMALIZED_BANNER = "  whaleAudit 真实场景验证 · 被测版本 <VERSION>";
 
+    /**
+     * 时间戳占位符 —— <b>独立字面量</b>，不复用被测类里的那份。
+     *
+     * <p>占位符的拼写是实现细节，但它一旦被改动，基线文件里所有归一化过的行都要跟着变；
+     * 若断言直接拿被测类的常量当期望值，占位符被改动时断言会<b>跟着漂移</b>而不会红，
+     * 钉住的只是「归一化自洽」，不是「归一化结果等于某个独立事实」。</p>
+     */
+    private static final String EXPECTED_TIMESTAMP_PLACEHOLDER = "HH:mm:ss.SSS ";
+
     /** 正文的规则观测行：条数 + 规则 ID 清单。 */
     private static final Pattern OBSERVED_RULES = Pattern.compile("已观测到 (\\d+) 条规则：([A-Z0-9 ]+)$");
 
@@ -98,8 +107,8 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         // 占位符拼写属于实现细节，把它写进断言会让一次合法的 pattern 微调变成假红。
         assertThat(current)
                 .as("归一化后的报告里应含时间戳占位符，说明 logback pattern 未变")
-                .contains(MySqlReportBaseline.TIMESTAMP_PLACEHOLDER);
-        assertThat(current.replace(MySqlReportBaseline.TIMESTAMP_PLACEHOLDER, ""))
+                .contains(EXPECTED_TIMESTAMP_PLACEHOLDER);
+        assertThat(current.replace(EXPECTED_TIMESTAMP_PLACEHOLDER, ""))
                 .as("归一化后不应残留任何未归一化的真实时间戳")
                 .doesNotContainPattern("\\d{2}:\\d{2}:\\d{2}\\.\\d{3}");
     }
@@ -267,11 +276,27 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine + "\r\n"))
                 .as("多行 CRLF 逐行折成 LF，不得多出空行")
                 .isEqualTo(NORMALIZED_BANNER + "\n"
-                        + MySqlReportBaseline.TIMESTAMP_PLACEHOLDER + "一行日志\n");
+                        + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志\n");
         assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine))
                 .as("无末尾换行时不得补换行")
                 .isEqualTo(NORMALIZED_BANNER + "\n"
-                        + MySqlReportBaseline.TIMESTAMP_PLACEHOLDER + "一行日志");
+                        + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志");
+    }
+
+    /**
+     * 被测类里的时间戳占位符必须等于本测试写死的字面量。
+     *
+     * <p>这条把「期望值」与「实现值」显式对齐：上面的归一化断言用字面量当期望，
+     * 若实现的占位符被改掉，字面量不会跟着变，归一化结果就不再等于期望——
+     * 但那时红的是「归一化结果不对」，排查方向会指向归一化逻辑。
+     * 这条断言把漂移直接指向「占位符被改了」，两种失败各有各的排查方向。</p>
+     */
+    @Test
+    @DisplayName("时间戳占位符的实现值等于本测试的独立字面量")
+    void timestampPlaceholderMatchesIndependentLiteral() {
+        assertThat(MySqlReportBaseline.TIMESTAMP_PLACEHOLDER)
+                .as("被测类的时间戳占位符被改动时，先由这条断言报出来")
+                .isEqualTo(EXPECTED_TIMESTAMP_PLACEHOLDER);
     }
 
     /**
