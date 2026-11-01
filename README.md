@@ -182,6 +182,10 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
 - 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
   - commons-lang3 说明：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（本地以 JDK 21 验证）。
+  **构建**用的 JDK 需 ≥9（推荐 21）：编译走 `maven.compiler.release=8`，
+  而 `--release` 参数自 JDK 9 起才提供——用 JDK 8 的 `javac` 构建会报
+  `无效的标记: --release`（该报错只提标记不提 JDK，与「代码用了新语法」无关）。
+  `JAVA_HOME` 指向 JDK 8 时，pre-commit 门禁同样会在这一步失败。
 - 质量保障：**本地 XP-Gate 门禁**驱动（静态分析 / 重复代码 / 复杂度 / 覆盖率 / 架构分层），
   不依赖托管 CI。详见 [§7 测试与构建](#7-测试与构建)。
 
