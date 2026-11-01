@@ -1596,6 +1596,26 @@
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
   reviewBy: "2027-11-02"
 
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（同因第 1/2 处）"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（同因第 2/2 处）"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "COMMAND_INJECTION"
+  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入。压制点见本文件 childStreamsAreUtf8 方法上的 @SuppressFBWarnings；命令表的三个来源见同方法内的 javaBinary()、MySqlReportBaseline.encodingFlags()、MySqlReportBaseline.classpath()"
+  reviewBy: "2027-11-02"
+
 - file: "e2e-verify/src/test/java/demo/MySqlReportBaseline.java"
   rule: "COMMAND_INJECTION"
   reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入，路径含空格由参数列表语义天然正确处理。压制点见本文件 MySqlReportBaseline.runProgram 方法上的 @SuppressFBWarnings；命令表的三个来源见同文件 command()、javaBinary()、classpath() 三个方法。已评估改写方案：改写为「显式白名单校验 + 手工拼接命令行」并不能去掉告警（拼接字符串反而真的引入 shell 解析面与注入面），改写为「校验 java.home 与 classpath 必须是合法绝对路径」只是把告警搬家、并不降低风险，成本与收益不划算，故保留豁免"

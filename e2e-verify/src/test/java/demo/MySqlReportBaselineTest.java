@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -52,6 +53,22 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
 
     /** 汇总行的规则条数。 */
     private static final Pattern SUMMARY_RULE_COUNT = Pattern.compile("^\\s*- (\\d+) 条规则全部命中");
+
+    /**
+     * MySQL 模式期望命中的规则 ID —— <b>独立字面量</b>，不复用 demo 里的那份。
+     *
+     * <p>报告里「已观测到 8 条规则：WH001 … WH008」这行的条数与清单都由 demo 的
+     * {@code MYSQL_EXPECTED_RULES} 派生。若断言也拿 demo 的常量当期望，那么
+     * 「demo 少写一条规则」与「断言也跟着少一条」会<b>同时</b>发生：报告自洽、
+     * 基线同步更新后逐字比对也过，三处断言全绿——它证明的只是「demo 与断言一致」，
+     * 不是「MySQL 规则集合没变过」。把 8 个 ID 写死成字面量，demo 改了集合而这里
+     * 没改，断言立刻红，且红的原因是「规则集合被改动过」，方向明确。</p>
+     *
+     * <p><b>不含 WH009</b>：它要靠真实 MySQL 的执行计划判定，而 demo 跑在
+     * H2(MODE=MySQL) 上，给不出「是不是全表扫」的结论。</p>
+     */
+    private static final String[] EXPECTED_MYSQL_RULE_IDS = {
+        "WH001", "WH002", "WH003", "WH004", "WH005", "WH006", "WH007", "WH008"};
 
     @Test
     @DisplayName("MySQL 模式 stdout 与已提交基线逐字一致（版本标识行除外）")
@@ -105,29 +122,31 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     }
 
     /**
-     * 汇总行的规则条数必须与正文观测到的条数、列出的规则 ID 个数三者一致。
+     * 汇总行的规则条数必须与正文观测到的条数、列出的规则 ID 个数三者一致，
+     * 且列出的规则 ID 必须等于<b>独立字面量</b> {@link #EXPECTED_MYSQL_RULE_IDS}。
      *
      * <p><b>它拦的是什么</b>：同一份报告里，正文写「已观测到 8 条规则：WH001…WH008」，
      * 汇总写「9 条规则全部命中」。两个数字各写各的时，报告自己跟自己打架——
      * 读者会以为第 9 条规则也验证过了（仓库 issue #24）。基线比对只能发现
      * 「报告变了」，发现不了「报告内部自相矛盾」：矛盾的报告照样能通过逐字比对。</p>
      *
-     * <p>因此这条断言不看基线、不看历史，只看<b>本次报告内部三处数字是否自洽</b>。
-     * 任何一处把条数改成别的值，另外两处就会对不上。</p>
+     * <p>因此这条断言不看基线、不看历史，只看<b>本次报告内部三处数字是否自洽</b>，
+     * 再看规则 ID 清单是否等于写死的期望集合。任何一处把条数改成别的值，另外两处就会对不上；
+     * demo 的规则集合若被改动而这份字面量没跟着改，ID 清单这条会先红。</p>
      */
     @Test
-    @DisplayName("汇总条数 = 正文观测条数 = 列出的规则 ID 个数（报告不得自相矛盾）")
+    @DisplayName("汇总条数 = 正文观测条数 = 列出的规则 ID 个数，且规则 ID 等于独立字面量")
     void summaryRuleCountMatchesObservedRuleCount() throws Exception {
         String report = MySqlReportBaseline.currentReport();
 
         Integer observedCount = null;
-        Integer listedIdCount = null;
+        List<String> listedIds = null;
         Integer summaryCount = null;
         for (String line : report.split("\n", -1)) {
             Matcher observed = OBSERVED_RULES.matcher(line);
             if (observed.find()) {
                 observedCount = Integer.valueOf(observed.group(1));
-                listedIdCount = Integer.valueOf(observed.group(2).trim().split("\\s+").length);
+                listedIds = Arrays.asList(observed.group(2).trim().split("\\s+"));
             }
             Matcher summary = SUMMARY_RULE_COUNT.matcher(line);
             if (summary.find()) {
@@ -136,14 +155,19 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         }
 
         assertThat(observedCount).as("报告正文应给出「已观测到 N 条规则」").isNotNull();
-        assertThat(listedIdCount).as("报告正文应列出规则 ID 清单").isNotNull();
+        assertThat(listedIds).as("报告正文应列出规则 ID 清单").isNotNull();
         assertThat(summaryCount).as("报告汇总应给出规则条数").isNotNull();
-        assertThat(listedIdCount)
+        assertThat(listedIds)
                 .as("正文列出的规则 ID 个数必须等于它自己声称的条数")
-                .isEqualTo(observedCount);
+                .hasSize(observedCount);
         assertThat(summaryCount)
                 .as("汇总的规则条数必须等于正文观测到的条数")
                 .isEqualTo(observedCount);
+        assertThat(listedIds)
+                .as("报告列出的规则 ID 必须等于独立字面量 %s；demo 的期望集合被改动而这里没改，"
+                        + "说明 MySQL 规则集合变了，这条会先红",
+                        Arrays.toString(EXPECTED_MYSQL_RULE_IDS))
+                .containsExactlyInAnyOrder(EXPECTED_MYSQL_RULE_IDS);
     }
 
     /**

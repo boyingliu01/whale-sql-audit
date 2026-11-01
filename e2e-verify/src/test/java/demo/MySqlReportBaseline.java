@@ -76,7 +76,15 @@ final class MySqlReportBaseline {
     /** 差异清单最多展示的条目数（再多只会淹没首处差异）。 */
     private static final int MAX_SHOWN_DIFFS = 10;
 
-    /** 读干一个流后等待读取线程结束的时限（毫秒）。 */
+    /**
+     * 读干一个流后等待读取线程结束的时限（毫秒）。
+     *
+     * <p>取 5 秒的依据：子进程退出后管道写端关闭，读取线程读到 EOF 即结束，
+     * 正常情况下是毫秒级；5 秒给的是「进程刚死、线程刚被唤醒」的宽裕量。
+     * 它是<b>有界的</b>——每次 join 最多等这么久，两条流合计不超过 10 秒，
+     * 相对子进程超时上限（{@link #DEFAULT_TIMEOUT_SECONDS} 秒）是可忽略的量级，
+     * 因此「尽力 join 不会挂住」这句话有具体数字撑着，而不是断言。</p>
+     */
     private static final long READER_JOIN_MILLIS = 5000L;
 
     /** 日志行时间戳前缀（logback pattern 的 {@code %d{HH:mm:ss.SSS}}）。 */
@@ -438,21 +446,85 @@ final class MySqlReportBaseline {
                         + Integer.toHexString(System.identityHashCode(process))
                         + "）；进程可能仍在运行，不能确认它已经停干净，故判失败。");
             }
-            // 进程已死，管道写端随之关闭，读取线程会读到 EOF 后自行结束。
-            // 这里尽力 join 一下，让超时这条路径不留下还在往缓冲里写的线程。
+            // 进程已死，它自己那侧的管道写端随之关闭，读取线程通常会读到 EOF 后自行结束。
+            // 但「通常」不够：孙进程可能仍持有继承来的写端，这时读取线程收不到 EOF，
+            // 会一直阻塞在读上。stopReaders 因此在 join 超时后主动关流把它唤醒。
             // 不检查读失败：超时的根因是超时，读失败是它的下游现象，
             // 报出「超时」才是可执行的那条结论。
-            joinQuietly(outReader);
-            joinQuietly(errReader);
-            throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止");
+            String alive = stopReaders(process, outReader, errReader);
+            throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止"
+                    + (alive.isEmpty() ? ""
+                    : "（输出读取线程仍未停止：" + alive + "；读取线程是守护线程，不会阻止 JVM 退出）"));
         }
         outReader.join(READER_JOIN_MILLIS);
         errReader.join(READER_JOIN_MILLIS);
+        if (outReader.isAlive() || errReader.isAlive()) {
+            // 先关流把阻塞中的读取线程唤醒，别让它带着未读完的缓冲活到下一次调用。
+            closeQuietly(process.getInputStream());
+            closeQuietly(process.getErrorStream());
+        }
         assertReadersFinished(outReader, errReader);
         assertNoReadFailure(readFailure);
         return new RunResult(process.exitValue(),
                 text(outBuf),
                 text(errBuf));
+    }
+
+    /**
+     * 尽力让两个读取线程停止，返回仍在运行的流名（逗号分隔；空串表示都停了）。
+     *
+     * <p>「尽力」不等于「含糊」，这里有两个明确规则：</p>
+     * <ul>
+     *   <li><b>中断即短路</b>：调用方要求中止时，继续等另一个线程就是吞掉中断语义
+     *       （被要求中止却还在等）。捕获 {@link InterruptedException} 后恢复中断位并直接返回，
+     *       不再 join 第二个线程。</li>
+     *   <li><b>join 超时即关流</b>：进程被杀不等于管道写端关闭——孙进程可能仍持有
+     *       继承来的写端，此时读取线程收不到 EOF，会一直阻塞在读上。关闭输入流能让它
+     *       从阻塞中醒来；读失败走独立的失败通道（{@code readFailure}），不污染 stdout 缓冲。</li>
+     * </ul>
+     *
+     * @param process 子进程（用于取到两条输入流）
+     * @param outReader stdout 读取线程
+     * @param errReader stderr 读取线程
+     * @return 仍未停止的流名；空串表示两个线程都已停止
+     */
+    private static String stopReaders(Process process, Thread outReader, Thread errReader) {
+        boolean outStopped = joinQuietly(outReader);
+        boolean errStopped;
+        if (Thread.currentThread().isInterrupted()) {
+            errStopped = false;
+        } else {
+            errStopped = joinQuietly(errReader);
+        }
+        if (!outStopped) {
+            closeQuietly(process.getInputStream());
+        }
+        if (!errStopped) {
+            closeQuietly(process.getErrorStream());
+        }
+        StringBuilder alive = new StringBuilder();
+        if (!outStopped) {
+            alive.append("stdout");
+        }
+        if (!errStopped) {
+            if (alive.length() > 0) {
+                alive.append("、");
+            }
+            alive.append("stderr");
+        }
+        return alive.toString();
+    }
+
+    /** 关闭一个流；关闭失败不改变失败理由（流已不可用正是我们想要的状态）。 */
+    private static void closeQuietly(InputStream in) {
+        if (in == null) {
+            return;
+        }
+        try {
+            in.close();
+        } catch (IOException e) {
+            // 忽略：关流是兜底动作，它失败说明流已经不可用，正是想要的状态。
+        }
     }
 
     /**
@@ -507,16 +579,24 @@ final class MySqlReportBaseline {
      * 尽力等待一个线程结束，不改变失败理由。
      *
      * <p>用于超时路径：那里的根因是超时，读取线程有没有跟上只是附带信息，
-     * 不该把它变成另一条失败理由。等待本身带时限，不会挂住。</p>
+     * 不该把它变成另一条失败理由。等待本身带时限（{@link #READER_JOIN_MILLIS}），
+     * 不会挂住。</p>
+     *
+     * <p><b>中断即返回</b>：捕获 {@link InterruptedException} 后恢复中断位并立刻返回
+     * false，不吞掉中断语义——调用方已要求中止，此刻返回「没结束」比继续等另一个
+     * 线程更诚实。</p>
      *
      * @param thread 待等待的线程
+     * @return 线程是否已在时限内结束
      */
-    private static void joinQuietly(Thread thread) {
+    private static boolean joinQuietly(Thread thread) {
         try {
             thread.join(READER_JOIN_MILLIS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return false;
         }
+        return !thread.isAlive();
     }
 
     /**
@@ -579,17 +659,49 @@ final class MySqlReportBaseline {
      * <p>显式指定 UTF-8：不指定的话子进程的输出编码跟随平台（Windows 上是 GBK），
      * 基线文件就没法跨平台共用。</p>
      *
+     * <p><b>stdout 与 stderr 都要钉</b>，且属性名要按 JDK 分写全：父进程用
+     * {@link StandardCharsets#UTF_8} 解码两条流，子进程就必须以 UTF-8 发出两者的字节。
+     * 只钉 stdout 时，JDK 9+ 的子进程 stderr 会退回平台编码（Windows 上是 GBK），
+     * 父进程按 UTF-8 解出来是一片 {@code ?}——子进程失败时唯一能查的产物
+     * （stderr 落盘文件）就变成了乱码。</p>
+     *
+     * <p>属性名的分工（本机 JDK 8 / JDK 21 实测，见 README「构建期编码」）：</p>
+     * <ul>
+     *   <li>{@code stdout.encoding} / {@code stderr.encoding}：JDK 19+ 认；JDK 8 会忽略（不报错）。</li>
+     *   <li>{@code sun.stdout.encoding} / {@code sun.stderr.encoding}：JDK 8 认；JDK 19+ 仍认。</li>
+     *   <li>{@code file.encoding}：两个代际都认；JDK 8 上它同时决定 {@code System.out/err} 的编码。</li>
+     * </ul>
+     * <p>三者并列为的是「哪一代 JDK 都至少有一条生效」，与 {@code .mvn/jvm.config} 用同一份清单。</p>
+     *
      * @return 命令行参数
      */
     private static List<String> command() {
         List<String> cmd = new ArrayList<String>();
         cmd.add(javaBinary());
-        cmd.add("-Dstdout.encoding=UTF-8");
-        cmd.add("-Dfile.encoding=UTF-8");
+        cmd.addAll(encodingFlags());
         cmd.add("-cp");
         cmd.add(classpath());
         cmd.add("demo.VerifyMain");
         return cmd;
+    }
+
+    /**
+     * 子进程 JVM 的编码属性清单。
+     *
+     * <p>抽成方法是为了让「实际发给子进程的属性」可被别处引用：断言只能对着
+     * 真正发出去的那份属性检查，否则断言与实现各写一份清单，改一处忘一处，
+     * 断言照样绿。</p>
+     *
+     * @return 编码属性（顺序即命令行顺序）
+     */
+    static List<String> encodingFlags() {
+        List<String> flags = new ArrayList<String>();
+        flags.add("-Dfile.encoding=UTF-8");
+        flags.add("-Dstdout.encoding=UTF-8");
+        flags.add("-Dstderr.encoding=UTF-8");
+        flags.add("-Dsun.stdout.encoding=UTF-8");
+        flags.add("-Dsun.stderr.encoding=UTF-8");
+        return flags;
     }
 
     /** 当前 JVM 的 java 可执行文件路径。 */
@@ -608,7 +720,7 @@ final class MySqlReportBaseline {
      *
      * @return classpath
      */
-    private static String classpath() {
+    static String classpath() {
         String real = System.getProperty("surefire.real.class.path");
         if (real != null && !real.trim().isEmpty()) {
             return real;
