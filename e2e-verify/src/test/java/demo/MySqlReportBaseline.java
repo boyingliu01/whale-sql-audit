@@ -98,7 +98,7 @@ final class MySqlReportBaseline {
     private static final String VERSION_PLACEHOLDER = "<VERSION>";
 
     /** 时间戳占位符（归一化后写入基线）。 */
-    private static final String TIMESTAMP_PLACEHOLDER = "HH:mm:ss.SSS ";
+    static final String TIMESTAMP_PLACEHOLDER = "HH:mm:ss.SSS ";
 
     private MySqlReportBaseline() {
     }
@@ -157,14 +157,16 @@ final class MySqlReportBaseline {
      *
      * @param target 目标文件
      * @param report 归一化后的报告文本
+     * @return 实际写入的路径（相对路径已按仓库根解析）
      */
-    static void writeBaseline(Path target, String report) throws IOException {
+    static Path writeBaseline(Path target, String report) throws IOException {
         Path resolved = resolveAgainstRepoRoot(target);
         Path parent = resolved.toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
         Files.write(resolved, report.getBytes(StandardCharsets.UTF_8));
+        return resolved;
     }
 
     /**
@@ -291,17 +293,23 @@ final class MySqlReportBaseline {
     private static List<String> collectLineDiffs(String[] e, String[] a) {
         List<String> diffs = new ArrayList<String>();
         int shown = 0;
+        int total = 0;
         int n = Math.max(e.length, a.length);
         for (int i = 0; i < n; i++) {
-            if (shown >= MAX_SHOWN_DIFFS) {
-                break;
-            }
             String le = lineAt(e, i, "<基线无此行>");
             String la = lineAt(a, i, "<实际无此行>");
             if (!le.equals(la)) {
-                shown++;
-                addDiffBlock(diffs, i + 1, le, la);
+                total++;
+                if (shown < MAX_SHOWN_DIFFS) {
+                    shown++;
+                    addDiffBlock(diffs, i + 1, le, la);
+                }
             }
+        }
+        if (total > shown) {
+            // 不写这一条，读者会把「展示的条数」误当成「差异的总数」，
+            // 于是以为只有 10 处差异，实际有 100 处。
+            diffs.add("其余 " + (total - shown) + " 处差异已省略（最多展示 " + MAX_SHOWN_DIFFS + " 处）");
         }
         return diffs;
     }
@@ -346,13 +354,47 @@ final class MySqlReportBaseline {
         int timeout = timeoutSeconds();
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
+            // 强杀之后必须再等一次，确认进程真的退出了：
+            // 否则子进程可能还在跑（占着端口、写同一个输出文件），
+            // 下一个用例启动时它还在，症状会跑到别处去。
+            process.waitFor(READER_JOIN_MILLIS, TimeUnit.MILLISECONDS);
             throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止");
         }
         outReader.join(READER_JOIN_MILLIS);
         errReader.join(READER_JOIN_MILLIS);
+        assertReadersFinished(outReader, errReader);
         return new RunResult(process.exitValue(),
                 text(outBuf),
-                text(errBuf) + readerNote(outReader, errReader));
+                text(errBuf));
+    }
+
+    /**
+     * 读取线程未在时限内结束就判失败。
+     *
+     * <p>截断的 stdout 与基线比对<b>没有意义</b>：差异清单会把「没读完」说成
+     * 「报告变了」，把一次读取超时伪装成一次行为回归。宁可让构建红，
+     * 也不要给出一个指错方向的失败理由。</p>
+     *
+     * @param outReader stdout 读取线程
+     * @param errReader stderr 读取线程
+     */
+    private static void assertReadersFinished(Thread outReader, Thread errReader) {
+        StringBuilder pending = new StringBuilder();
+        if (outReader.isAlive()) {
+            pending.append("stdout");
+        }
+        if (errReader.isAlive()) {
+            if (pending.length() > 0) {
+                pending.append("、");
+            }
+            pending.append("stderr");
+        }
+        if (pending.length() == 0) {
+            return;
+        }
+        throw new IllegalStateException("e2e MySQL 模式的输出读取未在 " + READER_JOIN_MILLIS
+                + "ms 内结束（未读完：" + pending + "），输出可能被截断；"
+                + "截断的输出与基线比对没有意义，故判失败。");
     }
 
     /**
@@ -382,14 +424,6 @@ final class MySqlReportBaseline {
         return thread;
     }
 
-    /** 读取线程超时未结束时，把「stderr 可能被截断」写进诊断文本。 */
-    private static String readerNote(Thread outReader, Thread errReader) {
-        if (!outReader.isAlive() && !errReader.isAlive()) {
-            return "";
-        }
-        return "[读取线程未在 " + READER_JOIN_MILLIS + "ms 内结束，输出可能不完整]";
-    }
-
     /**
      * 子进程超时秒数：默认 {@value #DEFAULT_TIMEOUT_SECONDS}，可用系统属性覆盖。
      *
@@ -400,7 +434,14 @@ final class MySqlReportBaseline {
         if (raw == null || raw.trim().isEmpty()) {
             return DEFAULT_TIMEOUT_SECONDS;
         }
-        int seconds = Integer.parseInt(raw.trim());
+        int seconds;
+        try {
+            seconds = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            // 不让它裸奔成 NumberFormatException：那是「值不对」的信号，
+            // 而裸奔的异常栈不会告诉使用者是哪个系统属性写错了。
+            throw new IllegalStateException(TIMEOUT_PROPERTY + " 必须是正整数，实际 " + raw, e);
+        }
         if (seconds <= 0) {
             throw new IllegalStateException(TIMEOUT_PROPERTY + " 必须为正整数，实际 " + raw);
         }
@@ -436,7 +477,9 @@ final class MySqlReportBaseline {
      *
      * <p>优先用 surefire 暴露的真实 classpath；退回 {@code java.class.path}
      * （surefire 默认以 manifest-only jar 启动，该 jar 的 manifest 里带 Class-Path，
-     * JVM 能据此解析出完整 classpath）。</p>
+     * JVM 能据此解析出完整 classpath）。两者都拿不到时<b>直接判失败</b>：
+     * 让子进程带着 {@code -cp null} 启动，失败会以「NoClassDefFoundError」的形式
+     * 出现在子进程的 stderr 里，与真正的原因隔了三层。</p>
      *
      * @return classpath
      */
@@ -445,7 +488,12 @@ final class MySqlReportBaseline {
         if (real != null && !real.trim().isEmpty()) {
             return real;
         }
-        return System.getProperty("java.class.path");
+        String fallback = System.getProperty("java.class.path");
+        if (fallback == null || fallback.trim().isEmpty()) {
+            throw new IllegalStateException("取不到子进程 classpath：surefire.real.class.path 与 "
+                    + "java.class.path 均为空，子进程将以 -cp null 启动并晦涩失败，故此处直接判失败。");
+        }
+        return fallback;
     }
 
     /**

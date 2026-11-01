@@ -1,0 +1,286 @@
+package io.github.boyingliu01.whaleaudit.attribution;
+
+// @no-test-required: 本文件自身即测试，无需配套测试类
+import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.SQLUtils;
+import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * MySQL 染色的<b>金样护栏</b>：把「MySQL 侧不随 PostgreSQL 锚点改动」这件事
+ * 固化成一张可逐行核对的矩阵（E-01）。
+ *
+ * <h3>一、它防的是什么</h3>
+ * <p>PostgreSQL 走锚点语义（标记插在尾分号之前 / 尾部注释之前），
+ * MySQL/MariaDB 保持 0.6.x 的「追加到末尾」语义。这条方言门（{@code usesAnchoredSemantics}）
+ * 存在的唯一理由是 INV-1：既有方言发往数据库的 SQL 文本必须逐字不变。</p>
+ * <p>方言门一旦被误删，MySQL 用户拿到的 SQL 字节序列就会变——而这正是
+ * 「MySQL 零回归」这条发布硬约束要拦的事。本类就是拦它的护栏：
+ * 每种下游常见的 SQL 形态都锁死一份<b>逐字</b>期望值，
+ * 任何人把 MySQL 改到锚点语义，这些断言立刻变红。</p>
+ *
+ * <h3>二、矩阵覆盖了哪些形态</h3>
+ * <p>覆盖的是「SQL 尾部长什么样」这一维——标记落点只取决于尾部形态，
+ * 覆盖完整了，落点就没有未测的角落：</p>
+ * <ul>
+ *   <li>无尾饰 / 尾分号 / 尾行注释 / 尾块注释（单要素）；</li>
+ *   <li>尾分号 + 尾注释（双要素）；</li>
+ *   <li>分号出现在<b>字符串字面量</b> / <b>块注释</b> / <b>行注释</b>里
+ *       （分号是数据或装饰，不是语句分隔符）；</li>
+ *   <li>尾随空白（尾分号 + 空格、尾分号 + 尾注释 + 换行）。</li>
+ * </ul>
+ *
+ * <h3>三、每行锁住四件事</h3>
+ * <ol>
+ *   <li><b>逐字输出</b>：期望值写成字面量，不是用公式算出来的——
+ *       用公式就变成「实现自己证明自己」；</li>
+ *   <li><b>幂等</b>：染完再染一次，文本不变；</li>
+ *   <li><b>仍是单条语句</b>：Druid 解析出的语句数恒为 1；</li>
+ *   <li><b>方言门确实在分叉</b>：锚点会移位的形态上，MySQL 与 PG 的输出必须不同。</li>
+ * </ol>
+ *
+ * <h3>四、矩阵同时暴露了一个已知缺陷</h3>
+ * <p>标记「追加到末尾」在<b>尾部是行注释</b>时会落在行注释内部：
+ * 数据库侧（慢日志）根本看不到归因，表现为「配了染色但慢日志里找不到标记」。
+ * 这是已登记的缺陷（仓库 issue #15），修复它属于 0.6.x 行为变更，需独立变更评审。
+ * 本类把该事实<b>显式断言出来</b>（{@code swallowedByLineComment} 列），
+ * 而不是让它藏在一句「标记拼在末尾」的描述里：将来修它时，
+ * 这几行断言会一起变红，改动因此是显式且可评审的。</p>
+ */
+@DisplayName("MySQL 染色金样矩阵（E-01：锚点改动不得影响既有方言）")
+class MySqlMarkingGoldenTest {
+
+    private static final Attribution DAO = Attribution.of("com.x.OrderDao", "findByUser");
+
+    /** 本工具注入的标记全文。 */
+    private static final String MARK = "/* whaleAudit: com.x.OrderDao#findByUser */";
+
+    private static SqlMarking mysqlMarking() {
+        return new SqlMarking(true, false,
+                Collections.singletonList(DbType.mysql), 200, null);
+    }
+
+    private static SqlMarking pgMarking() {
+        return new SqlMarking(true, false,
+                Collections.singletonList(DbType.postgresql), 200, null);
+    }
+
+    /** 覆盖矩阵：尾部形态 × MySQL 逐字期望输出。 */
+    private static List<Row> matrix() {
+        return Arrays.asList(
+                new Row("无尾饰",
+                        "SELECT id FROM orders",
+                        "SELECT id FROM orders WHERE user_id = ?",
+                        "SELECT id FROM orders" + MARK,
+                        false, false),
+                new Row("尾分号",
+                        "SELECT id FROM orders;",
+                        "SELECT id FROM orders WHERE user_id = ?;",
+                        "SELECT id FROM orders;" + MARK,
+                        true, false),
+                new Row("尾行注释",
+                        "SELECT id FROM orders -- note",
+                        "SELECT id FROM orders WHERE user_id = ? -- note",
+                        "SELECT id FROM orders -- note" + MARK,
+                        true, true),
+                new Row("尾块注释",
+                        "SELECT id FROM orders /* c */",
+                        "SELECT id FROM orders WHERE user_id = ? /* c */",
+                        "SELECT id FROM orders /* c */" + MARK,
+                        true, false),
+                new Row("尾分号 + 尾行注释",
+                        "SELECT id FROM orders; -- note",
+                        "SELECT id FROM orders WHERE user_id = ?; -- note",
+                        "SELECT id FROM orders; -- note" + MARK,
+                        true, true),
+                new Row("尾分号 + 尾块注释",
+                        "SELECT id FROM orders; /* c */",
+                        "SELECT id FROM orders WHERE user_id = ?; /* c */",
+                        "SELECT id FROM orders; /* c */" + MARK,
+                        true, false),
+                new Row("分号在字符串字面量里",
+                        "SELECT ';' FROM orders",
+                        "SELECT ';' FROM orders WHERE user_id = ?",
+                        "SELECT ';' FROM orders" + MARK,
+                        false, false),
+                new Row("分号在块注释里",
+                        "SELECT id FROM orders /* ; */",
+                        "SELECT id FROM orders WHERE user_id = ? /* ; */",
+                        "SELECT id FROM orders /* ; */" + MARK,
+                        true, false),
+                new Row("分号在行注释里",
+                        "SELECT id FROM orders -- ;",
+                        "SELECT id FROM orders WHERE user_id = ? -- ;",
+                        "SELECT id FROM orders -- ;" + MARK,
+                        true, true),
+                new Row("尾分号 + 尾随空白",
+                        "SELECT id FROM orders;  ",
+                        "SELECT id FROM orders WHERE user_id = ?;  ",
+                        "SELECT id FROM orders;  " + MARK,
+                        true, false),
+                new Row("尾分号 + 尾注释 + 换行",
+                        "SELECT id FROM orders; -- note\n",
+                        "SELECT id FROM orders WHERE user_id = ?; -- note\n",
+                        "SELECT id FROM orders; -- note\n" + MARK,
+                        true, false));
+    }
+
+    @Test
+    @DisplayName("MySQL 侧输出逐字等于金样（标记恒追加在末尾）")
+    void mysqlOutputMatchesGolden() {
+        for (Row row : matrix()) {
+            assertThat(mysqlMarking().apply(row.sql, DAO, DbType.mysql))
+                    .as("MySQL 染色输出（形态：%s）", row.shape)
+                    .isEqualTo(row.expected);
+        }
+    }
+
+    @Test
+    @DisplayName("MySQL 侧染色幂等：再染一次文本不变")
+    void mysqlMarkingIsIdempotent() {
+        for (Row row : matrix()) {
+            SqlMarking marking = mysqlMarking();
+            String once = marking.apply(row.sql, DAO, DbType.mysql);
+            assertThat(marking.apply(once, DAO, DbType.mysql))
+                    .as("MySQL 染色幂等（形态：%s）", row.shape)
+                    .isEqualTo(once);
+        }
+    }
+
+    @Test
+    @DisplayName("MySQL 侧染色后仍是单条语句")
+    void mysqlMarkedSqlIsStillOneStatement() {
+        for (Row row : matrix()) {
+            String marked = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
+            assertThat(SQLUtils.parseStatements(marked, DbType.mysql))
+                    .as("染色后应是单条语句（形态：%s）", row.shape)
+                    .hasSize(1);
+        }
+    }
+
+    /**
+     * 方言门真的在起作用：凡锚点规则会把标记放到别处的形态，
+     * MySQL 与 PG 的输出必须<b>不同</b>。
+     *
+     * <p>这一条是整个护栏的关键。若两者输出相同，就说明「MySQL 保持旧语义」
+     * 这件事没有被真正锁住——将来有人把方言门删掉、把锚点语义全局打开，
+     * 前面几条断言里至少有一半仍然会绿。</p>
+     */
+    @Test
+    @DisplayName("方言门在起作用：锚点会移位的形态上 MySQL 与 PG 输出不同")
+    void dialectGateActuallyDiverges() {
+        for (Row row : matrix()) {
+            String mysqlOut = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
+            String pgOut = pgMarking().apply(row.sql, DAO, DbType.postgresql);
+            assertThat(mysqlOut.equals(pgOut))
+                    .as("形态「%s」：锚点是否移位（true=MySQL 与 PG 输出应不同）", row.shape)
+                    .isEqualTo(!row.anchorMoves);
+        }
+    }
+
+    /**
+     * 尾部是行注释时，标记落在注释内部——数据库侧看不到归因。
+     *
+     * <p>这是已登记的缺陷（仓库 issue #15），本断言把它<b>钉成事实</b>而不是留在描述里：
+     * 将来修它时这几行会变红，改动因此是显式且可评审的。</p>
+     *
+     * <p>判定口径：标记恒在文本末尾，故它落在<b>最后一行</b>；
+     * 若最后一行在标记之前出现 {@code --}，标记就在该行注释内部。
+     * 本矩阵中的形态都不含字符串字面量里的 {@code --}，该口径在其上无歧义。</p>
+     */
+    @Test
+    @DisplayName("尾部行注释会吞掉标记（已知缺陷 #15，事实被钉住）")
+    void trailingLineCommentSwallowsMarker() {
+        for (Row row : matrix()) {
+            String marked = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
+            String lastLine = marked.substring(marked.lastIndexOf('\n') + 1);
+            int dash = lastLine.indexOf("--");
+            int marker = lastLine.indexOf(MARK);
+            boolean swallowed = dash >= 0 && marker > dash;
+            assertThat(swallowed)
+                    .as("标记是否落在尾部行注释内（形态：%s）", row.shape)
+                    .isEqualTo(row.swallowedByLineComment);
+        }
+    }
+
+    @Test
+    @DisplayName("MySQL 侧染色不改变指纹（带参数形态：参数化输出重打时尾注释被丢弃）")
+    void mysqlMarkingKeepsFingerprint() {
+        for (Row row : matrix()) {
+            String marked = mysqlMarking().apply(row.paramSql, DAO, DbType.mysql);
+            assertThat(stripWhitespace(SqlFingerprints.parameterize(marked, DbType.mysql)))
+                    .as("MySQL 染色后指纹不变（形态：%s）", row.shape)
+                    .isEqualTo(stripWhitespace(SqlFingerprints.parameterize(row.paramSql, DbType.mysql)));
+        }
+    }
+
+    /**
+     * 无参数 SQL 的「指纹」是<b>原文</b>，因此标记会出现在里面。
+     *
+     * <p>这不是缺陷，但必须写下来，否则将来看到「指纹里有 whaleAudit」会误判为回归。
+     * 真实链路上指纹<b>先于</b>染色计算（{@code audit(sql)} 在 {@code applyMarking(sql)} 之前，
+     * 且染色结果只流向 {@code chain}、不回流到审计判定），所以对外可见的指纹永远来自原始 SQL。
+     * 本断言把这条前提固定下来：一旦有人把染色挪到 audit 之前，
+     * 这里与 {@code SqlMarkingTest} 的对应用例会一起报警。</p>
+     */
+    @Test
+    @DisplayName("无参数 SQL 的指纹是原文（真实链路上指纹先于染色计算）")
+    void fingerprintOfUnparameterizedSqlIsTheRawText() {
+        String sql = "SELECT id FROM orders";
+        String marked = mysqlMarking().apply(sql, DAO, DbType.mysql);
+
+        assertThat(SqlFingerprints.parameterize(sql, DbType.mysql))
+                .as("无参数 SQL 的参数化输出就是原文")
+                .isEqualTo(sql);
+        assertThat(SqlFingerprints.parameterize(marked, DbType.mysql))
+                .as("染色后的原文里带着标记，这正是「指纹必须先算」的由来")
+                .contains(MARK);
+    }
+
+    /** 去掉所有空白，用于比较指纹的语义等价性（Druid 的 parameterize 输出带格式化换行）。 */
+    private static String stripWhitespace(String s) {
+        return s == null ? null : s.replaceAll("\\s+", "");
+    }
+
+    /**
+     * 矩阵的一行。
+     *
+     * <p>{@code expected} 是<b>字面量</b>，不是公式：MySQL 的期望输出恒为「原文 + 标记」，
+     * 但把它写成公式就等于让实现自己证明实现——公式写错时，期望值跟着错，断言照样绿。</p>
+     *
+     * <p>{@code paramSql} 是<b>同一种尾部形态</b>但带参数占位符的版本。
+     * 指纹断言只在它上面做，原因见
+     * {@link #fingerprintOfUnparameterizedSqlIsTheRawText()}。</p>
+     */
+    private static final class Row {
+        /** 形态名（用于断言失败时定位）。 */
+        final String shape;
+        /** 原始 SQL（真实下游形态）。 */
+        final String sql;
+        /** 同一尾部形态、额外带参数占位符的 SQL（指纹断言用）。 */
+        final String paramSql;
+        /** MySQL 侧的逐字期望输出。 */
+        final String expected;
+        /** PG 的锚点规则是否会把标记放到别处（false=两者落点相同）。 */
+        final boolean anchorMoves;
+        /** 标记是否落在尾部行注释内部（数据库侧看不到归因）。 */
+        final boolean swallowedByLineComment;
+
+        Row(String shape, String sql, String paramSql, String expected,
+                boolean anchorMoves, boolean swallowedByLineComment) {
+            this.shape = shape;
+            this.sql = sql;
+            this.paramSql = paramSql;
+            this.expected = expected;
+            this.anchorMoves = anchorMoves;
+            this.swallowedByLineComment = swallowedByLineComment;
+        }
+    }
+}
