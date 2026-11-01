@@ -83,6 +83,17 @@
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
         </dependency>
+
+        <!--
+          SpotBugs 注解（@SuppressFBWarnings），provided：编译期可见、不进运行时。
+          基线采集用子进程跑验证程序，ProcessBuilder 的命令表由系统属性拼成，
+          SpotBugs 的 COMMAND_INJECTION 检测器无法据此判定「无外部输入」，需显式压制。
+        -->
+        <dependency>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-annotations</artifactId>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 
     <build>
