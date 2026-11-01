@@ -117,7 +117,7 @@ WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中�
   用例总数 16：放行 14 / 阻断 2 / 意外异常 0
 
   结果：全部用例符合期望 ✅
-    - 9 条规则全部命中（baseline 阶段均放行且产出告警）
+    - 8 条规则全部命中（baseline 阶段均放行且产出告警；WH009 需真机执行计划，见下方局限）
     - WH001 在 enforced 阶段真实阻断（vendorCode=93001）
     - 合规写法零告警、零阻断（无误报）
     - 执行计划采集链路跑通（Sampled > 0）

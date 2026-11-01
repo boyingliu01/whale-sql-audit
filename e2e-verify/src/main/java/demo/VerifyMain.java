@@ -51,6 +51,19 @@ public final class VerifyMain {
         "WH001", "WH002", "WH004", "WH005", "WH006", "WH007", "WH008"};
 
     /**
+     * MySQL 模式期望命中的规则集合。
+     *
+     * <p><b>不含 WH009</b>：它要靠真实 MySQL 的执行计划判定，而本程序跑在
+     * H2(MODE=MySQL) 上，只能给出「执行计划采集链路通不通」，给不出「是不是全表扫」。</p>
+     *
+     * <p>汇总行里的规则条数<b>从这份集合派生</b>，不另写一个字面量：
+     * 两处数字一旦各写各的，报告就会自己跟自己打架——正文列 8 条、汇总说 9 条，
+     * 读者会以为 9 条规则都验证过了（仓库 issue #24）。</p>
+     */
+    private static final String[] MYSQL_EXPECTED_RULES = {
+        "WH001", "WH002", "WH003", "WH004", "WH005", "WH006", "WH007", "WH008"};
+
+    /**
      * 被测版本标识（banner 行）。
      *
      * <p><b>唯一一处「MySQL 报告逐字不变」的豁免</b>：banner 里的版本号必然随版本变，
@@ -250,13 +263,16 @@ public final class VerifyMain {
     /** 成功结论的逐条说明（MySQL 模式的文字与既有报告逐字一致）。 */
     private static void printSuccessDetail(Mode mode) {
         if (mode == Mode.PG) {
-            out("    - PG 方言下 7 条规则全部命中（WH003 除外：PG 语法不允许无 ON 的 JOIN）");
+            out("    - PG 方言下 " + PG_EXPECTED_RULES.length
+                    + " 条规则全部命中（WH003 除外：PG 语法不允许无 ON 的 JOIN）");
             out("    - WH001 在 enforced 阶段真实阻断（vendorCode=93001）");
             out("    - 合规写法零告警、零阻断（无误报）");
             out("    - PG 采集链路真实尝试 EXPLAIN (FORMAT JSON)，失败被诚实计数（业务 SQL 照常成功）");
             return;
         }
-        out("    - 9 条规则全部命中（baseline 阶段均放行且产出告警）");
+        out("    - " + MYSQL_EXPECTED_RULES.length
+                + " 条规则全部命中（baseline 阶段均放行且产出告警；"
+                + "WH009 需真机执行计划，见下方局限）");
         out("    - WH001 在 enforced 阶段真实阻断（vendorCode=93001）");
         out("    - 合规写法零告警、零阻断（无误报）");
         out("    - 执行计划采集链路跑通（Sampled > 0）");
@@ -462,12 +478,11 @@ public final class VerifyMain {
         run("WH006 函数包裹 WHERE 列", Expect.ALLOW, () -> dao.findByDateIgnoringIndex("2026-01-01").size());
         run("WH007 IN 子查询", Expect.ALLOW, () -> dao.findBySubQuery().size());
         run("WH008 OR 连接条件", Expect.ALLOW, () -> dao.findByOrCondition(1, 2).size());
-        assertRulesFired(new String[]{"WH001", "WH002", "WH003", "WH004", "WH005", "WH006", "WH007", "WH008"},
-                "每条规则都命中");
+        assertRulesFired(MYSQL_EXPECTED_RULES, "每条规则都命中");
     }
 
     /**
-     * 断言本轮确实产出了违规观测。
+     * 断言本轮确实产出了违规观测，且观测集合与期望集合<b>完全一致</b>。
      *
      * <p><b>为什么必须有这条断言</b>：只看「放行」是不够的。放行只说明 SQL 跑通了，
      * 不说明规则看见了它。开发本程序时就踩过一次：把 WH004 的样本从字面量 LIKE
@@ -477,6 +492,12 @@ public final class VerifyMain {
      *
      * <p>依据取 JMX 的 {@code TotalEvaluations}：它是规则评估的真实计数，
      * 不依赖日志级别（日志可能被配置关掉，指标不会）。</p>
+     *
+     * <p><b>为什么还要查「多出来的规则」</b>：正文打印的条数取自实际观测集合，
+     * 汇总行打印的条数取自期望集合。两者各写各的时，报告会自己跟自己打架
+     * （正文列 8 条、汇总说 9 条），读者会以为多出来的那条也验证过了
+     * （仓库 issue #24）。把「期望集合 == 观测集合」钉成断言，
+     * 两处数字就不可能再分叉——分叉时这条断言先红。</p>
      *
      * @param expectedRules 期望命中的规则 ID
      * @param assertionName 断言名（进汇总的失败清单）
@@ -489,14 +510,31 @@ public final class VerifyMain {
                 missing.add(r);
             }
         }
-        boolean ok = missing.isEmpty();
+        List<String> unexpected = new ArrayList<String>();
+        for (String r : fired) {
+            if (!contains(expectedRules, r)) {
+                unexpected.add(r);
+            }
+        }
+        boolean ok = missing.isEmpty() && unexpected.isEmpty();
         out("");
         outf("  %-8s %-32s %s%n",
                 ok ? "[通过]" : "[失败!]",
                 assertionName,
                 ok ? "已观测到 " + fired.size() + " 条规则：" + joinSorted(fired)
-                   : "以下规则未被观测到（样本失效）：" + missing);
+                   : "以下规则未被观测到（样本失效）：" + missing
+                     + "；以下规则被观测到但不在期望集合内：" + unexpected);
         AGGREGATOR.recordAssertion(assertionName, ok);
+    }
+
+    /** 期望规则集合里是否含有该规则 ID。 */
+    private static boolean contains(String[] expectedRules, String ruleId) {
+        for (String r : expectedRules) {
+            if (r.equals(ruleId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String joinSorted(Set<String> ids) {

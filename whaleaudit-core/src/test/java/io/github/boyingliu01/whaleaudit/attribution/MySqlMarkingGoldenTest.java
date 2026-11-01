@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,8 +37,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       （分号是数据或装饰，不是语句分隔符）；</li>
  *   <li>尾随空白（尾分号 + 空格、尾分号 + 尾注释 + 换行）；</li>
  *   <li>尾块注释内含 {@code --}（块注释里的 {@code --} 不是行注释）；</li>
- *   <li>多行 SQL（标记落在<b>整个文本</b>末尾，不是最后一行末尾）。</li>
+ *   <li>多行 SQL（标记落在<b>整个文本</b>末尾，不是最后一行末尾）；
+ *       尾分号 + 尾块注释 + 换行；多行 SQL + 尾分号。</li>
  * </ul>
+ *
+ * <p>另有两类形态<b>不进矩阵</b>，各有理由：
+ * {@code #} 行注释是 MySQL 专有（PostgreSQL 里它根本不是注释，同一形态两侧不可比），
+ * 单独一条用例覆盖；{@code --x}（{@code --} 后不跟空白）在 MySQL 里是减号减号，
+ * 属于判定口径本身的用例，不属于落点矩阵。</p>
  *
  * <h3>三、每行锁住四件事</h3>
  * <ol>
@@ -145,7 +152,17 @@ class MySqlMarkingGoldenTest {
                         "SELECT id\nFROM orders",
                         "SELECT id\nFROM orders WHERE user_id = ?",
                         "SELECT id\nFROM orders" + MARK,
-                        false, false));
+                        false, false),
+                new Row("尾分号 + 尾块注释 + 换行",
+                        "SELECT id FROM orders; /* c */\n",
+                        "SELECT id FROM orders WHERE user_id = ?; /* c */\n",
+                        "SELECT id FROM orders; /* c */\n" + MARK,
+                        true, false),
+                new Row("多行 SQL + 尾分号",
+                        "SELECT id\nFROM orders;",
+                        "SELECT id\nFROM orders WHERE user_id = ?;",
+                        "SELECT id\nFROM orders;" + MARK,
+                        true, false));
     }
 
     @Test
@@ -228,7 +245,7 @@ class MySqlMarkingGoldenTest {
      * 标记是否落在行注释内部。
      *
      * <p>逐字符扫一遍标记之前的部分，跟踪「是否在块注释里」「是否在字符串里」，
-     * 只有两者都不在时遇到的 {@code --} 才是行注释的起始。</p>
+     * 只有两者都不在时遇到的行注释起始符才算数。</p>
      *
      * @param lastLine 标记所在的最后一行
      * @return true=标记被行注释吞掉
@@ -244,31 +261,27 @@ class MySqlMarkingGoldenTest {
     /**
      * 扫描 {@code text} 的 {@code [0, limit)} 区间，看是否遇到行注释起始。
      *
-     * <p>块注释与字符串里的 {@code --} 都不是行注释，必须跳过；
-     * 块注释用 {@code indexOf} 整段跳过，而不是逐字符找闭合标记。</p>
+     * <p><b>按 MySQL 的真实语法判定</b>，而不是按「看起来像注释」：
+     * <ul>
+     *   <li>行注释起始符有<b>两个</b>：{@code --} 与 {@code #}。只认 {@code --}
+     *       会把 {@code # note} 形态判成「没被吞」，给出假绿；</li>
+     *   <li>{@code --} <b>必须跟空白或控制字符</b>才是注释：{@code a--b} 在 MySQL 里
+     *       是「a 减 (-b)」，不是注释。少了这条，{@code SELECT a--b} 会被误判成被吞；</li>
+     *   <li>块注释与引号串里的 {@code --} / {@code #} 都不是行注释。</li>
+     * </ul></p>
      *
      * @param text  待扫描文本
      * @param limit 扫描区间的结束下标（不含）
      * @return true=遇到行注释起始
      */
     private static boolean scanForLineComment(String text, int limit) {
-        boolean inBlockComment = false;
-        boolean inString = false;
         int i = 0;
         while (i < limit) {
             char c = text.charAt(i);
-            if (inBlockComment) {
+            if (isBlockCommentStart(text, i)) {
                 i = skipBlockComment(text, i);
-                inBlockComment = false;
-            } else if (inString) {
-                inString = c != '\'';
-                i++;
-            } else if (isBlockCommentStart(text, i)) {
-                inBlockComment = true;
-                i += 2;
-            } else if (c == '\'') {
-                inString = true;
-                i++;
+            } else if (isQuoteChar(c)) {
+                i = skipQuoted(text, i, c);
             } else if (isLineCommentStart(text, i)) {
                 return true;
             } else {
@@ -289,9 +302,68 @@ class MySqlMarkingGoldenTest {
         return text.charAt(i) == '/' && i + 1 < text.length() && text.charAt(i + 1) == '*';
     }
 
-    /** {@code i} 处是否为行注释起始 {@code --}。 */
+    /**
+     * {@code i} 处是否为行注释起始。
+     *
+     * <p>MySQL 的规则：{@code #} 直接起始行注释；{@code --} 需要后面跟空白或控制字符。
+     * 文本以 {@code --} 结束时同样算注释——其后已无内容可解析。</p>
+     *
+     * @param text 待扫描文本
+     * @param i    当前位置
+     * @return true=行注释起始
+     */
     private static boolean isLineCommentStart(String text, int i) {
-        return text.charAt(i) == '-' && i + 1 < text.length() && text.charAt(i + 1) == '-';
+        char c = text.charAt(i);
+        if (c == '#') {
+            return true;
+        }
+        if (c != '-' || i + 1 >= text.length() || text.charAt(i + 1) != '-') {
+            return false;
+        }
+        if (i + 2 >= text.length()) {
+            return true;
+        }
+        char next = text.charAt(i + 2);
+        return Character.isWhitespace(next) || next < 0x20 || next == 0x7F;
+    }
+
+    /** {@code i} 处是否为引号类字符（单引号串、双引号串、反引号标识符）。 */
+    private static boolean isQuoteChar(char c) {
+        return c == '\'' || c == '"' || c == '`';
+    }
+
+    /**
+     * 引号段：自 {@code i} 起跳过整段，返回其结束下标。
+     *
+     * <p>处理三种转义：反斜杠转义（{@code \'}）、双写引号（{@code ''}）。
+     * 反斜杠转义漏掉时，{@code 'it\'s -- x'} 里的字符串会被提前判成结束，
+     * 后面的 {@code --} 就会被误认成行注释起始。反引号标识符不支持反斜杠转义，
+     * 故按引号字符分别处理。</p>
+     *
+     * @param text  待扫描文本
+     * @param i     引号起始下标
+     * @param quote 引号字符
+     * @return 引号段的结束下标（不含）
+     */
+    private static int skipQuoted(String text, int i, char quote) {
+        int n = text.length();
+        int j = i + 1;
+        while (j < n) {
+            char c = text.charAt(j);
+            if (c == '\\' && quote != '`') {
+                j += 2;
+                continue;
+            }
+            if (c == quote) {
+                if (j + 1 < n && text.charAt(j + 1) == quote) {
+                    j += 2;
+                    continue;
+                }
+                return j + 1;
+            }
+            j++;
+        }
+        return n;
     }
 
     /**
@@ -330,14 +402,86 @@ class MySqlMarkingGoldenTest {
         }
     }
 
+    /**
+     * 方言门的<b>负向</b>边界：不在白名单里的方言不染色，SQL 逐字不变。
+     *
+     * <p>矩阵里的断言都只覆盖「MySQL 与 PG 两侧」，因此「白名单之外的方言」
+     * 这条边界在矩阵里是隐形的。而这条边界恰好是方言门最容易写歪的地方——
+     * 一旦写成「非 PG 即走旧语义」或「只排除 PG」，白名单就形同虚设：
+     * 任何方言都会被染色或被改写。这里用 Oracle 作为白名单外的样本把它钉死。</p>
+     */
+    @Test
+    @DisplayName("白名单外的方言不染色（SQL 逐字不变）")
+    void unsupportedDialectIsNotMarked() {
+        String sql = "SELECT id FROM orders";
+        SqlMarking mysqlOnly = new SqlMarking(true, false,
+                Collections.singletonList(DbType.mysql), 200, null);
+
+        assertThat(mysqlOnly.apply(sql, DAO, DbType.oracle))
+                .as("Oracle 不在白名单内，必须原样返回，不得被追加标记")
+                .isEqualTo(sql);
+        assertThat(mysqlOnly.apply(sql, DAO, null))
+                .as("方言为 null 时同样不染色")
+                .isEqualTo(sql);
+    }
+
+    /**
+     * MySQL 的 {@code #} 也是行注释起始符，标记同样会被它吞掉。
+     *
+     * <p>矩阵里不能放这一行：{@code #} 在 PostgreSQL 里根本不是注释，
+     * 同一形态在两个方言上的行为本就不可比，放在共享矩阵里只会制造假红。
+     * 故单列一条 MySQL 专有用例。</p>
+     */
+    @Test
+    @DisplayName("MySQL 的 # 行注释同样会吞掉标记（已知缺陷 #15，MySQL 专有形态）")
+    void mysqlHashLineCommentSwallowsMarker() {
+        String sql = "SELECT id FROM orders # note";
+        String marked = mysqlMarking().apply(sql, DAO, DbType.mysql);
+
+        assertThat(marked)
+                .as("MySQL 侧标记恒追加在末尾")
+                .isEqualTo(sql + MARK);
+        assertThat(markerIsInsideLineComment(marked.substring(marked.lastIndexOf('\n') + 1)))
+                .as("# 是行注释起始符，标记落在它内部")
+                .isTrue();
+    }
+
+    /**
+     * {@code --} 后面必须跟空白才是行注释，否则是减号减号。
+     *
+     * <p>这条守的是判定口径本身：MySQL 里 {@code SELECT a--b} 是「a 减 (-b)」，
+     * 不是注释。按「看到 -- 就是注释」的粗口径去判，会把这种形态误报成
+     * 「标记被吞」，让已知缺陷的边界被夸大。</p>
+     */
+    @Test
+    @DisplayName("MySQL 的 -- 后须跟空白才算行注释（--x 是减号减号）")
+    void mysqlDashDashRequiresTrailingWhitespace() {
+        assertThat(markerIsInsideLineComment("SELECT a--b " + MARK))
+                .as("-- 后紧跟非空白，不是行注释，标记没被吞")
+                .isFalse();
+        assertThat(markerIsInsideLineComment("SELECT a-- b " + MARK))
+                .as("-- 后跟空白，是行注释，标记被吞")
+                .isTrue();
+    }
+
     @Test
     @DisplayName("MySQL 侧染色不改变指纹（带参数形态：参数化输出重打时尾注释被丢弃）")
     void mysqlMarkingKeepsFingerprint() {
         for (Row row : matrix()) {
             String marked = mysqlMarking().apply(row.paramSql, DAO, DbType.mysql);
-            assertThat(stripWhitespace(SqlFingerprints.parameterize(marked, DbType.mysql)))
+            String markedFingerprint = SqlFingerprints.parameterize(marked, DbType.mysql);
+            String plainFingerprint = SqlFingerprints.parameterize(row.paramSql, DbType.mysql);
+            // 两份指纹都必须是非 null：null == null 的比较恒成立，
+            // 指纹计算失败会被这条断言静默放过（假绿路径）。
+            assertThat(markedFingerprint)
+                    .as("染色后的参数化指纹不得为 null（形态：%s）", row.shape)
+                    .isNotNull();
+            assertThat(plainFingerprint)
+                    .as("原始 SQL 的参数化指纹不得为 null（形态：%s）", row.shape)
+                    .isNotNull();
+            assertThat(stripWhitespace(markedFingerprint))
                     .as("MySQL 染色后指纹不变（形态：%s）", row.shape)
-                    .isEqualTo(stripWhitespace(SqlFingerprints.parameterize(row.paramSql, DbType.mysql)));
+                    .isEqualTo(stripWhitespace(plainFingerprint));
         }
     }
 
@@ -364,9 +508,14 @@ class MySqlMarkingGoldenTest {
                 .contains(MARK);
     }
 
-    /** 去掉所有空白，用于比较指纹的语义等价性（Druid 的 parameterize 输出带格式化换行）。 */
+    /**
+     * 去掉所有空白，用于比较指纹的语义等价性（Druid 的 parameterize 输出带格式化换行）。
+     *
+     * <p>入参为 null 时直接抛错：指纹为 null 意味着「指纹没算出来」，
+     * 那是个必须暴露的缺陷，不该被一句 {@code null == null} 静默放过。</p>
+     */
     private static String stripWhitespace(String s) {
-        return s == null ? null : s.replaceAll("\\s+", "");
+        return Objects.requireNonNull(s, "指纹不得为 null").replaceAll("\\s+", "");
     }
 
     /**
