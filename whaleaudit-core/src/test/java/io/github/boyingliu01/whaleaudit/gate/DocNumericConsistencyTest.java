@@ -88,6 +88,7 @@ class DocNumericConsistencyTest {
         ALLOWED_NOT_PROJECT_VERSION.add("1.7.36");   // SLF4J
         ALLOWED_NOT_PROJECT_VERSION.add("3.12.0");   // commons-lang3
         ALLOWED_NOT_PROJECT_VERSION.add("2.7.18");   // Spring Boot
+        ALLOWED_NOT_PROJECT_VERSION.add("0.8.12");   // JaCoCo（README 记录其在非 ASCII 路径下的静默失败行为）
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.4");    // 历史版本引用（"关闭 corroborate 后与 v0.3.4 一致"）
         ALLOWED_NOT_PROJECT_VERSION.add("0.1.0");    // 历史版本引用
         ALLOWED_NOT_PROJECT_VERSION.add("0.4.0");    // 历史版本引用（"0.4 新增能力"）

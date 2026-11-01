@@ -12,7 +12,8 @@
 #   - 维护责任：whaleaudit-core 模块 owner；reviewBy 到期前逐条复核（保留者更新 reviewBy，失效者删条目并移除源码标记）
 #   - file 路径为仓库根相对路径、正斜杠分隔（与 git ls-files 输出一致）
 #
-# 上次盘点：2026-10-13（NOPMD x26、@SuppressFBWarnings x12、-@cs x1，共 39 处）
+# 上次盘点：2026-11-02（NOPMD 标记 203 处、@SuppressFBWarnings 注解 108 处、-@cs 标记 6 处；
+#   清单条目共 326 条 —— 条目数多于标记数，因为数组形态的 @SuppressFBWarnings 一处覆盖多条规则）
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
   rule: "ParameterNumberCheck"
   reason: "保留 11 参公共构造器以兼容 0.1/0.2 API，builder 规划中"
@@ -1619,4 +1620,19 @@
 - file: "e2e-verify/src/test/java/demo/MySqlReportBaseline.java"
   rule: "COMMAND_INJECTION"
   reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入，路径含空格由参数列表语义天然正确处理。压制点见本文件 MySqlReportBaseline.runProgram 方法上的 @SuppressFBWarnings；命令表的三个来源见同文件 command()、javaBinary()、classpath() 三个方法。已评估改写方案：改写为「显式白名单校验 + 手工拼接命令行」并不能去掉告警（拼接字符串反而真的引入 shell 解析面与注入面），改写为「校验 java.home 与 classpath 必须是合法绝对路径」只是把告警搬家、并不降低风险，成本与收益不划算，故保留豁免"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "CloseResource"
+  reason: "该流由被测方法的旁路关流线程关闭（额度内放行），本用例只断言「close() 被调用」这一事实，不持有该流的所有权；关流线程的创建与配额正是本用例的被测对象"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "CloseResource"
+  reason: "该流由被测方法的旁路关流线程关闭（额度内放行），本用例只断言「close() 被调用」这一事实，不持有该流的所有权；关流线程的创建与配额正是本用例的被测对象"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "CloseResource"
+  reason: "该流被故意不关，用于断言「额度用尽即不再创建关流线程」：它从未被放行，因而不存在需要关闭的资源"
   reviewBy: "2027-11-02"

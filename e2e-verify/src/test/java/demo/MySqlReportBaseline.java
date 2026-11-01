@@ -10,6 +10,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -95,6 +96,26 @@ final class MySqlReportBaseline {
      * 能被唤醒了却没在这段时间里退出，就说明它真的停不下来，如实报出来。</p>
      */
     private static final long READER_WAKE_MILLIS = 200L;
+
+    /**
+     * 旁路关流线程的<b>硬上限</b>（进程级累计创建数）。
+     *
+     * <p>为什么需要上限：{@code close()} 在 JDK 进程流上可能<b>永久阻塞</b>（见
+     * {@link #closeAsync(InputStream)}），一次阻塞就留下一条永不退出的线程，
+     * 而那条线程还持有对应的 {@link InputStream}。没有上限时，线程与流的滞留量
+     * 随「关流次数」线性增长，最坏情况下是「每次关流都永久卡住」——
+     * 资源占用没有上界。</p>
+     *
+     * <p>取 8 的依据：一次 {@link #runProgram()} 最多发起 2 次旁路关流
+     * （stdout 与 stderr 各一次；超时、中断、读取线程未收尾三条路径互斥），
+     * 4 轮运行即达 8。因此 8 足以覆盖<b>正常的多轮</b>运行，
+     * 而真正的失控场景（每次关流都卡死）会在第 5 轮之前被上限挡住，
+     * 滞留的线程与流因此有界。</p>
+     */
+    private static final int MAX_ASYNC_CLOSERS = 8;
+
+    /** 进程级的旁路关流配额（累计创建数，硬上限 {@link #MAX_ASYNC_CLOSERS}）。 */
+    private static final CloserBudget ASYNC_CLOSERS = new CloserBudget(MAX_ASYNC_CLOSERS);
 
     /** 日志行时间戳前缀（logback pattern 的 {@code %d{HH:mm:ss.SSS}}）。 */
     private static final Pattern LOG_TIMESTAMP = Pattern.compile("^\\d{2}:\\d{2}:\\d{2}\\.\\d{3} ");
@@ -482,7 +503,8 @@ final class MySqlReportBaseline {
             String alive = stopReaders(process, outReader, errReader);
             throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止"
                     + (alive.isEmpty() ? ""
-                    : "（输出读取线程仍未停止：" + alive + "；读取线程是守护线程，不会阻止 JVM 退出）"));
+                    : "（输出读取线程仍未停止：" + alive + "；读取线程是守护线程，不会阻止 JVM 退出）")
+                    + asyncCloserCappedNote());
         }
         outReader.join(READER_JOIN_MILLIS);
         errReader.join(READER_JOIN_MILLIS);
@@ -566,10 +588,34 @@ final class MySqlReportBaseline {
      *
      * <p>旁路线程是守护线程：它自己卡在 close() 里也不会阻止 JVM 退出。</p>
      *
+     * <p><b>硬上限</b>：{@code close()} 可能<b>永久阻塞</b>，每一次阻塞都留下一条
+     * 永不退出的线程，而那条线程还持有对应的流。创建线程前先过
+     * {@link #MAX_ASYNC_CLOSERS}，超限则<b>不再创建</b>——宁可少关一个流，
+     * 也不能让滞留的线程与流没有上界。被拒绝的次数会被记下来，
+     * 并出现在失败理由里（见 {@link #asyncCloserCappedNote()}），
+     * 因此上限不会变成一个静默的行为差异。</p>
+     *
      * @param in 待关闭的流
      */
     private static void closeAsync(final InputStream in) {
+        closeAsync(in, ASYNC_CLOSERS);
+    }
+
+    /**
+     * 旁路关流（配额可指定）。
+     *
+     * <p>配额参数化的唯一目的是让上限<b>可被确定性地检验</b>：
+     * 单测可以用一个小额度直接驱动它，观察「第 N+1 次请求被拒绝」，
+     * 而不必真的把进程拖到上限、也不必靠等待真实线程来观察结果。</p>
+     *
+     * @param in 待关闭的流
+     * @param budget 关流配额
+     */
+    static void closeAsync(final InputStream in, CloserBudget budget) {
         if (in == null) {
+            return;
+        }
+        if (!budget.tryAcquire()) {
             return;
         }
         Thread closer = new Thread(new Runnable() {
@@ -582,8 +628,34 @@ final class MySqlReportBaseline {
         closer.start();
     }
 
-    /** 关闭一个流；关闭失败不改变失败理由（流已不可用正是我们想要的状态）。 */
-    private static void closeQuietly(InputStream in) {
+    /**
+     * 旁路关流因达到上限而被拒绝的情况（仅在发生过拒绝时才非空）。
+     *
+     * <p>拒绝意味着「有一个流没被尝试关闭」——这件事必须能被诊断到，
+     * 否则上限就成了一个只在源码里看得见的隐性截断。</p>
+     *
+     * @return 可直接附加到失败理由后面的说明；没发生过拒绝时为空串
+     */
+    private static String asyncCloserCappedNote() {
+        int refused = ASYNC_CLOSERS.refused();
+        if (refused == 0) {
+            return "";
+        }
+        return "；旁路关流线程已达硬上限 " + MAX_ASYNC_CLOSERS
+                + "（进程累计创建 " + ASYNC_CLOSERS.created() + " 个），"
+                + refused + " 次关流请求被拒绝";
+    }
+
+    /**
+     * 进程级关流配额（仅供测试读取其上限；配额本身仍是进程级共享的）。
+     *
+     * @return 进程级关流配额
+     */
+    static CloserBudget asyncCloserBudget() {
+        return ASYNC_CLOSERS;
+    }
+
+    /** 关闭一个流；关闭失败不改变失败理由（流已不可用正是我们想要的状态）。 */    private static void closeQuietly(InputStream in) {
         if (in == null) {
             return;
         }
@@ -639,7 +711,8 @@ final class MySqlReportBaseline {
         }
         throw new IllegalStateException("e2e MySQL 模式的输出读取未在 " + READER_JOIN_MILLIS
                 + "ms 内结束（未读完：" + pending + "），输出可能被截断；"
-                + "截断的输出与基线比对没有意义，故判失败。");
+                + "截断的输出与基线比对没有意义，故判失败。"
+                + asyncCloserCappedNote());
     }
 
     /**
@@ -852,6 +925,65 @@ final class MySqlReportBaseline {
             this.exitCode = exitCode;
             this.stdout = stdout;
             this.stderr = stderr;
+        }
+    }
+
+    /**
+     * 旁路关流线程的配额：累计已创建数 + 硬上限 + 被拒数。
+     *
+     * <p>把三件事收在一个对象里，是为了让「上限」成为一个<b>可被检验的事实</b>，
+     * 而不是一个散落在代码里的数字：单测构造一个小额度的实例即可确定性地
+     * 观察到「超出额度的那次请求被拒绝」，不需要真的把进程跑到上限。</p>
+     */
+    static final class CloserBudget {
+
+        /** 硬上限：本预算最多放行多少条旁路关流线程。 */
+        private final int limit;
+
+        /** 已放行的线程数。 */
+        private final AtomicInteger created = new AtomicInteger();
+
+        /** 因超出上限而被拒绝的次数。 */
+        private final AtomicInteger refused = new AtomicInteger();
+
+        CloserBudget(int limit) {
+            if (limit < 0) {
+                throw new IllegalArgumentException("关流配额不得为负，实际 " + limit);
+            }
+            this.limit = limit;
+        }
+
+        /**
+         * 申请一次关流配额。
+         *
+         * @return true 表示配额已获准（调用方应当创建线程）；false 表示已达上限
+         */
+        boolean tryAcquire() {
+            while (true) {
+                int current = created.get();
+                if (current >= limit) {
+                    refused.incrementAndGet();
+                    return false;
+                }
+                if (created.compareAndSet(current, current + 1)) {
+                    return true;
+                }
+            }
+        }
+
+        /** @return 硬上限 */
+        int limit() {
+            return limit;
+        }
+
+        /** @return 已放行的线程数 */
+        int created() {
+            return created.get();
+        }
+
+        /** @return 因超出上限而被拒绝的次数 */
+        int refused() {
+            return refused.get();
         }
     }
 }

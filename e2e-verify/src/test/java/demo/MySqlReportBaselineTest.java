@@ -3,12 +3,16 @@ package demo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -257,6 +261,40 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     }
 
     /**
+     * 幂等性还不够：真正要守住的是「<b>已经是归一化产物的文本</b>再归一化一次，
+     * 逐字不变」。
+     *
+     * <p>为什么这两件事不是同一条：上面那条 {@code normalizationIsIdempotent}
+     * 断言的是 {@code normalize(normalize(x)) == normalize(x)}——形式上的幂等。
+     * 而生产里被反复归一化的是<b>基线文件本身</b>，它已经是归一化产物，
+     * 里面装的是 {@code <VERSION>} 占位符而不是具体版本号。
+     * 「占位符形态的版本标识行」走的是 {@code VERSION_BANNER} 正则的另一个匹配形状，
+     * 上面那条断言<b>从未碰过它</b>。
+     *
+     * <p>这个缺口是实的：字节数口径标准要求复核者对同一份产物重复测量，
+     * 若占位符形态下归一化不是恒等（例如占位符被二次替换成别的形态），
+     * 那么「基线文件逐字相同」这条结论在占位符行上就不成立，
+     * 而复核者只会看到「差了几字节」而查不出原因。</p>
+     */
+    @Test
+    @DisplayName("已归一化的文本（含 <VERSION> 占位符）再归一化逐字不变")
+    void alreadyNormalizedTextIsUnchangedByNormalize() {
+        String[] alreadyNormalized = {
+            NORMALIZED_BANNER + "\n",
+            NORMALIZED_BANNER,
+            NORMALIZED_BANNER + "\n" + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志\n",
+            NORMALIZED_BANNER + "\n" + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志",
+            NORMALIZED_BANNER + "\n  缩进行\n" + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志\n",
+        };
+        for (String text : alreadyNormalized) {
+            assertThat(MySqlReportBaseline.normalize(text))
+                    .as("已归一化文本必须原样通过归一化，输入=%s",
+                            text.replace("\r", "\\r").replace("\n", "\\n"))
+                    .isEqualTo(text);
+        }
+    }
+
+    /**
      * 幂等性本身不够：把 {@code \r\n} 折叠成 {@code \n\n} 的归一化也是幂等的，
      * 但它是错的。因此这里把每种行尾形态的<b>具体期望值</b>写死，
      * 让「归一化把行尾改成了什么」有唯一答案。
@@ -496,6 +534,42 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     }
 
     /**
+     * 旁路关流线程必须有<b>硬上限</b>。
+     *
+     * <p>为什么这条不是可有可无：{@code close()} 在 JDK 进程流上可能<b>永久阻塞</b>
+     * （实测事实，见被测类的说明）。一次阻塞就留下一条永不退出的线程，
+     * 而那条线程还持有对应的流。没有上限时，滞留的线程与流随关流次数线性增长，
+     * 没有上界——最坏情况是「每次关流都永久卡住」，资源占用无界。</p>
+     *
+     * <p>用<b>小额度的配额</b>驱动，因此这条断言是确定性的：超出额度的那次请求
+     * 被同步拒绝，连线程都不会创建；不依赖任何线程调度上的运气。</p>
+     */
+    @Test
+    @DisplayName("旁路关流线程有硬上限：超出额度的关流不再创建线程")
+    void asyncCloserThreadsAreCapped() throws Exception {
+        MySqlReportBaseline.CloserBudget budget = new MySqlReportBaseline.CloserBudget(2);
+        CloseTrackingStream first = new CloseTrackingStream(); // NOPMD CloseResource 关流由被测方法的旁路关流线程负责
+        CloseTrackingStream second = new CloseTrackingStream(); // NOPMD CloseResource 关流由被测方法的旁路关流线程负责
+        CloseTrackingStream third = new CloseTrackingStream(); // NOPMD CloseResource 被故意不关，用于断言「额度用尽即不关流」
+
+        MySqlReportBaseline.closeAsync(first, budget);
+        MySqlReportBaseline.closeAsync(second, budget);
+        MySqlReportBaseline.closeAsync(third, budget);
+
+        assertThat(first.awaitClosed(2000L)).as("额度内的第一次关流必须被执行").isTrue();
+        assertThat(second.awaitClosed(2000L)).as("额度内的第二次关流必须被执行").isTrue();
+        assertThat(third.isCloseCalled())
+                .as("超出额度的关流不得再创建线程（被拒绝时那个流不会被关闭）")
+                .isFalse();
+        assertThat(budget.created()).as("放行的线程数不得超过额度").isEqualTo(2);
+        assertThat(budget.refused()).as("被拒绝的请求必须被计数，否则上限会变成静默截断").isEqualTo(1);
+
+        assertThat(MySqlReportBaseline.asyncCloserBudget().limit())
+                .as("生产配额的上限必须覆盖一次运行的最坏关流次数（stdout/stderr 各一次）")
+                .isGreaterThanOrEqualTo(2);
+    }
+
+    /**
      * 读失败必须以<b>读失败</b>的名义报出来，不能伪装成「报告变了」。
      *
      * <p>此前读取线程把失败原因写进 stdout 缓冲，那句文本会一路流进基线比对，
@@ -513,5 +587,42 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                 .hasMessageContaining("读取失败")
                 .hasMessageContaining("Stream closed")
                 .hasMessageNotContaining("报告变了");
+    }
+
+    /** 记录 {@code close()} 是否被调用、并可等待它发生的流。 */
+    private static final class CloseTrackingStream extends InputStream {
+
+        /** close() 被调用时计数归零的闸门。 */
+        private final CountDownLatch closed = new CountDownLatch(1);
+
+        /** close() 是否已被调用的标志。 */
+        private final AtomicBoolean closeCalled = new AtomicBoolean();
+
+        @Override
+        public int read() {
+            return -1;
+        }
+
+        @Override
+        public void close() {
+            closeCalled.set(true);
+            closed.countDown();
+        }
+
+        /**
+         * 等待 close() 被调用。
+         *
+         * @param millis 时限（毫秒）
+         * @return 是否在时限内等到
+         * @throws InterruptedException 被中断
+         */
+        boolean awaitClosed(long millis) throws InterruptedException {
+            return closed.await(millis, TimeUnit.MILLISECONDS);
+        }
+
+        /** @return close() 是否已被调用 */
+        boolean isCloseCalled() {
+            return closeCalled.get();
+        }
     }
 }
