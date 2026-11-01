@@ -125,4 +125,3 @@ WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中�
   局限：本程序跑在 H2(MODE=MySQL) 上，不验证「真实 MySQL 的
   执行计划判定」。WH009 / WH006 佐证需要真机数据，见
   docs/验证清单-真实MySQL-2026-10-22.md。
-
