@@ -3,6 +3,9 @@ package demo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 
@@ -47,7 +50,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         String current = MySqlReportBaseline.currentReport();
 
         if (regenerate != null && !regenerate.trim().isEmpty()) {
-            MySqlReportBaseline.writeBaseline(Paths.get(regenerate), current);
+            assertBaselineRegenerated(Paths.get(regenerate), current);
             return;
         }
 
@@ -62,11 +65,33 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                         MySqlReportBaseline.REGENERATE_PROPERTY)
                 .isEmpty();
 
-        // 时间戳占位符必须真的出现：logback 的 pattern 一旦变了（如带上日期），
+        // 时间戳必须真的被归一化掉：logback 的 pattern 一旦变了（如带上日期），
         // 归一化会静默失效，基线就会开始逐次假红。
+        // 这里断言的是「报告里不再残留任何真实时间戳」这条性质，而不是占位符的拼写——
+        // 占位符拼写属于实现细节，把它写进断言会让一次合法的 pattern 微调变成假红。
         assertThat(current)
                 .as("归一化后的报告里应含时间戳占位符，说明 logback pattern 未变")
-                .contains("HH:mm:ss.SSS ");
+                .contains(MySqlReportBaseline.TIMESTAMP_PLACEHOLDER);
+        assertThat(current.replace(MySqlReportBaseline.TIMESTAMP_PLACEHOLDER, ""))
+                .as("归一化后不应残留任何未归一化的真实时间戳")
+                .doesNotContainPattern("\\d{2}:\\d{2}:\\d{2}\\.\\d{3}");
+    }
+
+    /**
+     * 「重新生成基线」这条路径必须自证成功。
+     *
+     * <p>此前该分支写完文件就直接 {@code return}，没有任何断言：路径写错、
+     * 权限不足、写到别处，测试照样绿——而基线文件没更新这件事，
+     * 要等到下一次有人跑比对时才会暴露。生成路径与比对路径同等重要，
+     * 同样要有机器断言守着。</p>
+     */
+    private static void assertBaselineRegenerated(Path target, String expected) throws Exception {
+        Path written = MySqlReportBaseline.writeBaseline(target, expected);
+        assertThat(Files.exists(written)).as("重新生成后基线文件必须存在: %s", written).isTrue();
+        assertThat(Files.size(written)).as("重新生成的基线不得为空: %s", written).isPositive();
+        assertThat(new String(Files.readAllBytes(written), StandardCharsets.UTF_8))
+                .as("重新生成的基线必须与本次归一化结果逐字一致: %s", written)
+                .isEqualTo(expected);
     }
 
     @Test
@@ -120,6 +145,49 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         }
     }
 
+    /**
+     * 幂等性本身不够：把 {@code \r\n} 折叠成 {@code \n\n} 的归一化也是幂等的，
+     * 但它是错的。因此这里把每种行尾形态的<b>具体期望值</b>写死，
+     * 让「归一化把行尾改成了什么」有唯一答案。
+     */
+    @Test
+    @DisplayName("行尾归一化的具体结果：CRLF 与孤立 CR 都折成 LF，不多补也不删除")
+    void lineEndingsNormalizeToLfExactly() {
+        // logback 的 pattern 把时间戳打在行首，故时间戳占位符同样落在行首。
+        String logLine = "12:34:56.789 一行日志";
+
+        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n"))
+                .as("CRLF 折成单个 LF，末尾换行保留")
+                .isEqualTo(NORMALIZED_BANNER + "\n");
+        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r"))
+                .as("孤立 CR 折成单个 LF，末尾换行保留")
+                .isEqualTo(NORMALIZED_BANNER + "\n");
+        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine + "\r\n"))
+                .as("多行 CRLF 逐行折成 LF，不得多出空行")
+                .isEqualTo(NORMALIZED_BANNER + "\n"
+                        + MySqlReportBaseline.TIMESTAMP_PLACEHOLDER + "一行日志\n");
+        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine))
+                .as("无末尾换行时不得补换行")
+                .isEqualTo(NORMALIZED_BANNER + "\n"
+                        + MySqlReportBaseline.TIMESTAMP_PLACEHOLDER + "一行日志");
+    }
+
+    /**
+     * 时间戳归一化锚定在<b>行首</b>：缩进后的时间戳原样保留。
+     *
+     * <p>这条行为要钉死，否则两件事说不清：一是「时间戳正则到底匹配什么」，
+     * 二是「若 logback 改成缩进输出，归一化会不会静默失效」——
+     * 失效时基线比对会逐次假红（响亮地失败），而不是悄悄放过。</p>
+     */
+    @Test
+    @DisplayName("时间戳只归一化行首形态，缩进的时间戳原样保留")
+    void timestampNormalizationIsAnchoredAtLineStart() {
+        String indented = "  12:34:56.789 一行日志";
+
+        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\n" + indented + "\n"))
+                .isEqualTo(NORMALIZED_BANNER + "\n" + indented + "\n");
+    }
+
     @Test
     @DisplayName("末尾换行按原样保留：不多补也不删除")
     void trailingNewlineIsPreserved() {
@@ -155,5 +223,25 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("退出码非 0")
                 .hasMessageContaining("boom");
+    }
+
+    @Test
+    @DisplayName("差异超过展示上限时说明还剩多少处（展示数不等于总数）")
+    void diffOverflowIsAnnounced() {
+        StringBuilder expected = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
+        StringBuilder actual = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
+        for (int i = 0; i < 20; i++) {
+            expected.append("  第").append(i).append("行\n");
+            actual.append("  第").append(i).append("行（已被改动）\n");
+        }
+
+        List<String> diffs = MySqlReportBaseline.differences(
+                MySqlReportBaseline.normalize(expected.toString()),
+                MySqlReportBaseline.normalize(actual.toString()));
+
+        assertThat(diffs).isNotEmpty();
+        assertThat(String.join("\n", diffs))
+                .as("展示条数少于实际差异数时，必须说明省略了多少处")
+                .contains("其余");
     }
 }
