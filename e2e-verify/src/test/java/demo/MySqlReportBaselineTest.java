@@ -222,7 +222,74 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThatThrownBy(() -> MySqlReportBaseline.reportOf(failed))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("退出码非 0")
-                .hasMessageContaining("boom");
+                .hasMessageContaining("stderr 已落盘");
+    }
+
+    /**
+     * stderr 不进异常消息（HC-4）。
+     *
+     * <p>子进程失败时 H2 之类驱动会把出错的那条 SQL 打进 stderr。把它原样拼进
+     * 异常消息，就等于把它抄进了构建日志——HC-4 要求证据/日志不得含 SQL 文本。
+     * 因此消息里只说「已落盘到哪」，原文留在构建产物目录里。</p>
+     */
+    @Test
+    @DisplayName("stderr 原文不进异常消息（HC-4：日志不得含 SQL 文本）")
+    void stderrTextIsNotInlinedIntoTheFailureMessage() {
+        String sqlBearing = "org.h2.jdbc.JdbcSQLSyntaxErrorException: Syntax error in SQL statement "
+                + "\"UPDATE orders SET amount = 1\"";
+        MySqlReportBaseline.RunResult failed =
+                new MySqlReportBaseline.RunResult(1, "  忽略我\n", sqlBearing);
+
+        assertThatThrownBy(() -> MySqlReportBaseline.reportOf(failed))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageNotContaining("UPDATE orders SET amount = 1")
+                .hasMessageContaining("stderr 已落盘");
+    }
+
+    /**
+     * 报告必须逐次可复现，否则基线比对会随机假红。
+     *
+     * <p>基线里含 JMX 计数（Submitted / Sampled / CacheHits 等）。这些值若是
+     * 随环境波动的，AC-018 的逐字比对就会时而红时而绿——「假红」比「漏检」更致命，
+     * 因为它会让人习惯性忽略这条断言。本用例在同一 JVM 内连跑两次程序，
+     * 直接把「两次逐字一致」钉成机器事实，而不是靠人观察几次没漂就下结论。</p>
+     */
+    @Test
+    @DisplayName("同一 JVM 内连跑两次，归一化后的报告逐字一致（动态计数不得漂移）")
+    void reportIsDeterministicAcrossRuns() throws Exception {
+        String first = MySqlReportBaseline.currentReport();
+        String second = MySqlReportBaseline.currentReport();
+
+        assertThat(MySqlReportBaseline.differences(first, second))
+                .as("两次运行的归一化报告必须逐字一致；不一致说明报告里存在随环境波动的值，"
+                        + "AC-018 的逐字比对会随机假红")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("仓库根判定要求两个模块目录各带 pom.xml（同名空目录不算）")
+    void repoRootRequiresRealModules() throws Exception {
+        Path root = Files.createTempDirectory("repo-root-probe");
+        Path fake = root.resolve("fake");
+        Files.createDirectories(fake.resolve("e2e-verify"));
+        Files.createDirectories(fake.resolve("whaleaudit-core"));
+        assertThat(MySqlReportBaseline.looksLikeRepoRoot(fake))
+                .as("只有同名空目录时不得判为仓库根")
+                .isFalse();
+
+        Files.write(fake.resolve("e2e-verify").resolve("pom.xml"), "<project/>".getBytes(StandardCharsets.UTF_8));
+        Files.write(fake.resolve("whaleaudit-core").resolve("pom.xml"), "<project/>".getBytes(StandardCharsets.UTF_8));
+        assertThat(MySqlReportBaseline.looksLikeRepoRoot(fake))
+                .as("两个目录各带 pom.xml 时才算仓库根")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("待归一化文本为 null 时判失败，不裸奔成 NPE")
+    void nullInputIsRejected() {
+        assertThatThrownBy(() -> MySqlReportBaseline.normalize(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("null");
     }
 
     @Test

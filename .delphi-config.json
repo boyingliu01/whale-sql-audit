@@ -1,0 +1,37 @@
+{
+  "$comment": "本仓库的 Delphi 走查席位配置。key 只从环境变量读取，本文件不含密钥。whalecloud gpt-proxy 为 OpenAI 兼容接口（base_url + /chat/completions）。",
+  "active_profile": "whalecloud-mixed",
+  "profiles": {
+    "whalecloud-mixed": {
+      "providers": {
+        "whalecloud": {
+          "base_url": "https://lab.iwhalecloud.com/gpt-proxy",
+          "api_key_env": "OPENCODE_WHALECLOUD_API_KEY",
+          "api_key": "${OPENCODE_WHALECLOUD_API_KEY}"
+        }
+      },
+      "experts": {
+        "architecture": {
+          "provider": "whalecloud",
+          "model": "local-qwen3.5-122b-a10b",
+          "persona_file": "C:/Users/admin/.qoder/agents/delphi-architecture.md"
+        },
+        "technical": {
+          "provider": "whalecloud",
+          "model": "g-deepseek-flash",
+          "persona_file": "C:/Users/admin/.qoder/agents/delphi-technical.md"
+        },
+        "feasibility": {
+          "provider": "whalecloud",
+          "model": "local-qwen3.8-27b",
+          "persona_file": "C:/Users/admin/.qoder/agents/delphi-feasibility.md"
+        }
+      }
+    }
+  },
+  "consensus": {
+    "threshold_percent": 90,
+    "max_review_rounds": 5,
+    "distinct_models_required": true
+  }
+}
