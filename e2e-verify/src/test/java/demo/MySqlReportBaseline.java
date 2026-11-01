@@ -124,9 +124,33 @@ final class MySqlReportBaseline {
     static String reportOf(RunResult result) {
         if (result.exitCode != 0) {
             throw new IllegalStateException("e2e MySQL 模式退出码非 0（期望 0，实际 " + result.exitCode
-                    + "）。程序自身结论已是失败，报告比对无意义。stderr:\n" + result.stderr);
+                    + "）。程序自身结论已是失败，报告比对无意义。stderr 已落盘到 " + dumpStderr(result.stderr)
+                    + "（不在此复述：stderr 可能含 SQL 文本，复述会把它带进构建日志，违反 HC-4）。");
         }
         return normalize(result.stdout);
+    }
+
+    /**
+     * 把 stderr 落盘，返回落盘路径。
+     *
+     * <p>为什么要落盘而不是直接拼进异常消息：HC-4 要求证据/日志不得含 SQL 文本。
+     * 子进程失败时 H2 之类的驱动会把出错的那条 SQL 打进 stderr，把它原样复述进
+     * 异常消息，就等于把它抄进了构建日志。落盘到构建产物目录（不进版本库、
+     * 不进日志）既保住了排查所需的原文，又不让它流到日志里。</p>
+     *
+     * @param stderr 子进程 stderr 文本
+     * @return 落盘路径；落盘失败时返回一个说明性的占位串
+     */
+    private static String dumpStderr(String stderr) {
+        try {
+            Path dir = Paths.get("target");
+            Files.createDirectories(dir);
+            Path file = dir.resolve("e2e-mysql-stderr.log");
+            Files.write(file, (stderr == null ? "" : stderr).getBytes(StandardCharsets.UTF_8));
+            return file.toAbsolutePath().toString();
+        } catch (IOException e) {
+            return "<落盘失败：" + e + ">";
+        }
     }
 
     /**
@@ -191,14 +215,31 @@ final class MySqlReportBaseline {
         }
         Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
         while (dir != null) {
-            if (Files.isDirectory(dir.resolve("e2e-verify"))
-                    && Files.isDirectory(dir.resolve("whaleaudit-core"))) {
+            if (looksLikeRepoRoot(dir)) {
                 return dir.resolve(target);
             }
             dir = dir.getParent();
         }
-        throw new IllegalStateException("找不到仓库根（需同时含 e2e-verify 与 whaleaudit-core 两个模块目录），"
-                + "无法把相对路径 " + target + " 解析到仓库根；请改用绝对路径。");
+        throw new IllegalStateException("找不到仓库根（需同时含 e2e-verify 与 whaleaudit-core 两个模块目录，"
+                + "且各自带 pom.xml），无法把相对路径 " + target + " 解析到仓库根；请改用绝对路径。");
+    }
+
+    /**
+     * 仓库根的判定条件：两个模块目录存在<b>且各自带 pom.xml</b>。
+     *
+     * <p>只看目录名会被同名目录骗过去：在别的工程里恰好有 {@code e2e-verify/} 与
+     * {@code whaleaudit-core/} 两个同名空目录时，基线就会被写到那个工程的树里——
+     * 一次「生成成功」却什么也没提交到本仓库。补上 pom.xml 这一层，判定的是
+     * 「真是这两个 Maven 模块」，而不是「名字碰巧一样」。</p>
+     *
+     * @param dir 待判定的目录
+     * @return 是否为仓库根
+     */
+    static boolean looksLikeRepoRoot(Path dir) {
+        return Files.isDirectory(dir.resolve("e2e-verify"))
+                && Files.isRegularFile(dir.resolve("e2e-verify").resolve("pom.xml"))
+                && Files.isDirectory(dir.resolve("whaleaudit-core"))
+                && Files.isRegularFile(dir.resolve("whaleaudit-core").resolve("pom.xml"));
     }
 
     /**
@@ -208,6 +249,10 @@ final class MySqlReportBaseline {
      * @return 归一化后的文本
      */
     static String normalize(String raw) {
+        if (raw == null) {
+            throw new IllegalStateException("待归一化的文本为 null；"
+                    + "正常路径下 stdout 不会是 null（子进程已退出且读到了 EOF），出现 null 说明取输出的环节出了问题。");
+        }
         String unix = raw.replace("\r\n", "\n").replace('\r', '\n');
         boolean endsWithNewline = unix.endsWith("\n");
         String[] parts = unix.split("\n", -1);
