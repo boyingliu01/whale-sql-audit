@@ -162,6 +162,11 @@ final class MySqlReportBaseline {
     /**
      * 读出已提交的基线快照。
      *
+     * <p><b>UTF-8 BOM 会被剥掉</b>：Windows 上的编辑器保存文本文件时可能带上 BOM，
+     * 而 BOM 会让首行的版本标识行匹配不上 {@link #VERSION_BANNER}——失败信息会变成
+     * 「版本标识行命中数必须恰好为 1（实际 0）」，把一个字符的事故说成
+     * 「banner 被删或改名」，排查方向完全跑偏。剥掉它，基线文件用哪个编辑器改过都一样。</p>
+     *
      * @return 基线文本
      */
     static String baseline() throws IOException {
@@ -178,8 +183,18 @@ final class MySqlReportBaseline {
                 buf.write(chunk, 0, n);
                 n = in.read(chunk);
             }
-            return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+            return stripBom(new String(buf.toByteArray(), StandardCharsets.UTF_8));
         }
+    }
+
+    /** UTF-8 BOM 的 Unicode 码位。 */
+    private static final char BOM_CODE_POINT = 0xFEFF;
+
+    /** 剥掉文本开头的 UTF-8 BOM；没有 BOM 时原样返回。 */
+    static String stripBom(String text) {
+        return text != null && !text.isEmpty() && text.charAt(0) == BOM_CODE_POINT
+                ? text.substring(1)
+                : text;
     }
 
     /**

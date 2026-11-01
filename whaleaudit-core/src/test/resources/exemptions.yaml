@@ -1598,5 +1598,5 @@
 
 - file: "e2e-verify/src/test/java/demo/MySqlReportBaseline.java"
   rule: "COMMAND_INJECTION"
-  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入，路径含空格由参数列表语义天然正确处理。压制点见本文件 MySqlReportBaseline.runProgram 方法上的 @SuppressFBWarnings；命令表的三个来源见同文件 command()、javaBinary()、classpath() 三个方法"
+  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入，路径含空格由参数列表语义天然正确处理。压制点见本文件 MySqlReportBaseline.runProgram 方法上的 @SuppressFBWarnings；命令表的三个来源见同文件 command()、javaBinary()、classpath() 三个方法。已评估改写方案：改写为「显式白名单校验 + 手工拼接命令行」并不能去掉告警（拼接字符串反而真的引入 shell 解析面与注入面），改写为「校验 java.home 与 classpath 必须是合法绝对路径」只是把告警搬家、并不降低风险，成本与收益不划算，故保留豁免"
   reviewBy: "2027-11-02"

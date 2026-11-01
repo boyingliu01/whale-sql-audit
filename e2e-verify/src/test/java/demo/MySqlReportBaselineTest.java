@@ -9,9 +9,12 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * AC-018 的机器断言：MySQL 模式 stdout 与已提交基线逐字一致（L-11）。
@@ -43,6 +46,12 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
 
     /** 归一化后的版本标识行。 */
     private static final String NORMALIZED_BANNER = "  whaleAudit 真实场景验证 · 被测版本 <VERSION>";
+
+    /** 正文的规则观测行：条数 + 规则 ID 清单。 */
+    private static final Pattern OBSERVED_RULES = Pattern.compile("已观测到 (\\d+) 条规则：([A-Z0-9 ]+)$");
+
+    /** 汇总行的规则条数。 */
+    private static final Pattern SUMMARY_RULE_COUNT = Pattern.compile("^\\s*- (\\d+) 条规则全部命中");
 
     @Test
     @DisplayName("MySQL 模式 stdout 与已提交基线逐字一致（版本标识行除外）")
@@ -93,6 +102,74 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThat(new String(Files.readAllBytes(written), StandardCharsets.UTF_8))
                 .as("重新生成的基线必须与本次归一化结果逐字一致: %s", written)
                 .isEqualTo(expected);
+    }
+
+    /**
+     * 汇总行的规则条数必须与正文观测到的条数、列出的规则 ID 个数三者一致。
+     *
+     * <p><b>它拦的是什么</b>：同一份报告里，正文写「已观测到 8 条规则：WH001…WH008」，
+     * 汇总写「9 条规则全部命中」。两个数字各写各的时，报告自己跟自己打架——
+     * 读者会以为第 9 条规则也验证过了（仓库 issue #24）。基线比对只能发现
+     * 「报告变了」，发现不了「报告内部自相矛盾」：矛盾的报告照样能通过逐字比对。</p>
+     *
+     * <p>因此这条断言不看基线、不看历史，只看<b>本次报告内部三处数字是否自洽</b>。
+     * 任何一处把条数改成别的值，另外两处就会对不上。</p>
+     */
+    @Test
+    @DisplayName("汇总条数 = 正文观测条数 = 列出的规则 ID 个数（报告不得自相矛盾）")
+    void summaryRuleCountMatchesObservedRuleCount() throws Exception {
+        String report = MySqlReportBaseline.currentReport();
+
+        Integer observedCount = null;
+        Integer listedIdCount = null;
+        Integer summaryCount = null;
+        for (String line : report.split("\n", -1)) {
+            Matcher observed = OBSERVED_RULES.matcher(line);
+            if (observed.find()) {
+                observedCount = Integer.valueOf(observed.group(1));
+                listedIdCount = Integer.valueOf(observed.group(2).trim().split("\\s+").length);
+            }
+            Matcher summary = SUMMARY_RULE_COUNT.matcher(line);
+            if (summary.find()) {
+                summaryCount = Integer.valueOf(summary.group(1));
+            }
+        }
+
+        assertThat(observedCount).as("报告正文应给出「已观测到 N 条规则」").isNotNull();
+        assertThat(listedIdCount).as("报告正文应列出规则 ID 清单").isNotNull();
+        assertThat(summaryCount).as("报告汇总应给出规则条数").isNotNull();
+        assertThat(listedIdCount)
+                .as("正文列出的规则 ID 个数必须等于它自己声称的条数")
+                .isEqualTo(observedCount);
+        assertThat(summaryCount)
+                .as("汇总的规则条数必须等于正文观测到的条数")
+                .isEqualTo(observedCount);
+    }
+
+    /**
+     * 基线文件带 UTF-8 BOM 时必须能正常比对。
+     *
+     * <p>Windows 上的编辑器保存文本文件时可能带上 BOM。不剥它的话，BOM 会让首行的
+     * 版本标识行匹配不上，失败信息变成「版本标识行命中数必须恰好为 1（实际 0）」——
+     * 把一个字符的事故说成「banner 被删或改名」，排查方向完全跑偏。</p>
+     */
+    @Test
+    @DisplayName("基线带 UTF-8 BOM 时剥掉它，不影响版本标识行的识别")
+    void bomIsStrippedFromBaseline() {
+        String withBom = String.valueOf((char) 0xFEFF) + BANNER_PREFIX + "0.7.0\n";
+
+        assertThat(MySqlReportBaseline.stripBom(withBom))
+                .as("BOM 必须被剥掉")
+                .isEqualTo(BANNER_PREFIX + "0.7.0\n");
+        assertThat(MySqlReportBaseline.normalize(MySqlReportBaseline.stripBom(withBom)))
+                .as("剥掉 BOM 后版本标识行必须仍被识别（否则会误报 banner 缺失）")
+                .isEqualTo(NORMALIZED_BANNER + "\n");
+        assertThat(MySqlReportBaseline.stripBom("无 BOM"))
+                .as("没有 BOM 时不得改动文本")
+                .isEqualTo("无 BOM");
+        assertThat(MySqlReportBaseline.stripBom(null))
+                .as("null 输入不得裸奔成 NPE")
+                .isNull();
     }
 
     @Test
@@ -283,8 +360,8 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
 
     @Test
     @DisplayName("仓库根判定要求两个模块目录各带 pom.xml（同名空目录不算）")
-    void repoRootRequiresRealModules() throws Exception {
-        Path root = Files.createTempDirectory("repo-root-probe");
+    void repoRootRequiresRealModules(@TempDir Path tempDir) throws Exception {
+        Path root = tempDir.resolve("repo-root-probe");
         Path fake = root.resolve("fake");
         Files.createDirectories(fake.resolve("e2e-verify"));
         Files.createDirectories(fake.resolve("whaleaudit-core"));
