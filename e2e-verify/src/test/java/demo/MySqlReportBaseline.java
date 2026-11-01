@@ -36,16 +36,22 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * manifest-only jar 启动测试 JVM，该 jar 的 manifest 里带 {@code Class-Path}，
  * JVM 同样能据此解析出完整 classpath。</p>
  *
- * <h3>三、归一化只做三件事，其余一律逐字比对</h3>
+ * <h3>三、归一化只做四件事，其余一律逐字比对</h3>
  * <ol>
- *   <li><b>行尾</b>：{@code \r\n} → {@code \n}。{@code println} 用平台行分隔符，
- *       不归一化的话同一份报告在 Windows 与 Linux 上无法共用一份基线。</li>
+ *   <li><b>行尾</b>：{@code \r\n} 与<b>孤立的 {@code \r}</b> → {@code \n}。
+ *       {@code println} 用平台行分隔符，不归一化的话同一份报告在 Windows 与 Linux 上
+ *       无法共用一份基线；孤立的 {@code \r} 是老式 Mac 换行，保留它会让同一份内容
+ *       在三种平台上产生三种基线。</li>
  *   <li><b>日志行时间戳</b>：行首的 {@code HH:mm:ss.SSS} → 占位符。logback 的 pattern
  *       带毫秒，天然逐次不同。</li>
  *   <li><b>版本标识行</b>：本仓唯一被显式豁免的差异（CHANGELOG 已声明
- *       「除首行版本标识外逐字一致」）。归一化后该行必须<b>恰好命中一次</b>：
- *       命中 0 次说明 banner 被删或改名，命中多次说明豁免范围被放宽——
- *       两种都必须判失败，不能默默放过。</li>
+ *       「除首行版本标识外逐字一致」）。豁免<b>锚定在 banner 的稳定前缀上</b>：
+ *       只有「固定文案 + 一个版本号」这一形态才算版本标识行，且归一化后该行必须
+ *       <b>恰好命中一次</b>——命中 0 次说明 banner 被删或改名，命中多次说明豁免范围
+ *       被放宽；两种都必须判失败，不能默默放过。</li>
+ *   <li><b>末尾换行</b>：<b>按原样保留</b>，既不补也不删。归一化因此是<b>幂等</b>的：
+ *       {@code normalize(normalize(x)) == normalize(x)}。这一点是硬要求——基线文件就是
+ *       归一化的产物，若归一化不幂等，重新生成基线这件事本身就会改变下一次比对的结论。</li>
  * </ol>
  *
  * <h3>四、刻意不归一化的东西</h3>
@@ -60,17 +66,33 @@ final class MySqlReportBaseline {
     /** 重新生成基线的系统属性（值为目标文件路径）；设置后只写不比对。 */
     static final String REGENERATE_PROPERTY = "whaleaudit.e2e.baseline.regenerate";
 
-    /** 子进程最长执行时间（秒）。 */
-    private static final int TIMEOUT_SECONDS = 180;
+    /** 覆盖子进程超时秒数的系统属性（CI 机器慢时放宽）。 */
+    static final String TIMEOUT_PROPERTY = "whaleaudit.e2e.baseline.timeout.seconds";
+
+    /** 子进程最长执行时间（秒），{@link #TIMEOUT_PROPERTY} 未设置时取此值。 */
+    private static final int DEFAULT_TIMEOUT_SECONDS = 180;
 
     /** 差异清单最多展示的条目数（再多只会淹没首处差异）。 */
     private static final int MAX_SHOWN_DIFFS = 10;
 
+    /** 读干一个流后等待读取线程结束的时限（毫秒）。 */
+    private static final long READER_JOIN_MILLIS = 5000L;
+
     /** 日志行时间戳前缀（logback pattern 的 {@code %d{HH:mm:ss.SSS}}）。 */
     private static final Pattern LOG_TIMESTAMP = Pattern.compile("^\\d{2}:\\d{2}:\\d{2}\\.\\d{3} ");
 
-    /** 版本标识行：前缀 + 版本号。 */
-    private static final Pattern VERSION_BANNER = Pattern.compile("^(.*被测版本\\s+)\\S+\\s*$");
+    /** 版本标识行的稳定前缀：banner 文案的前半段，只有版本号允许变。 */
+    private static final String VERSION_BANNER_PREFIX = "whaleAudit 真实场景验证 · 被测版本 ";
+
+    /**
+     * 版本标识行：稳定前缀 + 版本号（行尾可有空白）。
+     *
+     * <p>前缀被 {@link Pattern#quote} 钉死，是为了让豁免范围<b>不可被放宽</b>：
+     * 若只匹配「任意含『被测版本』且以单个词结尾的行」，那么 banner 改名之后，
+     * 另一行恰好长成那个样子就会被误当成版本标识行，banner 的改动就此漏检。</p>
+     */
+    private static final Pattern VERSION_BANNER = Pattern.compile(
+            "^(\\s*" + Pattern.quote(VERSION_BANNER_PREFIX) + ")(\\S+)(\\s*)$");
 
     /** 版本占位符（归一化后写入基线）。 */
     private static final String VERSION_PLACEHOLDER = "<VERSION>";
@@ -87,7 +109,19 @@ final class MySqlReportBaseline {
      * @return 归一化后的报告文本
      */
     static String currentReport() throws IOException, InterruptedException {
-        RunResult result = runProgram();
+        return reportOf(runProgram());
+    }
+
+    /**
+     * 从一次运行结果取归一化后的报告；退出码非 0 时判失败。
+     *
+     * <p>拆出来是为了让「退出码非 0」这条分支可被单测覆盖——它与比对逻辑同样重要，
+     * 但在真跑里只能靠程序出错才触发。</p>
+     *
+     * @param result 一次子进程运行的结果
+     * @return 归一化后的报告文本
+     */
+    static String reportOf(RunResult result) {
         if (result.exitCode != 0) {
             throw new IllegalStateException("e2e MySQL 模式退出码非 0（期望 0，实际 " + result.exitCode
                     + "）。程序自身结论已是失败，报告比对无意义。stderr:\n" + result.stderr);
@@ -108,7 +142,12 @@ final class MySqlReportBaseline {
                         + "（用 -D" + REGENERATE_PROPERTY + "=<路径> 重新生成）");
             }
             ByteArrayOutputStream buf = new ByteArrayOutputStream();
-            copy(in, buf);
+            byte[] chunk = new byte[8192];
+            int n = in.read(chunk);
+            while (n >= 0) {
+                buf.write(chunk, 0, n);
+                n = in.read(chunk);
+            }
             return new String(buf.toByteArray(), StandardCharsets.UTF_8);
         }
     }
@@ -138,6 +177,9 @@ final class MySqlReportBaseline {
      * 这里从当前工作目录向上找<b>同时含 {@code e2e-verify} 与 {@code whaleaudit-core}
      * 两个模块目录</b>的那一层，作为仓库根。</p>
      *
+     * <p>找不到仓库根时<b>直接失败</b>，不静默回退到当前目录：回退会把基线写到别处，
+     * 而测试仍然「通过」——这正是要避免的假绿。</p>
+     *
      * @param target 目标路径（可相对）
      * @return 解析后的路径
      */
@@ -153,11 +195,12 @@ final class MySqlReportBaseline {
             }
             dir = dir.getParent();
         }
-        return target.toAbsolutePath();
+        throw new IllegalStateException("找不到仓库根（需同时含 e2e-verify 与 whaleaudit-core 两个模块目录），"
+                + "无法把相对路径 " + target + " 解析到仓库根；请改用绝对路径。");
     }
 
     /**
-     * 归一化：行尾 + 日志时间戳 + 版本标识行。
+     * 归一化：行尾 + 日志时间戳 + 版本标识行 + 末尾换行原样保留。
      *
      * @param raw 原始 stdout 文本
      * @return 归一化后的文本
@@ -174,7 +217,7 @@ final class MySqlReportBaseline {
             Matcher banner = VERSION_BANNER.matcher(stamped);
             if (banner.matches()) {
                 versionHits++;
-                normalized.add(banner.group(1) + VERSION_PLACEHOLDER);
+                normalized.add(banner.group(1) + VERSION_PLACEHOLDER + banner.group(3));
             } else {
                 normalized.add(stamped);
             }
@@ -190,11 +233,22 @@ final class MySqlReportBaseline {
         return endsWithNewline ? partsLength - 1 : partsLength;
     }
 
-    /** 拼回文本；末尾换行按原样保留（空文本拼出空串，不额外补换行）。 */
+    /**
+     * 拼回文本：行间用换行分隔，末尾换行<b>按原样保留</b>。
+     *
+     * <p>这里曾多补一个换行（有尾换行时先逐行补 {@code \n}、再额外补一个），
+     * 结果是归一化<b>不幂等</b>：以换行结尾的输入归一化后多出一个空行，
+     * 再归一化一次又变一次；基线文件正是归一化的产物，于是「重新生成基线」这件事
+     * 本身会改变下一次比对的结论。现在逐行补换行与末尾换行<b>只由输入决定一次</b>，
+     * 归一化因此幂等。</p>
+     */
     private static String joinLines(List<String> lines, boolean endsWithNewline) {
         StringBuilder sb = new StringBuilder();
-        for (String line : lines) {
-            sb.append(line).append('\n');
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(lines.get(i));
         }
         if (endsWithNewline) {
             sb.append('\n');
@@ -205,7 +259,7 @@ final class MySqlReportBaseline {
     /** 版本标识行命中数不符时的失败说明。 */
     private static String versionBannerError(int hits) {
         return "版本标识行命中数必须恰好为 1（实际 " + hits
-                + "）。命中 0 次说明 banner 被删除或改名；命中多次说明豁免范围被放宽——"
+                + "）。命中 0 次说明 banner 被删或改名；命中多次说明豁免范围被放宽——"
                 + "两者都必须判失败，不能默默放过。";
     }
 
@@ -220,10 +274,17 @@ final class MySqlReportBaseline {
         String[] e = expected.split("\n", -1);
         String[] a = actual.split("\n", -1);
         List<String> diffs = collectLineDiffs(e, a);
-        if (e.length != a.length) {
-            diffs.add("行数不同：基线 " + e.length + " 行，实际 " + a.length + " 行");
+        int expectedLines = contentLineCount(e.length, endsWithNewline(expected));
+        int actualLines = contentLineCount(a.length, endsWithNewline(actual));
+        if (expectedLines != actualLines) {
+            diffs.add("行数不同：基线 " + expectedLines + " 行，实际 " + actualLines + " 行");
         }
         return diffs;
+    }
+
+    /** 文本是否以换行结尾。 */
+    private static boolean endsWithNewline(String text) {
+        return text.endsWith("\n");
     }
 
     /** 逐行比对，最多展示 {@link #MAX_SHOWN_DIFFS} 处差异。 */
@@ -264,37 +325,86 @@ final class MySqlReportBaseline {
     /**
      * 起一个子进程跑 MySQL 模式验证程序。
      *
+     * <p>stdout 与 stderr <b>各自一个线程同时读</b>：两个流都走管道，若只读其中一个，
+     * 另一个写满管道缓冲后子进程会阻塞，主线程则卡在等 EOF 上——子进程不退出、
+     * 超时也救不了（{@code waitFor} 的超时判断在读流之后才轮得到）。
+     * 两个流同时读干，这个死锁窗口就不存在了。</p>
+     *
      * @return 退出码 + stdout + stderr
      */
     @SuppressFBWarnings(value = "COMMAND_INJECTION",
             justification = "命令表由 JVM 系统属性拼成（java.home + surefire 暴露的 classpath），无外部输入")
     private static RunResult runProgram() throws IOException, InterruptedException {
         final Process process = new ProcessBuilder(command()).start();
+        final ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
         final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
-        Thread errReader = new Thread(new Runnable() {
+        Thread outReader = readerThread(process.getInputStream(), outBuf);
+        Thread errReader = readerThread(process.getErrorStream(), errBuf);
+        outReader.start();
+        errReader.start();
+
+        int timeout = timeoutSeconds();
+        if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止");
+        }
+        outReader.join(READER_JOIN_MILLIS);
+        errReader.join(READER_JOIN_MILLIS);
+        return new RunResult(process.exitValue(),
+                text(outBuf),
+                text(errBuf) + readerNote(outReader, errReader));
+    }
+
+    /**
+     * 起一个线程把流读干并写进缓冲。
+     *
+     * <p>读失败时把原因<b>也写进同一个缓冲</b>：诊断信息凭空消失比报错更难查，
+     * 而空 catch 块又会被静态检查拦下。</p>
+     *
+     * @param in 输入流
+     * @param sink 目标缓冲
+     * @return 已就绪但未启动的线程
+     */
+    private static Thread readerThread(final InputStream in, final ByteArrayOutputStream sink) {
+        Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    copy(process.getErrorStream(), errBuf);
+                    byte[] data = copy(in);
+                    sink.write(data, 0, data.length);
                 } catch (IOException e) {
-                    // stderr 只是诊断信息，读不出来不影响 stdout 的比对结论，但原因必须留下
-                    byte[] note = ("[stderr 读取失败] " + e).getBytes(StandardCharsets.UTF_8);
-                    errBuf.write(note, 0, note.length);
+                    byte[] note = ("[流读取失败] " + e).getBytes(StandardCharsets.UTF_8);
+                    sink.write(note, 0, note.length);
                 }
             }
         });
-        errReader.setDaemon(true);
-        errReader.start();
+        thread.setDaemon(true);
+        return thread;
+    }
 
-        byte[] stdout = copy(process.getInputStream(), null);
-        if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            throw new IllegalStateException("e2e MySQL 模式在 " + TIMEOUT_SECONDS + " 秒内未结束，已强制终止");
+    /** 读取线程超时未结束时，把「stderr 可能被截断」写进诊断文本。 */
+    private static String readerNote(Thread outReader, Thread errReader) {
+        if (!outReader.isAlive() && !errReader.isAlive()) {
+            return "";
         }
-        errReader.join(5000L);
-        return new RunResult(process.exitValue(),
-                new String(stdout, StandardCharsets.UTF_8),
-                new String(errBuf.toByteArray(), StandardCharsets.UTF_8));
+        return "[读取线程未在 " + READER_JOIN_MILLIS + "ms 内结束，输出可能不完整]";
+    }
+
+    /**
+     * 子进程超时秒数：默认 {@value #DEFAULT_TIMEOUT_SECONDS}，可用系统属性覆盖。
+     *
+     * @return 超时秒数
+     */
+    private static int timeoutSeconds() {
+        String raw = System.getProperty(TIMEOUT_PROPERTY);
+        if (raw == null || raw.trim().isEmpty()) {
+            return DEFAULT_TIMEOUT_SECONDS;
+        }
+        int seconds = Integer.parseInt(raw.trim());
+        if (seconds <= 0) {
+            throw new IllegalStateException(TIMEOUT_PROPERTY + " 必须为正整数，实际 " + raw);
+        }
+        return seconds;
     }
 
     /**
@@ -342,33 +452,34 @@ final class MySqlReportBaseline {
      * 读完一个流。
      *
      * @param in 输入流
-     * @param sink 非空时同时写入该缓冲
      * @return 读到的字节
      */
-    private static byte[] copy(InputStream in, ByteArrayOutputStream sink) throws IOException {
+    private static byte[] copy(InputStream in) throws IOException {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         int n = in.read(chunk);
         while (n >= 0) {
             buf.write(chunk, 0, n);
-            if (sink != null) {
-                sink.write(chunk, 0, n);
-            }
             n = in.read(chunk);
         }
         return buf.toByteArray();
     }
 
+    /** 缓冲转文本。 */
+    private static String text(ByteArrayOutputStream buf) {
+        return new String(buf.toByteArray(), StandardCharsets.UTF_8);
+    }
+
     /**
      * 一次子进程运行的结果。
      */
-    private static final class RunResult {
+    static final class RunResult {
         /** 进程退出码。 */
-        private final int exitCode;
+        final int exitCode;
         /** stdout 文本。 */
-        private final String stdout;
+        final String stdout;
         /** stderr 文本（诊断用）。 */
-        private final String stderr;
+        final String stderr;
 
         RunResult(int exitCode, String stdout, String stderr) {
             this.exitCode = exitCode;
