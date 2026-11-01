@@ -501,19 +501,18 @@ final class MySqlReportBaseline {
             // 缓冲也不读：这条路径直接抛异常，缓冲里的内容不会被拿去做比对，
             // 因此读取线程之后还在往里写不会造成内容层面的不一致。
             String alive = stopReaders(process, outReader, errReader);
-            throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止"
-                    + (alive.isEmpty() ? ""
-                    : "（输出读取线程仍未停止：" + alive + "；读取线程是守护线程，不会阻止 JVM 退出）")
-                    + asyncCloserCappedNote());
+            throw new IllegalStateException(timeoutMessage(timeout, alive,
+                    ASYNC_CLOSERS.created(), ASYNC_CLOSERS.refused()));
         }
         outReader.join(READER_JOIN_MILLIS);
         errReader.join(READER_JOIN_MILLIS);
         if (outReader.isAlive() || errReader.isAlive()) {
             // 读取线程在 join 时限内没结束：尽力关流，再给一段短宽限，
             // 让「能被唤醒的线程」真正退出，之后如实报告哪些还没停。
-            // 关流<b>不在主线程上做</b>：实测 JDK 的进程流在另一线程阻塞读取期间，
-            // close() 会一直阻塞到那次读返回，既不唤醒读取线程、也不返回。
-            // 放在主线程上关流，等于把「读取线程没停」变成「主线程无限期挂住」。
+            // 关流<b>不在主线程上做</b>：关流可能永不返回（进程流上 close() 与另一线程
+            // 阻塞中的 read() 可能互锁），因此放在主线程上关流，
+            // 等于把「读取线程没停」变成「主线程无限期挂住」。
+            // 这条不依赖具体 JDK 的行为——「关流有可能不返回」在任何 JDK 上都成立。
             closeAsync(process.getInputStream());
             closeAsync(process.getErrorStream());
             joinQuietly(outReader, READER_WAKE_MILLIS);
@@ -537,10 +536,14 @@ final class MySqlReportBaseline {
      *   <li><b>关流不在主线程上做</b>：进程被杀不等于管道写端关闭——孙进程可能仍持有
      *       继承来的写端，此时读取线程收不到 EOF，会一直阻塞在读上。
      *       关流放到旁路线程去做（{@link #closeAsync(InputStream)}），主线程不等它。</li>
-     *   <li><b>关流救不了它</b>：实测 JDK 的进程流在另一线程阻塞读取期间，
-     *       {@code close()} 会<b>一直阻塞到那次读返回</b>——它既不唤醒读取线程，自己也不返回。
-     *       所以「关流来唤醒读取线程」这个做法是不成立的：读取线程能不能停下，
-     *       取决于管道写端是否真的被关掉；停不下的就如实报出来，不靠关流去「解决」。</li>
+     *   <li><b>关流救不了它</b>：关流<b>不保证</b>唤醒读取线程——在进程流上，
+     *       {@code close()} 可能一直阻塞到那次读返回，甚至永不返回；
+     *       即便它返回了，阻塞中的读也不一定因此结束。
+     *       所以「关流来唤醒读取线程」这个做法<b>不能作为前提</b>：
+     *       读取线程能不能停下，取决于管道写端是否真的被关掉；
+     *       停不下的就如实报出来，不靠关流去「解决」。
+     *       （这条不依赖某个 JDK 的具体行为：「关流有可能救不了」在任何 JDK 上都成立，
+     *       因此设计只能按「救不了」来安排。）</li>
      * </ul>
      *
      * <p>读失败通道（{@code readFailure}）在超时路径上<b>被有意忽略</b>，
@@ -581,10 +584,19 @@ final class MySqlReportBaseline {
     /**
      * 旁路关流：把关闭动作放到一个守护线程上做，主线程不等它。
      *
-     * <p><b>为什么不能在主线程上直接关流</b>：实测 JDK 的进程流在另一线程阻塞读取期间，
-     * {@code close()} 会一直阻塞到那次读返回——它既不唤醒读取线程，自己也不返回。
-     * 放在主线程上关流，等于把「读取线程在时限内没停下」变成「主线程无限期挂住」：
+     * <p><b>为什么不能在主线程上直接关流</b>：关流有可能<b>永不返回</b>。
+     * 在进程流上，{@code close()} 与另一线程中阻塞的 {@code read()} 之间可能互锁，
+     * 而「是否互锁、互锁到什么程度」<b>不是本设计所依赖的前提</b>：
+     * 本设计只依赖一条与 JDK 无关的事实——<b>关流可能不返回</b>。
+     * 一旦它被放在主线程上，「读取线程在时限内没停下」就变成「主线程无限期挂住」：
      * 后者比前者糟得多，因为前者至少还给出一条可诊断的失败。</p>
+     *
+     * <p><b>设计对 JDK 的实际行为保持不变</b>：无论 {@code close()} 是立刻返回、
+     * 阻塞到那次读返回、还是永不返回，本路径的<b>可观测结果完全相同</b>——
+     * 调用方立即返回、关流线程是守护线程（不会阻止 JVM 退出）、
+     * 读取线程停没停下来<b>如实上报</b>（停不下来就点名上报，不靠关流去「解决」）。
+     * 换句话说：这里依赖的是「关流有可能不返回」这条<b>最坏情况</b>，
+     * 而不是「某个 JDK 上它到底返不返回」这条<b>实测结论</b>。</p>
      *
      * <p>旁路线程是守护线程：它自己卡在 close() 里也不会阻止 JVM 退出。</p>
      *
@@ -637,13 +649,59 @@ final class MySqlReportBaseline {
      * @return 可直接附加到失败理由后面的说明；没发生过拒绝时为空串
      */
     private static String asyncCloserCappedNote() {
-        int refused = ASYNC_CLOSERS.refused();
-        if (refused == 0) {
+        return cappedNote(ASYNC_CLOSERS.created(), ASYNC_CLOSERS.refused());
+    }
+
+    /**
+     * 超时失败理由（抽成纯函数，好让「理由文本」本身可被单测钉住）。
+     *
+     * <p><b>为什么值得抽出来</b>：这段文本里带着三样只有失败时才看得到的事实——
+     * 超时秒数、仍在运行的读取线程名、旁路关流的配额用量。
+     * 此前它是一段内联拼接，只能靠「真的跑一次超时」才能观察到；
+     * 而超时路径在正常 CI 里从不发生，于是这三种组合
+     * （全空 / 有存活线程 / 有配额拒绝）<b>从未被验证过</b>：
+     * 哪天少写一个括号、或把「守护线程不会阻止 JVM 退出」这句删掉，
+     * 没有一条断言会红。</p>
+     *
+     * <p>抽成纯函数后，单测可以直接给定三种输入、检查输出文本；
+     * 拼接收敛到一处，也就没有「两处各拼一半、改一处忘一处」的可能。</p>
+     *
+     * <p><b>文本保持逐字不变</b>：本方法只做搬运，不改写任何措辞——
+     * 失败理由是排查者唯一的线索，改写它的收益远小于风险。</p>
+     *
+     * @param timeoutSeconds 超时阈值（秒）
+     * @param aliveReaders   仍在运行的读取线程名（逗号分隔；空串表示都停了）
+     * @param createdClosers 旁路关流线程累计创建数
+     * @param refusedCloses  旁路关流被拒绝的次数
+     * @return 可直接作为异常消息的失败理由
+     */
+    static String timeoutMessage(int timeoutSeconds, String aliveReaders,
+            int createdClosers, int refusedCloses) {
+        return "e2e MySQL 模式在 " + timeoutSeconds + " 秒内未结束，已强制终止"
+                + (aliveReaders == null || aliveReaders.isEmpty() ? ""
+                : "（输出读取线程仍未停止：" + aliveReaders
+                        + "；读取线程是守护线程，不会阻止 JVM 退出）")
+                + cappedNote(createdClosers, refusedCloses);
+    }
+
+    /**
+     * 旁路关流配额用量的说明（仅在发生过拒绝时才非空）。
+     *
+     * <p>与 {@link #timeoutMessage(int, String, int, int)} 一样是纯函数：
+     * 配额用量必须在失败理由里<b>看得见</b>，否则「上限截断了关流」这件事
+     * 就成了只在源码里存在的隐性行为差异。</p>
+     *
+     * @param createdClosers 旁路关流线程累计创建数
+     * @param refusedCloses  旁路关流被拒绝的次数
+     * @return 可直接附加到失败理由后面的说明；没发生过拒绝时为空串
+     */
+    static String cappedNote(int createdClosers, int refusedCloses) {
+        if (refusedCloses == 0) {
             return "";
         }
         return "；旁路关流线程已达硬上限 " + MAX_ASYNC_CLOSERS
-                + "（进程累计创建 " + ASYNC_CLOSERS.created() + " 个），"
-                + refused + " 次关流请求被拒绝";
+                + "（进程累计创建 " + createdClosers + " 个），"
+                + refusedCloses + " 次关流请求被拒绝";
     }
 
     /**
@@ -695,7 +753,7 @@ final class MySqlReportBaseline {
      * @param outReader stdout 读取线程
      * @param errReader stderr 读取线程
      */
-    private static void assertReadersFinished(Thread outReader, Thread errReader) {
+    static void assertReadersFinished(Thread outReader, Thread errReader) {
         StringBuilder pending = new StringBuilder();
         if (outReader.isAlive()) {
             pending.append("stdout");
