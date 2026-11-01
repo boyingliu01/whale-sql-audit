@@ -1,5 +1,6 @@
 package demo;
 
+// @no-test-required: 本文件自身即测试，无需配套测试类
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -474,16 +475,11 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("差异超过展示上限时说明还剩多少处（展示数不等于总数）")
     void diffOverflowIsAnnounced() {
-        StringBuilder expected = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
-        StringBuilder actual = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
-        for (int i = 0; i < 20; i++) {
-            expected.append("  第").append(i).append("行\n");
-            actual.append("  第").append(i).append("行（已被改动）\n");
-        }
+        String[] reports = reportsDifferingInTwentyLines();
 
         List<String> diffs = MySqlReportBaseline.differences(
-                MySqlReportBaseline.normalize(expected.toString()),
-                MySqlReportBaseline.normalize(actual.toString()));
+                MySqlReportBaseline.normalize(reports[0]),
+                MySqlReportBaseline.normalize(reports[1]));
 
         assertThat(diffs).isNotEmpty();
         assertThat(String.join("\n", diffs))
@@ -500,18 +496,13 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("省略说明排在差异清单最后（它是注脚，不是差异）")
     void omissionNoticeComesLast() {
-        StringBuilder expected = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
-        StringBuilder actual = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
-        for (int i = 0; i < 20; i++) {
-            expected.append("  第").append(i).append("行\n");
-            actual.append("  第").append(i).append("行（已被改动）\n");
-        }
+        String[] reports = reportsDifferingInTwentyLines();
         // 实际比基线多一行：同时触发「行数不同」与「其余 N 处已省略」两条摘要。
-        actual.append("  多出来的一行\n");
+        String actual = reports[1] + "  多出来的一行\n";
 
         List<String> diffs = MySqlReportBaseline.differences(
-                MySqlReportBaseline.normalize(expected.toString()),
-                MySqlReportBaseline.normalize(actual.toString()));
+                MySqlReportBaseline.normalize(reports[0]),
+                MySqlReportBaseline.normalize(actual));
 
         int omission = indexOfContaining(diffs, "其余");
         int lineCount = indexOfContaining(diffs, "行数不同");
@@ -531,6 +522,23 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
             }
         }
         return -1;
+    }
+
+    /**
+     * 造两份「有 20 行逐行不同」的报告文本，返回 {@code {expected, actual}}。
+     *
+     * <p>两条用例（差异溢出、省略顺序）都要这同一份夹具：前者要触发展示上限，
+     * 后者要在同样的差异之上再加一行「实际多出来的一行」。夹具共用一份，
+     * 免得两处的行数悄悄漂移成两个值。</p>
+     */
+    private static String[] reportsDifferingInTwentyLines() {
+        StringBuilder expected = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
+        StringBuilder actual = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
+        for (int i = 0; i < 20; i++) {
+            expected.append("  第").append(i).append("行\n");
+            actual.append("  第").append(i).append("行（已被改动）\n");
+        }
+        return new String[]{expected.toString(), actual.toString()};
     }
 
     /**
