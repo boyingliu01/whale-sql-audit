@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -251,11 +252,25 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
      *
      * <p>基线里含 JMX 计数（Submitted / Sampled / CacheHits 等）。这些值若是
      * 随环境波动的，AC-018 的逐字比对就会时而红时而绿——「假红」比「漏检」更致命，
-     * 因为它会让人习惯性忽略这条断言。本用例在同一 JVM 内连跑两次程序，
+     * 因为它会让人习惯性忽略这条断言。本用例连跑两次程序，
      * 直接把「两次逐字一致」钉成机器事实，而不是靠人观察几次没漂就下结论。</p>
+     *
+     * <h3>覆盖的到底是什么</h3>
+     * <p>每次 {@code currentReport()} 都会<b>另起一个子进程 JVM</b>（本程序结尾会
+     * {@code System.exit}，不能在本进程里跑），所以这条用例比看上去更强：
+     * 它比的是<b>两个独立 JVM</b> 的输出。此前用例名写成「同一 JVM 内连跑两次」，
+     * 与事实不符——正是这句失真让技术席判成「只覆盖同进程、跨 JVM 无断言」，
+     * 属于描述失真而非覆盖不足，此处一并更正。</p>
+     *
+     * <h3>为什么计数器不会漂移</h3>
+     * <p>报告里的 JMX 计数由 demo 的<b>固定数据集</b>决定：200 行 users + 500 行
+     * orders 的插入，加上一组固定条数的查询，合计恒定。它不依赖机器、时钟或
+     * 类加载顺序，因此跨机器也成立——但这是<b>构造性</b>结论（来自数据集固定），
+     * 不是这条用例单独证明出来的。这条用例守的是另一半：防止将来有人把随环境
+     * 波动的值写进报告（例如耗时、内存、线程号），那种值会让逐字比对随机假红。</p>
      */
     @Test
-    @DisplayName("同一 JVM 内连跑两次，归一化后的报告逐字一致（动态计数不得漂移）")
+    @DisplayName("两次独立子进程运行的归一化报告逐字一致（动态计数不得漂移）")
     void reportIsDeterministicAcrossRuns() throws Exception {
         String first = MySqlReportBaseline.currentReport();
         String second = MySqlReportBaseline.currentReport();
@@ -310,5 +325,67 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThat(String.join("\n", diffs))
                 .as("展示条数少于实际差异数时，必须说明省略了多少处")
                 .contains("其余");
+    }
+
+    /**
+     * 省略说明必须排在<b>最后</b>。
+     *
+     * <p>它是「后面还有多少」的注脚，不是差异本身。排在它前面的话，读者先看到
+     * 一句省略说明、再看到一条行数摘要，两条都不是差异本身，读起来像出了两处问题。</p>
+     */
+    @Test
+    @DisplayName("省略说明排在差异清单最后（它是注脚，不是差异）")
+    void omissionNoticeComesLast() {
+        StringBuilder expected = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
+        StringBuilder actual = new StringBuilder(BANNER_PREFIX + "0.7.0\n");
+        for (int i = 0; i < 20; i++) {
+            expected.append("  第").append(i).append("行\n");
+            actual.append("  第").append(i).append("行（已被改动）\n");
+        }
+        // 实际比基线多一行：同时触发「行数不同」与「其余 N 处已省略」两条摘要。
+        actual.append("  多出来的一行\n");
+
+        List<String> diffs = MySqlReportBaseline.differences(
+                MySqlReportBaseline.normalize(expected.toString()),
+                MySqlReportBaseline.normalize(actual.toString()));
+
+        int omission = indexOfContaining(diffs, "其余");
+        int lineCount = indexOfContaining(diffs, "行数不同");
+        assertThat(omission).as("省略说明必须存在").isGreaterThanOrEqualTo(0);
+        assertThat(lineCount).as("行数摘要必须存在").isGreaterThanOrEqualTo(0);
+        assertThat(omission)
+                .as("省略说明是注脚，必须排在行数摘要之后（即清单末尾）")
+                .isGreaterThan(lineCount);
+        assertThat(omission).as("省略说明必须是最后一条").isEqualTo(diffs.size() - 1);
+    }
+
+    /** 找到第一条包含指定文案的条目下标；找不到返回 -1。 */
+    private static int indexOfContaining(List<String> diffs, String needle) {
+        for (int i = 0; i < diffs.size(); i++) {
+            if (diffs.get(i) != null && diffs.get(i).contains(needle)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 读失败必须以<b>读失败</b>的名义报出来，不能伪装成「报告变了」。
+     *
+     * <p>此前读取线程把失败原因写进 stdout 缓冲，那句文本会一路流进基线比对，
+     * 于是一次 I/O 故障被报成一条内容差异——方向反了，排查会被带偏。</p>
+     */
+    @Test
+    @DisplayName("读失败判失败，且不与「报告变了」混淆")
+    void readFailureIsRejectedAsReadFailure() {
+        AtomicReference<String> failure = new AtomicReference<String>();
+        MySqlReportBaseline.assertNoReadFailure(failure);
+
+        failure.set("java.io.IOException: Stream closed");
+        assertThatThrownBy(() -> MySqlReportBaseline.assertNoReadFailure(failure))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("读取失败")
+                .hasMessageContaining("Stream closed")
+                .hasMessageNotContaining("报告变了");
     }
 }

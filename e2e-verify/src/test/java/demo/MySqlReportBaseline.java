@@ -10,6 +10,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -145,7 +146,12 @@ final class MySqlReportBaseline {
         try {
             Path dir = Paths.get("target");
             Files.createDirectories(dir);
-            Path file = dir.resolve("e2e-mysql-stderr.log");
+            // 文件名带上时刻与对象标识：固定的文件名会被后一次失败覆盖，
+            // 排查时拿到的是上一次的 stderr，诊断结论会建立在别人的错误上。
+            // 用 nanoTime 而非 ProcessHandle：模块按 Java 8 字节码编译，ProcessHandle 是 9+ 的 API。
+            String stamp = System.currentTimeMillis() + "-" + System.nanoTime()
+                    + "-" + Integer.toHexString(System.identityHashCode(stderr));
+            Path file = dir.resolve("e2e-mysql-stderr-" + stamp + ".log");
             Files.write(file, (stderr == null ? "" : stderr).getBytes(StandardCharsets.UTF_8));
             return file.toAbsolutePath().toString();
         } catch (IOException e) {
@@ -320,11 +326,18 @@ final class MySqlReportBaseline {
     static List<String> differences(String expected, String actual) {
         String[] e = expected.split("\n", -1);
         String[] a = actual.split("\n", -1);
-        List<String> diffs = collectLineDiffs(e, a);
+        List<String> diffs = new ArrayList<String>();
+        int total = collectLineDiffs(e, a, diffs);
         int expectedLines = contentLineCount(e.length, endsWithNewline(expected));
         int actualLines = contentLineCount(a.length, endsWithNewline(actual));
         if (expectedLines != actualLines) {
             diffs.add("行数不同：基线 " + expectedLines + " 行，实际 " + actualLines + " 行");
+        }
+        if (total > MAX_SHOWN_DIFFS) {
+            // 这条必须排在最后：它是「后面还有多少」的说明，
+            // 排在行数摘要前面会让读者先看到一条省略说明、再看到一条摘要，
+            // 而两者都不是差异本身。读者是先看差异、最后才需要知道省略了多少。
+            diffs.add("其余 " + (total - MAX_SHOWN_DIFFS) + " 处差异已省略（最多展示 " + MAX_SHOWN_DIFFS + " 处）");
         }
         return diffs;
     }
@@ -334,9 +347,15 @@ final class MySqlReportBaseline {
         return text.endsWith("\n");
     }
 
-    /** 逐行比对，最多展示 {@link #MAX_SHOWN_DIFFS} 处差异。 */
-    private static List<String> collectLineDiffs(String[] e, String[] a) {
-        List<String> diffs = new ArrayList<String>();
+    /**
+     * 逐行比对，最多展示 {@link #MAX_SHOWN_DIFFS} 处差异。
+     *
+     * @param e 基线各行
+     * @param a 实际各行
+     * @param diffs 差异描述的收集器
+     * @return 差异总数（含未展示的）
+     */
+    private static int collectLineDiffs(String[] e, String[] a, List<String> diffs) {
         int shown = 0;
         int total = 0;
         int n = Math.max(e.length, a.length);
@@ -351,12 +370,7 @@ final class MySqlReportBaseline {
                 }
             }
         }
-        if (total > shown) {
-            // 不写这一条，读者会把「展示的条数」误当成「差异的总数」，
-            // 于是以为只有 10 处差异，实际有 100 处。
-            diffs.add("其余 " + (total - shown) + " 处差异已省略（最多展示 " + MAX_SHOWN_DIFFS + " 处）");
-        }
-        return diffs;
+        return total;
     }
 
     /** 取第 index 行；越界时返回给定的缺行占位文案。 */
@@ -391,8 +405,9 @@ final class MySqlReportBaseline {
         final Process process = new ProcessBuilder(command()).start();
         final ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
         final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
-        Thread outReader = readerThread(process.getInputStream(), outBuf);
-        Thread errReader = readerThread(process.getErrorStream(), errBuf);
+        final AtomicReference<String> readFailure = new AtomicReference<String>();
+        Thread outReader = readerThread(process.getInputStream(), outBuf, readFailure);
+        Thread errReader = readerThread(process.getErrorStream(), errBuf, readFailure);
         outReader.start();
         errReader.start();
 
@@ -402,15 +417,40 @@ final class MySqlReportBaseline {
             // 强杀之后必须再等一次，确认进程真的退出了：
             // 否则子进程可能还在跑（占着端口、写同一个输出文件），
             // 下一个用例启动时它还在，症状会跑到别处去。
-            process.waitFor(READER_JOIN_MILLIS, TimeUnit.MILLISECONDS);
+            if (!process.waitFor(READER_JOIN_MILLIS, TimeUnit.MILLISECONDS)) {
+                throw new IllegalStateException("e2e MySQL 模式超时后强制终止仍未在 "
+                        + READER_JOIN_MILLIS + "ms 内退出（进程标识 "
+                        + Integer.toHexString(System.identityHashCode(process))
+                        + "）；进程可能仍在运行，不能确认它已经停干净，故判失败。");
+            }
             throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止");
         }
         outReader.join(READER_JOIN_MILLIS);
         errReader.join(READER_JOIN_MILLIS);
         assertReadersFinished(outReader, errReader);
+        assertNoReadFailure(readFailure);
         return new RunResult(process.exitValue(),
                 text(outBuf),
                 text(errBuf));
+    }
+
+    /**
+     * 读取流失败时判失败。
+     *
+     * <p>读失败的 stdout 是残缺的：拿它跟基线比对，得到的差异清单会把
+     * 「没读全」说成「报告变了」。这类失败必须以<b>读失败</b>的名义报出来，
+     * 而不是伪装成一次行为回归。</p>
+     *
+     * @param readFailure 读失败原因
+     */
+    static void assertNoReadFailure(AtomicReference<String> readFailure) {
+        String failure = readFailure.get();
+        if (failure == null) {
+            return;
+        }
+        throw new IllegalStateException("e2e MySQL 模式的输出流读取失败（" + failure
+                + "）。读到的 stdout 是残缺的，与基线比对没有意义，故判失败；"
+                + "读失败必须以读失败的名义报出，不冒充内容差异。");
     }
 
     /**
@@ -445,14 +485,18 @@ final class MySqlReportBaseline {
     /**
      * 起一个线程把流读干并写进缓冲。
      *
-     * <p>读失败时把原因<b>也写进同一个缓冲</b>：诊断信息凭空消失比报错更难查，
-     * 而空 catch 块又会被静态检查拦下。</p>
+     * <p>读失败时<b>不</b>把原因写进目标缓冲：stdout 缓冲的内容要与基线逐字比对，
+     * 往里塞一句 {@code [流读取失败] ...} 会让一次 I/O 故障变成一条「报告变了」的
+     * 伪差异——把基础设施故障说成行为回归，方向完全反了。失败原因改走独立通道
+     * （{@link #readFailure}），由主线程在读完流之后判失败。</p>
      *
      * @param in 输入流
      * @param sink 目标缓冲
+     * @param readFailure 读失败原因的回传通道
      * @return 已就绪但未启动的线程
      */
-    private static Thread readerThread(final InputStream in, final ByteArrayOutputStream sink) {
+    private static Thread readerThread(final InputStream in, final ByteArrayOutputStream sink,
+            final AtomicReference<String> readFailure) {
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -460,8 +504,7 @@ final class MySqlReportBaseline {
                     byte[] data = copy(in);
                     sink.write(data, 0, data.length);
                 } catch (IOException e) {
-                    byte[] note = ("[流读取失败] " + e).getBytes(StandardCharsets.UTF_8);
-                    sink.write(note, 0, note.length);
+                    readFailure.compareAndSet(null, e.toString());
                 }
             }
         });
