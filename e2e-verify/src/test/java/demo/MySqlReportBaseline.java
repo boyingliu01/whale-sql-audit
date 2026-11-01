@@ -438,6 +438,12 @@ final class MySqlReportBaseline {
                         + Integer.toHexString(System.identityHashCode(process))
                         + "）；进程可能仍在运行，不能确认它已经停干净，故判失败。");
             }
+            // 进程已死，管道写端随之关闭，读取线程会读到 EOF 后自行结束。
+            // 这里尽力 join 一下，让超时这条路径不留下还在往缓冲里写的线程。
+            // 不检查读失败：超时的根因是超时，读失败是它的下游现象，
+            // 报出「超时」才是可执行的那条结论。
+            joinQuietly(outReader);
+            joinQuietly(errReader);
             throw new IllegalStateException("e2e MySQL 模式在 " + timeout + " 秒内未结束，已强制终止");
         }
         outReader.join(READER_JOIN_MILLIS);
@@ -495,6 +501,22 @@ final class MySqlReportBaseline {
         throw new IllegalStateException("e2e MySQL 模式的输出读取未在 " + READER_JOIN_MILLIS
                 + "ms 内结束（未读完：" + pending + "），输出可能被截断；"
                 + "截断的输出与基线比对没有意义，故判失败。");
+    }
+
+    /**
+     * 尽力等待一个线程结束，不改变失败理由。
+     *
+     * <p>用于超时路径：那里的根因是超时，读取线程有没有跟上只是附带信息，
+     * 不该把它变成另一条失败理由。等待本身带时限，不会挂住。</p>
+     *
+     * @param thread 待等待的线程
+     */
+    private static void joinQuietly(Thread thread) {
+        try {
+            thread.join(READER_JOIN_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -608,10 +630,12 @@ final class MySqlReportBaseline {
     private static byte[] copy(InputStream in) throws IOException {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
-        int n = in.read(chunk);
-        while (n >= 0) {
+        int n;
+        // 以 -1 为终止条件而不是「>= 0」：read(byte[]) 按契约只在 EOF 时返回 -1，
+        // 返回 0 的唯一情形是入参长度为 0（此处恒为 8192），
+        // 用「>= 0」写法的话，一旦读到 0 就会空转写 0 字节并立刻重读。
+        while ((n = in.read(chunk)) != -1) {
             buf.write(chunk, 0, n);
-            n = in.read(chunk);
         }
         return buf.toByteArray();
     }

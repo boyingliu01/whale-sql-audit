@@ -282,12 +282,12 @@ public final class VerifyMain {
     private static void printLimitation(Mode mode) {
         if (mode == Mode.PG) {
             out("  局限：本程序跑在 H2(MODE=PostgreSQL) 上，不验证「真实 PostgreSQL 的");
-            out("  执行计划判定」。WH009 / WH006 佐证需要真机数据，见");
+            out("  执行计划判定」。WH009 的判定与 WH006 的计划侧佐证需要真机数据，见");
             out("  docs/验证清单-真实PG-2026-10-31.md。");
             return;
         }
         out("  局限：本程序跑在 H2(MODE=MySQL) 上，不验证「真实 MySQL 的");
-        out("  执行计划判定」。WH009 / WH006 佐证需要真机数据，见");
+        out("  执行计划判定」。WH009 的判定与 WH006 的计划侧佐证需要真机数据，见");
         out("  docs/验证清单-真实MySQL-2026-10-22.md。");
     }
 
