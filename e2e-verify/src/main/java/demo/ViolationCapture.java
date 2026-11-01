@@ -31,7 +31,7 @@ final class ViolationCapture extends AppenderBase<ILoggingEvent> {
     /** 违规日志里提取规则 ID 的正则（日志格式见 ViolationReporter）。 */
     private static final Pattern RULE_ID = Pattern.compile("ruleId=(WH\\d{3})");
 
-    /** 本进程观测到的全部规则 ID。验证程序是单进程单次运行，无需清理。 */
+    /** 本进程观测到的全部规则 ID（每个模式的验证开始前复位）。 */
     private static final Set<String> FIRED =
             Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
@@ -72,5 +72,17 @@ final class ViolationCapture extends AppenderBase<ILoggingEvent> {
     /** 已观测到的规则 ID 快照。 */
     static Set<String> firedRuleIds() {
         return new LinkedHashSet<String>(FIRED);
+    }
+
+    /**
+     * 清空已观测到的规则 ID。
+     *
+     * <p>为什么需要：命中集合是进程级静态状态。若同一 JVM 内先跑 MySQL 模式、
+     * 再跑 PG 模式，PG 的「规则是否真的命中」断言会看到 MySQL 留下的痕迹，
+     * 于是「PG 规则命中」这条断言会假绿。每个模式的验证开始前复位，
+     * 各模式的观测集合互不污染。</p>
+     */
+    static void reset() {
+        FIRED.clear();
     }
 }

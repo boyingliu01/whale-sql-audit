@@ -1,22 +1,22 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-10-25 ｜ 基线 `main`（0.4.3.0）
+> 最后核实：2026-11-01 ｜ 基线 `main`（0.6.1.0，HEAD `1b0dba9`）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.5.1.0` | `VERSION` ↔ pom `0.5.1` |
-| 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS |
-| 测试 | ✅ **1100 例全绿** | core 1084 + demo 16 |
-| 覆盖率 | ✅ **行 91.67% / 分支 82.94%** | 棘轮水位 0.91 / 0.81 |
-| 静态分析 | ✅ **0 problem** | `wc-java-lint check`（34 info 为忽略项） |
+| 版本 | `0.7.0.0` | `VERSION` ↔ pom `0.7.0` |
+| 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
+| 测试 | ✅ **1491 例全绿** | core 1491（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 9 |
+| 覆盖率 | ✅ **行 93.24% / 分支 84.19%** | 棘轮水位 0.91 / 0.81（demo 92.01% / 63.92%，水位 0.80 / 0.60） |
+| 静态分析 | ✅ **0 problem** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 6 项 + 解析器 13 例 |
 | 工作区 | ✅ 干净 | `git status` 空 |
-| 远端 | origin ✅ / rdc ✅ **均已同步** | 三方均为 `082076e`，tag `v0.5.0.0` 已推双远端 |
+| 远端 | origin ✅ / rdc ✅ **均已同步** | 以 `git ls-remote` 为准，不看推送退出码 |
 
-## 二、版本演进（0.4.x）
+## 二、版本演进（0.4.x → 0.6.x）
 
 | 版本 | 主题 | 要点 |
 |---|---|---|
@@ -26,6 +26,9 @@
 | 0.4.3.0 | 还技术债 + 拧紧棘轮 | fail-open 安全网首次被测；覆盖率水位 0.85/0.70 → 0.91/0.81 |
 | 0.5.0.0 | SQL 归因与染色 | 违规日志直接说出 `类名#方法名`；染色默认关闭；抓栈缓存按指纹 + configVersion 失效 |
 | 0.5.1.0 | 补上漏注册的 JMX | `AttributionMetrics` 有 13 个计数器却从未注册 MBean；补 `AttributionMXBean` + 三条生命周期路径 |
+| 0.6.0.0 | 真实工程接入打磨 | dbType 探测不匹配日志 ERROR→WARN；文档补 `druid.filters` 短名与 `validation-query` 陷阱 |
+| 0.6.1.0 | 质量收敛（无行为变更） | CCN>10 清零；补 4 个 explain 测试类；core 1113 → 1144；行 92.69% / 分支 83.11% |
+| 0.7.0.0（本次） | PostgreSQL 一等方言 | M1 静态（规则/解析/指纹/染色）+ M2 计划侧（EXPLAIN JSON 采集 / WH006 佐证 / WH009 Seq Scan）+ demo/e2e/文档；core 1491 例；真机只覆盖 PG 14.24 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -121,6 +124,25 @@
 - **JMX ObjectName 的 `ds` 值带双引号**：代码用 `ObjectName.quote()`，实际是
   `whale.audit:type=Metrics,ds="myapp"`。写文档或排查时**不带引号在 jconsole 里搜不到**
   （`ds=myapp` 与 `ds="myapp"` 是两个不同的 ObjectName）。已实测确认并修正手册 5 处。
+- **仓库路径含非 ASCII 字符 ⇒ JaCoCo 写不出 `jacoco.exec` ⇒ 覆盖率棘轮静默跳过**
+  （DR-009）。仓库在 `D:\projects\SQL审计工具`，JaCoCo agent 在该路径下无法落盘，
+  `jacoco:check` 会「All coverage checks have been met」但**根本没跑覆盖率校验**。
+  办法：先建 ASCII 目录联接 `mklink /J C:\tmp\wa-sql "D:\projects\SQL审计工具"`，
+  再从 `C:/tmp/wa-sql/.worktrees/sprint/<id>` 下跑 `mvn verify`。
+  **判断棘轮是否真的执行**：看日志里有没有 `Analyzed bundle 'whaleaudit-core' with N classes`
+  且**没有** `Skipping JaCoCo execution because property jacoco.skip is set`。
+- **xp-gate Gate 13 对 Maven reactor 行误报**（DR-006）：`gate13_count_lint_findings` 的
+  正则 `\[[a-z][a-z0-9-]*\]` 会把 reactor 汇总里的 `[pom]`/`[jar]` 当成 4 条 javac 告警。
+  本次提交用 `XP_GATE_DISABLE_13=1` 放行，**补偿控制**是手工跑
+  `mvn clean compile -Dmaven.compiler.compilerArgument=-Xlint:all,-processing`
+  并确认输出里只剩「源值/目标值 8 已过时」这类 options 类提示、无真实 lint 发现。
+- **真实 PostgreSQL 在 WSL2 里**（本 sprint 的 PG 真机验证环境）：
+  `networkingMode=mirrored`，故 WSL 内的 PG 在 Windows 侧 `127.0.0.1` 直接可达。
+  两个 cluster：`5437`（trust 认证，库 `whaleaudit`，含 orders/order_items/customers
+  与 `idx_orders_created_at`/`idx_orders_customer` 索引 —— **是 JSON 夹具的来源库，
+  不要对它跑 VACUUM**，否则夹具的 Plan Rows 不可复现）与 `5434`（scram-sha-256，
+  库 `whaleaudit_test`，账号 `whaleaudit`）。PG 版本 **14.24**。
+  `psql` 连 5434 必须先 `export PGPASSWORD=...`，否则卡在交互式密码提示上。
 - **tag 移动的边界**：`v0.4.3.0` 发布后又有了 `86c4d84`（仅改 `CONTEXT.md` 这份内部交接文档），
   tag 停在 `ecd723d` **不再移动**——面向用户的文档修正都已在 tag 内，
   而 Release 已发布，为一个内部文档再动 tag 得不偿失。**判断标准：tag 里有没有使用者会踩的错。**
@@ -128,13 +150,21 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1100 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1491 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
                                                             # 文档⇄代码同源（分类表 / 指标 / 阈值 / 版本号）
+mvn -B -ntp -pl whaleaudit-core test -Dtest='PostgresChecklistConsistencyTest'
+                                                            # 真实 PG 验证清单的结构门禁（P0 恰好九项等）
 npx xp-gate gate-3                                          # CCN ratchet（无源码改动时 SKIP 属正常）
 ```
+
+> **覆盖率棘轮必须在 ASCII 路径下跑**（见上文 DR-009 条目）：否则 `jacoco:check`
+> 会「通过」但根本没校验。本机请从 `C:/tmp/wa-sql/...` 进入。
+
+**JDK 21 前置**：本机默认 Maven 绑定 JDK 8，`--release` 会失败。
+执行前 `export JAVA_HOME='C:\Users\admin\tools\jdk21'` 并把其 `bin` 置于 `PATH` 最前。
 
 **文档数字不要手写**：覆盖率阈值、版本号这类"写错也不报错"的数字已由
 `DocNumericConsistencyTest` 锁到 pom / VERSION 上。新增历史版本引用或第三方依赖

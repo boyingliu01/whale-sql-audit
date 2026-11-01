@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.boyingliu01</groupId>
         <artifactId>whaleaudit-parent</artifactId>
-        <version>0.6.1</version>
+        <version>0.7.0</version>
     </parent>
 
     <artifactId>whaleaudit-core</artifactId>
@@ -102,6 +102,36 @@
                     </plugin>
                 </plugins>
             </build>
+        </profile>
+
+        <!--
+          真实 PostgreSQL 冒烟 profile（AC-026）。
+
+          默认不激活：默认 mvn verify 的依赖树里没有 PostgreSQL 驱动，也不需要任何外部 PG 实例；
+          PostgresRealSmokeTest 因未设置 WHALEAUDIT_PG_URL 而整体跳过（SKIPPED_NO_PG_URL）。
+
+          真实库模式（需要时显式开启）：
+
+            mvn -pl whaleaudit-core test -Ppg-real -Dtest=PostgresRealSmokeTest
+
+          连接串通过环境变量 WHALEAUDIT_PG_URL 传入（含账号口令时一并写进 URL 的查询参数，
+          源码与命令行都不出现口令字面量）：
+
+            WHALEAUDIT_PG_URL='jdbc:postgresql://127.0.0.1:5432/db?user=xxx&password=yyy' \
+                mvn -pl whaleaudit-core test -Ppg-real -Dtest=PostgresRealSmokeTest
+
+          驱动放在本 profile 的 dependencies 内且 scope=test：只在真实库冒烟时进入测试类路径，
+          既不进运行时产物、也不让默认构建多拉一个依赖。
+        -->
+        <profile>
+            <id>pg-real</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.postgresql</groupId>
+                    <artifactId>postgresql</artifactId>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
         </profile>
     </profiles>
 </project>

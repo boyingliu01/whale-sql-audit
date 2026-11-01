@@ -144,7 +144,9 @@ final class RuleSupport {
 
     /**
      * 遍历一条语句：SELECT 的 query、INSERT-SELECT 的查询体、UPDATE/DELETE 的
-     * 目标表与 WHERE。SELECT 列表表达式不进入 onExpr（WH002 自行扫描 select items）。
+     * 目标表与 WHERE，以及 PG 的 {@code UPDATE ... FROM} / {@code DELETE ... USING} /
+     * {@code ON CONFLICT} / RETURNING 与附着于 DML 的 CTE（见各 handler）。
+     * SELECT 列表表达式不进入 onExpr（WH002 自行扫描 select items）。
      */
     static void walkStatement(SQLStatement root, Walker w) {
         if (root == null) {
@@ -160,19 +162,20 @@ final class RuleSupport {
         if (select == null) {
             return;
         }
-        walkWithSubQuery(select, w);
+        walkWithClause(select.getWithSubQuery(), w);
         walkQueryNode(select.getQuery(), w);
     }
 
     /**
-     * 下钻 CTE（{@code WITH ... AS (...)}）的每个子查询定义。
+     * 下钻 WITH 子句（{@code WITH ... AS (...)}）的每个子查询定义。
      *
      * <p><b>为什么必须在这里下钻</b>：Druid 把 WITH 子句挂在 {@link SQLSelect#getWithSubQuery()}
-     * 上，而 {@code SQLSelectQuery} 一侧完全看不到它。遍历骨架原先只走 {@code select.getQuery()}，
-     * 于是 {@code WITH x AS (SELECT * FROM t) SELECT id FROM x} 里的 CTE 体既不被规则判定、
+     * 与 DML 语句的 {@code getWith()} 上，而 {@code SQLSelectQuery} 一侧完全看不到它。
+     * 遍历骨架原先只走 {@code select.getQuery()}，于是
+     * {@code WITH x AS (SELECT * FROM t) SELECT id FROM x} 里的 CTE 体既不被规则判定、
      * 也不产生 unknownNodes 计数——属于"静默漏判"（规则以为检查过了，实际从未执行）。
-     * 挂在 {@code walkQuery} 入口可以覆盖全部形态：SELECT 根、INSERT-SELECT 的查询体、
-     * 子查询表源、IN/EXISTS 子查询、UNION 分支等，因为所有 SELECT 都经由这里进入。</p>
+     * 挂在 SELECT 与 DML 两个入口可以覆盖全部形态：SELECT 根、INSERT-SELECT 的查询体、
+     * 子查询表源、IN/EXISTS 子查询、UNION 分支，以及 PG {@code WITH ... UPDATE/DELETE/INSERT}。</p>
      *
      * <p><b>两种 CTE 条目</b>（实测 Druid 1.2.25）：</p>
      * <ul>
@@ -183,8 +186,7 @@ final class RuleSupport {
      *       {@link #walkStatement}，否则 {@code WITH x AS (DELETE FROM t)} 的 WH001 仍然漏判。</li>
      * </ul>
      */
-    private static void walkWithSubQuery(SQLSelect select, Walker w) {
-        SQLWithSubqueryClause with = select.getWithSubQuery();
+    static void walkWithClause(SQLWithSubqueryClause with, Walker w) {
         if (with == null) {
             return;
         }
@@ -216,9 +218,10 @@ final class RuleSupport {
     }
 
     /**
-     * 深度遍历表达式树（含子查询），对方言节点（OracleOuterExpr/OracleSysdateExpr/
-     * PGTypeCastExpr 等）按叶子处理——它们不持有需要下降的子结构（或其子结构是列引用）。
-     * 默认上下文为 OTHER；WHERE/HAVING/ON 入口由遍历骨架显式指定并向下传递（F4）。
+     * 深度遍历表达式树（含子查询）。PG {@code ::type}（PGTypeCastExpr 继承 SQLCastExpr）
+     * 经 CAST 条目下钻内部表达式；未登记的方言节点按叶子处理——它们不持有需要下降的
+     * 子结构（或其子结构是列引用）。默认上下文为 OTHER；WHERE/HAVING/ON 入口由遍历骨架
+     * 显式指定并向下传递（F4）。
      */
     static void walkExpr(SQLExpr e, Walker w) {
         walkExpr(e, w, Walker.ExprContext.OTHER);
@@ -362,8 +365,39 @@ final class RuleSupport {
     /** 遍历回调：默认全部空实现，规则按需覆写 */
     static class Walker {
 
+        /**
+         * 本次遍历的方言：<b>方言为门</b>的行为（PG 专属的下钻点）据此开关。
+         *
+         * <p>为什么遍历器要带方言：遍历骨架里有些下钻点是 PG 语法独有的
+         * （DML 上的 WITH 子句、UPDATE 的 SET 值表达式），把它们对所有方言一并打开
+         * 会改变 MySQL 的判定结论（实测 {@code WITH c AS (SELECT * FROM t) UPDATE t SET ...}
+         * 会多出一条 WH002），违反「MySQL 零回归」。方言由规则在 {@code check} 里
+         * 传入（{@code DbType dbType} 参数），遍历骨架不自行猜测。</p>
+         *
+         * <p>null 表示未知方言：按「非 PG」处理（保守，只保留旧行为）。</p>
+         */
+        private final DbType dbType;
+
         /** 当前表达式上下文：walkExpr 进入回调前设置、退出后恢复 */
         private ExprContext exprContext = ExprContext.OTHER;
+
+        Walker() {
+            this(null);
+        }
+
+        Walker(DbType dbType) {
+            this.dbType = dbType;
+        }
+
+        /** 当前方言；null 表示未知。 */
+        DbType dbType() {
+            return dbType;
+        }
+
+        /** 是否 PostgreSQL 方言（PG 专属下钻点只对 PG 开放）。 */
+        boolean isPostgresqlDialect() {
+            return dbType == DbType.postgresql;
+        }
 
         final ExprContext currentExprContext() {
             return exprContext;

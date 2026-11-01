@@ -93,7 +93,27 @@ final class NoopPlanMetricsSink implements PlanMetricsSink {
     }
 
     @Override
+    public void planMultiStatementSkipped(long delta) {
+        // 有意为空：同上
+    }
+
+    @Override
     public void planSqlUnavailable(long delta) {
+        // 有意为空：同上
+    }
+
+    @Override
+    public void planDialectMismatch(long delta) {
+        // 有意为空：同上
+    }
+
+    @Override
+    public void planQueryTimeoutInvalid(long delta) {
+        // 有意为空：同上
+    }
+
+    @Override
+    public void planQueryTimeoutGuardrailDisabled(long delta) {
         // 有意为空：同上
     }
 

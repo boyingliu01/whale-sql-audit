@@ -30,8 +30,56 @@ public interface PlanDiagnosticsMetricsSink {
     /** 非 SELECT 语句导致的跳过次数（HC-7）。 */
     void planNonSelectSkipped(long delta);
 
+    /**
+     * PostgreSQL 多语句导致的跳过次数（设计 §5.1）。
+     *
+     * <p>为什么单独计数而不并入 {@link #planNonSelectSkipped(long)}：PG 的
+     * {@code EXPLAIN (FORMAT JSON)} 只接受单语句，因此「多语句」在 PG 上是
+     * <b>必然失败</b>，而在 MySQL 上是合法形态。两者混在一起，运维会误以为
+     * 「业务 SQL 里有非 SELECT 语句」——而实际上只是多语句。</p>
+     */
+    void planMultiStatementSkipped(long delta);
+
     /** SQL 文本缺失/无法摘要导致的跳过次数。 */
     void planSqlUnavailable(long delta);
+
+    /**
+     * 显式方言与 {@code dbtype} 冲突的次数（ADR-004）。
+     *
+     * <p>与 {@link #planUnsupportedDialect(long)} 是<b>两件事</b>：那个说
+     * 「这个方言本项目采不了」，这个说「运维把方言配错了」。分开计数，
+     * 运维才能分别采取「换个库 / 改配置」两种行动。</p>
+     */
+    void planDialectMismatch(long delta);
+
+    /**
+     * 查询超时配置非法的次数（ADR-005）。
+     *
+     * <p>装配期一次性计数：非法值已回落为 0（驱动默认），采集行为正常，
+     * 但运维需要知道自己写错了一个键。</p>
+     */
+    void planQueryTimeoutInvalid(long delta);
+
+    /**
+     * 查询超时<b>护栏没能生效</b>的次数（配置合法，但驱动拒绝 {@code setQueryTimeout}）。
+     *
+     * <p>与 {@link #planQueryTimeoutInvalid(long)} 是<b>两件事</b>，运维要采取的行动也不同：
+     * <ul>
+     *   <li>本计数 &gt; 0：<b>配置是对的，装不上</b>。每次采集的 EXPLAIN 都可能长时间跑完，
+     *       采样线程被占住的风险真实存在。要么换驱动/连接池，要么把超时键摘掉。</li>
+     *   <li>{@code planQueryTimeoutInvalid} &gt; 0：<b>配置写错了</b>，已回落为驱动默认。</li>
+     * </ul>
+     *
+     * <p>为什么必须有这个计数：护栏失效是一次性 WARN（同一故障会在每条 SQL 上重复触发，
+     * 刷屏毫无信息增量），而 WARN 不带累计次数 —— 运维看得到「有过一次」，却算不出
+     * 「敞口有多大」。</p>
+     *
+     * <p>计数口径：<b>每次护栏失效记一次</b>（不是一次性）。WARN 去重、日志防刷屏，
+     * 计数要如实反映发生频次。</p>
+     *
+     * @param delta 增量
+     */
+    void planQueryTimeoutGuardrailDisabled(long delta);
 
     /** 单个请求的采集耗时（毫秒）；S5 用它维护固定桶直方图（P50/P95/P99/max）。 */
     void planCollectLatency(long millis);

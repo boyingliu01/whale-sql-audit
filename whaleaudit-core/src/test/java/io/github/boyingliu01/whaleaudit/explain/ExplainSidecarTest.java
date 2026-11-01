@@ -472,7 +472,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         // 与 PlanCollectorTest 同构：breaker 的退避参数由配置外的独立构造器给出
         PlanCollectionCircuitBreaker breaker = new PlanCollectionCircuitBreaker(clock, 1_000L, 4_000L);
         return new PlanCollector(config, provider, new ExplainPlanParser(), cache, memory,
-                breaker, clock, metrics);
+                breaker, clock, metrics, EffectiveDialect.of(EffectiveDialect.MYSQL));
     }
 
     /**
