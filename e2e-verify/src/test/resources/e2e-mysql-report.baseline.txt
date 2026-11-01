@@ -97,6 +97,10 @@ WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中�
   已重复执行函数包裹查询 15 次
 
   [JMX 指标]
+    （漏斗口径：Submitted=提交入队的请求数；Eligible=同一指纹累计达到采样阈值、进入待采样队列的请求数；
+      Sampled=通过限流、真正下发给采集器的请求数；Succeeded=采集成功的请求数。
+      Submitted 与 Eligible 不可相减——两者之间是指纹阈值过滤与尚未处理的在途请求；
+      Eligible 与 Sampled 之间是限流；缓存命中记在 CacheHits，且不会执行 EXPLAIN。）
     type=PlanMetrics,ds="verify-app"
       Submitted            717
       Eligible             6
@@ -109,7 +113,7 @@ WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中�
       RateLimited          0
       UnsupportedDialect   0
       SqlUnavailable       0
-  [通过]     执行计划采集链路                         Sampled=6, Succeeded=1
+  [通过]     执行计划采集链路                         Submitted=717, Eligible=6, Sampled=6, Succeeded=1
 
 =================================================================
   汇总

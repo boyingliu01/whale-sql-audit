@@ -1,5 +1,5 @@
 {
-  "$comment": "本仓库的 Delphi 走查席位配置。密钥不入库：api_key 里的 ${...} 占位符在运行时由同名环境变量展开（工具链只认这个占位符，api_key_env 是同一环境变量名的说明性副本）。providers.whalecloud.base_url 指向内网评审网关，其他协作者需改成自己的网关地址。consensus.distinct_models_required 按「模型」判定而非按「provider」判定：三席共用同一 provider 与同一 token 计划是被允许的，要求的是三席的 model 互不相同（当前为 local-qwen3.5-122b-a10b / g-deepseek-flash / local-qwen3.8-27b）。若误按 provider 判定，三席同属 whalecloud 会恒判为不满足，共识永远无法达成——这条语义必须写明，否则配置写错会让走查流程静默失效。",
+  "$comment": "本仓库的 Delphi 走查席位配置。密钥不入库：api_key 里的 ${...} 占位符在运行时由同名环境变量展开（工具链只认这个占位符，api_key_env 是同一环境变量名的说明性副本）。providers.whalecloud.base_url 指向内网评审网关，其他协作者需改成自己的网关地址——base_url 不支持 ${...} 占位符：工具链只对 api_key 做展开，base_url 仅被校验「非空字符串」，写成占位符不会在校验阶段报错，而是把字面量 ${...} 当成 URL 发出去，失败落在网络层（DNS/连接错误），诊断成本很高；故此处必须是字面量地址。协作者可改本文件，或改用 ~/.config/xp-gate/.delphi-config.json（项目根没有该文件时工具链才读它）。consensus.distinct_models_required 按「模型」判定而非按「provider」判定：三席共用同一 provider 与同一 token 计划是被允许的，要求的是三席的 model 互不相同（当前为 local-qwen3.5-122b-a10b / g-deepseek-flash / local-qwen3.8-27b）。若误按 provider 判定，三席同属 whalecloud 会恒判为不满足，共识永远无法达成——这条语义必须写明，否则配置写错会让走查流程静默失效。",
   "active_profile": "whalecloud-mixed",
   "profiles": {
     "whalecloud-mixed": {

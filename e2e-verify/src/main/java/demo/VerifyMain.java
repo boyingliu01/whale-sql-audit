@@ -757,6 +757,7 @@ public final class VerifyMain {
      */
     private static void assertPgPlanCollection(ExplainJsonProbe probe) {
         long submitted = readAttr(DS_ID_PG, "Submitted");
+        long eligible = readAttr(DS_ID_PG, "Eligible");
         long sampled = readAttr(DS_ID_PG, "Sampled");
         long succeeded = readAttr(DS_ID_PG, "Succeeded");
         long failed = readAttr(DS_ID_PG, "Failed");
@@ -765,7 +766,7 @@ public final class VerifyMain {
         outf("  %-8s %-32s %s%n",
                 ok ? "[通过]" : "[失败!]",
                 "pg.plan.pipeline",
-                pgPlanMessage(ok, probe, submitted, sampled, succeeded, failed, unsupported));
+                pgPlanMessage(ok, probe, submitted, eligible, sampled, succeeded, failed, unsupported));
         AGGREGATOR.recordAssertion("pg.plan.pipeline", ok);
     }
 
@@ -801,14 +802,16 @@ public final class VerifyMain {
     /**
      * 采集链路断言的说明文字：通过时给实测值，不通过时给期望与实测的对照。
      */
-    private static String pgPlanMessage(boolean ok, ExplainJsonProbe probe, long submitted, long sampled,
-                                        long succeeded, long failed, long unsupported) {
+    private static String pgPlanMessage(boolean ok, ExplainJsonProbe probe, long submitted, long eligible,
+                                        long sampled, long succeeded, long failed, long unsupported) {
         if (ok) {
             if (probe.capability == ExplainJsonCapability.SUPPORTED) {
-                return "Submitted=" + submitted + ", Sampled=" + sampled + ", Succeeded=" + succeeded
+                return "Submitted=" + submitted + ", Eligible=" + eligible
+                        + ", Sampled=" + sampled + ", Succeeded=" + succeeded
                         + "（引擎支持 EXPLAIN (FORMAT JSON)，采集成功）";
             }
-            return "Submitted=" + submitted + ", Sampled=" + sampled + ", Failed=" + failed
+            return "Submitted=" + submitted + ", Eligible=" + eligible
+                    + ", Sampled=" + sampled + ", Failed=" + failed
                     + "（本次环境不能执行 EXPLAIN (FORMAT JSON)：引擎不支持该语法，"
                     + "失败被诚实计数，业务 SQL 未受影响）";
         }
@@ -819,7 +822,8 @@ public final class VerifyMain {
         String expectation = probe.capability == ExplainJsonCapability.SUPPORTED
                 ? "Submitted>0 且 Sampled>0 且 Succeeded>0 且 UnsupportedDialect=0"
                 : "Submitted>0 且 Sampled>0 且 Failed>0 且 Succeeded=0 且 UnsupportedDialect=0";
-        return "期望 " + expectation + "，实际 Submitted=" + submitted + ", Sampled=" + sampled
+        return "期望 " + expectation + "，实际 Submitted=" + submitted + ", Eligible=" + eligible
+                + ", Sampled=" + sampled
                 + ", Succeeded=" + succeeded + ", Failed=" + failed + ", UnsupportedDialect=" + unsupported;
     }
 
@@ -836,6 +840,8 @@ public final class VerifyMain {
      * 而失效的表现就是 Sampled 恒为 0，日志上看不出任何异常。</p>
      */
     private static void assertPlanCollection() {
+        long submitted = readAttr("Submitted");
+        long eligible = readAttr("Eligible");
         long sampled = readAttr("Sampled");
         long succeeded = readAttr("Succeeded");
         long rejected = readAttr("Failed") + readAttr("Dropped") + readAttr("RateLimited");
@@ -843,8 +849,10 @@ public final class VerifyMain {
         outf("  %-8s %-32s %s%n",
                 ok ? "[通过]" : "[失败!]",
                 "执行计划采集链路",
-                ok ? "Sampled=" + sampled + ", Succeeded=" + succeeded
-                   : "期望 Sampled>0 且 Succeeded>0，实际 Sampled=" + sampled
+                ok ? "Submitted=" + submitted + ", Eligible=" + eligible
+                   + ", Sampled=" + sampled + ", Succeeded=" + succeeded
+                   : "期望 Sampled>0 且 Succeeded>0，实际 Submitted=" + submitted
+                     + ", Eligible=" + eligible + ", Sampled=" + sampled
                      + ", Succeeded=" + succeeded);
         AGGREGATOR.recordAssertion("执行计划采集链路", ok);
         // 失败/丢弃/限流在正常路径上应为 0；非 0 说明采集在真实报错，需人工看日志
@@ -918,6 +926,10 @@ public final class VerifyMain {
                 out("    （未找到 PlanMetrics MBean）");
                 return;
             }
+            out("    （漏斗口径：Submitted=提交入队的请求数；Eligible=同一指纹累计达到采样阈值、进入待采样队列的请求数；");
+            out("      Sampled=通过限流、真正下发给采集器的请求数；Succeeded=采集成功的请求数。");
+            out("      Submitted 与 Eligible 不可相减——两者之间是指纹阈值过滤与尚未处理的在途请求；");
+            out("      Eligible 与 Sampled 之间是限流；缓存命中记在 CacheHits，且不会执行 EXPLAIN。）");
             for (ObjectName n : names) {
                 out("    " + n.getKeyPropertyListString());
                 for (String attr : new String[]{"Submitted", "Eligible", "Sampled", "Succeeded", "CacheHits", "CacheMisses",
