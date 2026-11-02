@@ -155,6 +155,59 @@ class WhaleAuditFilterIntegrationTest {
         assertThat(h.metrics.getTotalEvaluations()).isEqualTo(0);
     }
 
+    // ---------- 场景 1b：Druid 版本下限告警的装配行为 ----------
+
+    @Test
+    void druidVersionWarningIsEmittedOnceOnReload() throws Exception {
+        Harness h = harness("ver-warn", null, "whale.audit.rule.WH001.level=error");
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            setDruidVersion(h.filter, "1.2.25");
+            h.filter.reload();
+            h.filter.reload();
+            assertThat(versionWarns(appender)).isEqualTo(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void druidVersionWarningIsSilentWhenAuditDisabled() throws Exception {
+        Harness h = harness("ver-off", null,
+                "whale.audit.enabled=false", "whale.audit.rule.WH001.level=error");
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            setDruidVersion(h.filter, "1.2.25");
+            h.filter.reload();
+            assertThat(versionWarns(appender)).isZero();
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    private static void setDruidVersion(WhaleAuditFilter filter, String version) throws Exception {
+        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
+        field.setAccessible(true);
+        field.set(filter, version);
+    }
+
+    private static long versionWarns(ListAppender<ILoggingEvent> appender) {
+        long count = 0;
+        for (ILoggingEvent event : appender.list) {
+            if (event.getLevel() == Level.WARN
+                    && event.getFormattedMessage().contains("Druid >= 1.2.28")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     // ---------- 场景 2：warn 日志输出（结构化字段） ----------
 
     @Test

@@ -9,8 +9,8 @@
 |---|---|---|
 | 版本 | `0.8.0.0` | `VERSION` ↔ pom `0.8.0` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
-| 测试 | ✅ **1625 例全绿** | core 1560（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 48 |
-| 覆盖率 | ✅ **行 93.38% / 分支 84.65%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
+| 测试 | ✅ **1636 例全绿** | core 1571（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 48 |
+| 覆盖率 | ✅ **行 93.51% / 分支 84.82%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
 | 静态分析 | ✅ **0 error / 4 既有 warning** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 9 项 + 解析器 14 例 |
 | Druid | ✅ **1.2.28（运行时下限）** | `pom.xml` + `DruidVersionGuard` 启动告警 + 构建期测试 |
@@ -153,7 +153,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1625 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1636 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'

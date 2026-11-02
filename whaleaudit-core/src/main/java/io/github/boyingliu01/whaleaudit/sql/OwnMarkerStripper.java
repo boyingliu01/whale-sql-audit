@@ -1,5 +1,7 @@
 package io.github.boyingliu01.whaleaudit.sql;
 
+import com.alibaba.druid.DbType;
+
 import java.util.regex.Pattern;
 
 /**
@@ -14,6 +16,12 @@ import java.util.regex.Pattern;
  * 注释（{@code whaleAudit: 类名#方法名}），并且只在注释位置识别；
  * 字符串字面量、引号标识符、行注释里的同名文本原样保留，业务 SQL 自带的其它
  * 注释也不受影响。这样既消除了染色对指纹的影响，又不会改写业务 SQL 的字面量。</p>
+ *
+ * <p><b>方言相关词法</b>：注释与转义的识别按目标方言区分，因为同一段文本在不同
+ * 方言里的词法边界不同：PostgreSQL 的块注释可嵌套；MySQL 的块注释不嵌套、支持
+ * {@code #} 行注释、且 {@code --} 之后必须有空白；只有 MySQL 的字符串默认用反斜杠
+ * 转义。统一按 PostgreSQL 语义扫描会在 MySQL 业务 SQL 上过度消费文本，反过来则会
+ * 漏掉真正的注释边界——两种方向都会让标记剥离位置偏离实际注释。</p>
  *
  * <p><b>无标记时零拷贝</b>：文本里没有 {@code whaleAudit} 时直接返回原对象，
  * 这是所有正常审计语句的路径。</p>
@@ -30,50 +38,92 @@ public final class OwnMarkerStripper {
     }
 
     /**
-     * 返回剥离自有标记后的 SQL；没有可剥离内容时返回原对象。
+     * 按标准 SQL 词法剥离（块注释不嵌套、无 {@code #} 注释、无反斜杠转义）。
+     *
+     * <p>调用方知道方言时应使用 {@link #strip(String, DbType)}；本重载只服务于
+     * 方言无关的单元测试与内部工具。</p>
      */
     public static String strip(String sql) {
+        return strip(sql, null);
+    }
+
+    /**
+     * 按指定方言的词法剥离自有标记；方言为 {@code null} 时按标准 SQL 处理。
+     *
+     * @return 剥离后的文本；没有可剥离内容时返回原对象
+     */
+    public static String strip(String sql, DbType dbType) {
         if (sql == null || sql.indexOf(LABEL) < 0 || sql.indexOf("/*") < 0) {
             return sql;
         }
+        Syntax syntax = Syntax.of(dbType);
         StringBuilder out = new StringBuilder(sql.length());
         int i = 0;
         int n = sql.length();
         while (i < n) {
-            i = copyNext(sql, i, out);
+            i = copyNext(sql, i, out, syntax);
         }
         return out.toString();
     }
 
     /** 按词法位置复制下一个片段，返回下一个待处理下标。 */
-    private static int copyNext(String sql, int i, StringBuilder out) {
+    private static int copyNext(String sql, int i, StringBuilder out, Syntax syntax) {
         char c = sql.charAt(i);
         if (c == '\'' || c == '"' || c == '`') {
-            return copyQuoted(sql, i, c, out);
+            return copyQuoted(sql, i, c, out, syntax);
         }
-        if (startsWith(sql, i, "--")) {
+        if (c == '-' && isDashDashComment(sql, i, syntax)) {
+            return copyLineComment(sql, i, out);
+        }
+        if (c == '#' && syntax.hashLineComments) {
             return copyLineComment(sql, i, out);
         }
         if (startsWith(sql, i, "/*")) {
-            return copyBlockComment(sql, i, out);
+            return copyBlockComment(sql, i, out, syntax.nestedBlockComments);
         }
         out.append(c);
         return i + 1;
+    }
+
+    /**
+     * {@code --} 是否为行注释起点。MySQL 要求其后紧跟空白/控制字符或已到末尾，
+     * 否则 {@code a--b} 是减法表达式；其余方言一律视为注释。
+     */
+    private static boolean isDashDashComment(String sql, int i, Syntax syntax) {
+        if (!startsWith(sql, i, "--")) {
+            return false;
+        }
+        if (!syntax.dashDashRequiresSpace) {
+            return true;
+        }
+        int next = i + 2;
+        if (next >= sql.length()) {
+            return true;
+        }
+        char c = sql.charAt(next);
+        return Character.isWhitespace(c) || Character.isISOControl(c);
     }
 
     private static boolean startsWith(String sql, int i, String token) {
         return i + token.length() <= sql.length() && sql.startsWith(token, i);
     }
 
-    /** 原样复制一段引号文本（字符串或引号标识符），返回闭合引号之后的位置。 */
-    private static int copyQuoted(String sql, int start, char quote, StringBuilder out) {
+    /**
+     * 原样复制一段引号文本（字符串或引号标识符），返回闭合引号之后的位置。
+     *
+     * <p>反斜杠转义只在目标方言确实如此时才生效：MySQL 的引号字符串默认支持；
+     * PostgreSQL 只对 {@code E'...'} 生效；双引号标识符在 PostgreSQL/Oracle 里
+     * 只用双写转义。把所有引号都按 MySQL 规则处理，会让 PG 的普通字符串把后续 SQL
+     * 误吞进字面量。</p>
+     */
+    private static int copyQuoted(String sql, int start, char quote, StringBuilder out, Syntax syntax) {
+        boolean backslashEscapes = usesBackslashEscapes(sql, start, quote, syntax);
         int n = sql.length();
         out.append(quote);
         int i = start + 1;
         while (i < n) {
             char c = sql.charAt(i);
-            if (c == '\\' && i + 1 < n) {
-                // MySQL 字符串/标识符的反斜杠转义；宁可多跳过一位，也不误判闭合引号
+            if (backslashEscapes && c == '\\' && i + 1 < n) {
                 out.append(c).append(sql.charAt(i + 1));
                 i += 2;
                 continue;
@@ -93,6 +143,31 @@ public final class OwnMarkerStripper {
         return i;
     }
 
+    /** 该段引号文本在当前方言下是否启用反斜杠转义。 */
+    private static boolean usesBackslashEscapes(String sql, int start, char quote, Syntax syntax) {
+        if (quote == '\'') {
+            return syntax.backslashInSingleQuote
+                    || (syntax.escapeStringPrefix && isEscapeStringPrefix(sql, start));
+        }
+        return quote == '"' && syntax.backslashInDoubleQuote;
+    }
+
+    /** PostgreSQL 的 {@code E'...'} 转义字符串：前缀 E/e 不能是标识符的一部分。 */
+    private static boolean isEscapeStringPrefix(String sql, int quoteIndex) {
+        if (quoteIndex == 0) {
+            return false;
+        }
+        char prev = sql.charAt(quoteIndex - 1);
+        if (prev != 'E' && prev != 'e') {
+            return false;
+        }
+        return quoteIndex == 1 || !isIdentifierPart(sql.charAt(quoteIndex - 2));
+    }
+
+    private static boolean isIdentifierPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
     /** 原样复制行注释（含换行），返回下一行位置。 */
     private static int copyLineComment(String sql, int start, StringBuilder out) {
         int i = start;
@@ -110,11 +185,12 @@ public final class OwnMarkerStripper {
     /**
      * 复制块注释；若整段注释与本工具标记完全一致则丢弃（不写入 out）。
      *
-     * <p>按嵌套深度寻找结束位置：PostgreSQL 允许块注释嵌套，提前在第一个
-     * {@code *}{@code /} 收尾会把注释后半段当成 SQL 代码。</p>
+     * <p>结束位置按方言确定：PostgreSQL 允许块注释嵌套，提前在第一个
+     * {@code *}{@code /} 收尾会把注释后半段当成 SQL 代码；MySQL/Oracle/标准 SQL
+     * 在第一个 {@code *}{@code /} 处结束。</p>
      */
-    private static int copyBlockComment(String sql, int start, StringBuilder out) {
-        int end = findBlockCommentEnd(sql, start);
+    private static int copyBlockComment(String sql, int start, StringBuilder out, boolean nested) {
+        int end = findBlockCommentEnd(sql, start, nested);
         if (end < 0) {
             out.append(sql, start, sql.length());
             return sql.length();
@@ -126,8 +202,12 @@ public final class OwnMarkerStripper {
         return end;
     }
 
-    /** 返回最外层块注释结束后的下标；注释未闭合时返回 -1。 */
-    private static int findBlockCommentEnd(String sql, int start) {
+    /** 返回块注释结束后的下标；注释未闭合时返回 -1。 */
+    private static int findBlockCommentEnd(String sql, int start, boolean nested) {
+        if (!nested) {
+            int end = sql.indexOf("*/", start + 2);
+            return end < 0 ? -1 : end + 2;
+        }
         int depth = 0;
         int i = start;
         int n = sql.length();
@@ -146,5 +226,41 @@ public final class OwnMarkerStripper {
             }
         }
         return -1;
+    }
+
+    /** 目标方言的词法开关；只收录会改变扫描边界的差异。 */
+    private static final class Syntax {
+
+        static final Syntax STANDARD = new Syntax(false, false, false, false, false, false);
+        static final Syntax MYSQL = new Syntax(false, true, true, true, true, false);
+        static final Syntax POSTGRESQL = new Syntax(true, false, false, false, false, true);
+
+        final boolean nestedBlockComments;
+        final boolean hashLineComments;
+        final boolean dashDashRequiresSpace;
+        final boolean backslashInSingleQuote;
+        final boolean backslashInDoubleQuote;
+        final boolean escapeStringPrefix;
+
+        private Syntax(boolean nestedBlockComments, boolean hashLineComments,
+                       boolean dashDashRequiresSpace, boolean backslashInSingleQuote,
+                       boolean backslashInDoubleQuote, boolean escapeStringPrefix) {
+            this.nestedBlockComments = nestedBlockComments;
+            this.hashLineComments = hashLineComments;
+            this.dashDashRequiresSpace = dashDashRequiresSpace;
+            this.backslashInSingleQuote = backslashInSingleQuote;
+            this.backslashInDoubleQuote = backslashInDoubleQuote;
+            this.escapeStringPrefix = escapeStringPrefix;
+        }
+
+        static Syntax of(DbType dbType) {
+            if (dbType == DbType.mysql || dbType == DbType.mariadb) {
+                return MYSQL;
+            }
+            if (dbType == DbType.postgresql) {
+                return POSTGRESQL;
+            }
+            return STANDARD;
+        }
     }
 }

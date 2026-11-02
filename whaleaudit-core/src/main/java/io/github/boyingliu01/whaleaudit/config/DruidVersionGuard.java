@@ -41,7 +41,14 @@ public final class DruidVersionGuard {
                 + "（1.2.25 的 SQLDialect.of 每句重读资源约 130µs，1.2.28 改为缓存后约 2µs）";
     }
 
-    /** 解析 {@code 1.2.28} / {@code 1.2.28-SNAPSHOT} / {@code 1.2.28.1}；非法返回 null。 */
+    /**
+     * 解析 {@code 1.2.28} / {@code 1.2.28-SNAPSHOT} / {@code 1.2.28.1}；非法返回 null。
+     *
+     * <p>只比较版本号开头的数字段：预发布后缀（{@code -SNAPSHOT}、{@code -beta}）
+     * 不参与比较，因此 {@code 1.2.28-SNAPSHOT} 视为满足下限。这里假定预发布构建
+     * 已包含对应的性能修复；若某次预发布没有，仍会漏报——这是「只告警」的刻意取舍，
+     * 不影响审计功能。数字限定为 ASCII，避免 Unicode 数字带来与部署版本号无关的判定。</p>
+     */
     private static int[] parse(String version) {
         if (version == null) {
             return null;
@@ -49,7 +56,7 @@ public final class DruidVersionGuard {
         String text = version.trim();
         int end = 0;
         while (end < text.length()
-                && (Character.isDigit(text.charAt(end)) || text.charAt(end) == '.')) {
+                && (isAsciiDigit(text.charAt(end)) || text.charAt(end) == '.')) {
             end++;
         }
         if (end == 0) {
@@ -68,6 +75,10 @@ public final class DruidVersionGuard {
             }
         }
         return nums;
+    }
+
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     /** 逐段比较，缺失段按 0 处理。 */
