@@ -1,160 +1,156 @@
-# 压测原始结果格式（v1）
+# 压测原始结果格式（v2）
 
-> 所有 Phase B/C 报告的数字必须能从本格式的文件复算。
-> 格式变更必须升 `schema_version`，并在变更记录中说明迁移方式。
+> 适用于 Phase B 起 `whaleaudit-bench` 的 `nfr` 子命令输出。
+> v1 的 `run.json` 是 Phase A 的骨架约定，实际从未产出；v2 以本文件为准，
+> 差异见 §5。格式变更必须升版本号，并在报告变更记录中说明。
 
-一个 run 目录至少包含：
+所有报告数字必须能从本目录的原始文件复算；报告不得手写未落盘的中间计算。
 
-```
-<run-id>/
-├── run.json          # 本文件定义的汇总（必需）
-├── timeseries.csv    # 稳态窗口时间序列（浸泡/资源测试必需）
-├── env.txt           # collect-env.sh 输出（必需）
-├── load.log          # 负载生成器日志（必需）
-└── app.log           # 被测应用日志（截取关键窗口）
-```
+---
 
-## 1. `run.json`
+## 1. 原始文件
+
+每个子命令输出一个 JSON 文件，顶层 `kind` 标识类型：
+
+| `kind` | 来源 | 用途 |
+|---|---|---|
+| `l2-ab` | `bench` | A/B 延迟、吞吐、审计计数、CPU |
+| `fault-matrix` | `fault` | fail-open 故障矩阵 |
+| `jdbc-contract` | `contract` | JDBC 语义契约 |
+| `resource-lifecycle` | `lifecycle` | 开关与稳态资源观察 |
+
+### 1.1 `l2-ab`
 
 ```json
 {
-  "schema_version": 1,
-  "run_id": "phase-b-2026-11-10-mysql84-01",
-  "campaign": "NFR-01B",
-  "status": "valid",
-  "invalid_reason": null,
-  "artifact": {
-    "commit": "be5fda3c6b3ee30a11992ca03e1ec5954be8410c",
-    "dirty_paths": 0,
-    "jar_sha256": "24ee0d21bf3c7071936c79f7a0ad0d73c0653b499dae7dca0033417d327e4394",
-    "build_command": "mvn -pl whaleaudit-demo -am package -DskipTests",
-    "whaleaudit_version": "0.8.0",
-    "druid_version": "1.2.28",
-    "jdk": "21.0.12.1"
+  "kind": "l2-ab",
+  "mode": "l2",
+  "env": {
+    "capturedAt": "2026-11-02T11:43:10Z",
+    "commit": "<git sha>",
+    "gitDirty": true,
+    "artifactSha256": "<bench jar sha256>",
+    "druidVersion": "1.2.28",
+    "jdkVersion": "17.0.20.1",
+    "javaVm": "OpenJDK 64-Bit Server VM 17.0.20.1+1",
+    "jvmArgs": "-Xms1g -Xmx1g -XX:+AlwaysPreTouch",
+    "os": "Linux ... WSL2 amd64",
+    "processors": 8,
+    "maxHeapBytes": 1073741824,
+    "db": "mysql",
+    "dbVersion": "8.4.13",
+    "injectedRttMs": 2.0,
+    "loadSeed": 20261102
   },
-  "environment": {
-    "label": "target-env",
-    "os": "Ubuntu 24.04",
-    "kernel": "6.8.0-xx-generic",
-    "cpu_model": "Example CPU",
-    "cpu_logical": 8,
-    "memory_total": "16GiB",
-    "container": {
-      "runtime": "containerd",
-      "cpu_limit": "2.0",
-      "memory_limit": "2Gi",
-      "cfs_quota_us": 200000,
-      "cfs_period_us": 100000
-    }
+  "config": {
+    "threads": 8, "rateOpsPerSec": 200.0,
+    "warmupSeconds": 60, "durationSeconds": 60,
+    "rows": 10000, "seed": 20261102, "injectedRttMs": 2
   },
-  "database": {
-    "product": "mysql",
-    "version": "8.4.x",
-    "rtt_p50_ms": 1.0,
-    "rtt_injection": "toxiproxy latency 0.5ms/direction"
+  "result": {
+    "completed": 12008, "failed": 0, "lateOps": 13, "elapsedMs": 60308,
+    "throughputOpsPerSec": 199.1,
+    "p50Us": 3779, "p90Us": 10391, "p99Us": 13607,
+    "p999Us": 14079, "maxUs": 23103
   },
-  "load": {
-    "mode": "open-loop",
-    "rate_ops_s": 500,
-    "threads": 32,
-    "warmup_s": 120,
-    "duration_s": 600,
-    "seed": 20261110,
-    "sql_mix": {
-      "pk_select": 0.7,
-      "join": 0.2,
-      "insert": 0.1
-    }
+  "ops": { "point": {"...": "同 result"}, "join": {}, "range": {}, "update": {} },
+  "audit": {
+    "auditEnabled": true,
+    "evaluationsBefore": 12012, "evaluationsAfter": 24020,
+    "evaluationsDelta": 12008,
+    "blockedDelta": 0, "shadowDelta": 0, "internalErrorsDelta": 0,
+    "allEvaluated": true, "noBlock": true, "noInternalError": true
   },
-  "groups": [
-    {
-      "id": "baseline",
-      "state": "L0",
-      "config": {}
-    },
-    {
-      "id": "l2",
-      "state": "L2",
-      "config": {
-        "whale.audit.enabled": "true",
-        "whale.audit.env": "prod",
-        "whale.audit.shadow": "(unset -> forced true)"
-      }
-    }
-  ],
-  "rounds": [
-    {
-      "round": 1,
-      "order": ["l2", "baseline"],
-      "metrics": {
-        "baseline": {"tps": 500.0, "p50_ms": 1.02, "p99_ms": 2.10, "p999_ms": 3.40, "error_rate": 0.0, "cpu_ratio": 0.31},
-        "l2":       {"tps": 499.0, "p50_ms": 1.03, "p99_ms": 2.12, "p999_ms": 3.55, "error_rate": 0.0, "cpu_ratio": 0.32}
-      }
-    }
-  ],
-  "verdicts": [
-    {"budget_id": "L2-TPS-DROP", "value": 0.002, "judgement": "PASS", "evidence": "rounds[].metrics"},
-    {"budget_id": "L2-P99-DELTA", "value_ms": 0.02, "judgement": "PASS", "evidence": "rounds[].metrics"},
-    {"budget_id": "L2-NO-BLOCK", "value": 0, "judgement": "PASS", "evidence": "app.log block count"}
-  ]
+  "cpu": {
+    "cpuAvailable": true,
+    "processCpuSeconds": 4.24,
+    "avgCoresUsed": 0.0703,
+    "cpuMicrosPerOp": 353.1
+  }
 }
 ```
 
-### 1.1 字段约束
+字段约束：
 
 | 字段 | 约束 |
 |---|---|
-| `status` | `valid` / `invalid`；`invalid` 必须写 `invalid_reason`，且不得进入报告判定 |
-| `artifact.dirty_paths` | 必须为 0；否则报告必须列出手改文件与影响面 |
-| `artifact.jar_sha256` | 必填，用于确认「测的就是要发布的」 |
-| `environment.label` | `Reference` / `Production-like` / `target-env`；WSL2 只能写 Reference |
-| `database.rtt_injection` | 直连写 `none`，注入必须写方法与每方向数值 |
-| `load.mode` | 只接受 `open-loop`；`closed-loop` 结果不能用于 p99 承诺 |
-| `rounds` | 至少 3 轮；`order` 记录随机化后的实际执行顺序 |
-| `verdicts[].budget_id` | 必须存在于 `docs/nfr/nfr-budgets.yaml` |
+| `env.commit` / `env.gitDirty` | 容器内无 git 时由跑批脚本从宿主机注入；dirty 必须在报告列出手改文件 |
+| `env.artifactSha256` | 被测 bench jar 的 SHA-256；与构建产物对不上则整份证据无效 |
+| `env.injectedRttMs` | 直连为 0；注入时记录标称值（实现见 bench-kit README） |
+| `config.rateOpsPerSec` | `>0` 为开环恒定速率；`0` 为不设速率的闭环饱和，只用于 TPS 对比 |
+| `result.p99Us` | HdrHistogram 的 p99；禁止用平均值替代 |
+| `result.lateOps` | 发起时刻晚于计划时刻超过 1ms 的次数；开环下应接近 0 |
+| `audit.evaluationsDelta` | 测量窗口内的审计判定次数；L2 下应 ≥ `completed` |
+| `audit.blockedDelta` | 测量窗口内被阻断的 SQL 次数；L2 必须为 0 |
+| `audit.internalErrorsDelta` | 审计器自身异常次数；必须为 0 |
+| `audit.allEvaluated` | JMX 不可读或计数倒退时为 false，整轮作废 |
 
-### 1.2 有效性规则
+### 1.2 `fault-matrix`
 
-1. 任一轮 baseline 的 TPS 与三轮中位数偏差 >5% → 整轮作废，重跑。
-2. 任一轮出现 `error_rate > 0` 且非预期 → 整轮作废。
-3. 应用日志出现 `whaleAudit filter 初始化失败` → 整轮作废（测的是 fail-open 路径）。
-4. `status=invalid` 的 run 保留原始数据，但不得引用其数字。
+`scenarios[]` 每项含 `id`、`expected`、`passed`、`detail`、`observations`；
+`summary` 给出 `total/passed/allPassed`。任一场景 `passed=false` 即整份失败。
 
-## 2. `timeseries.csv`
+### 1.3 `jdbc-contract`
 
-稳态窗口每秒一行；用于资源泄漏与漂移判定。
+`checks[]` 每项含 `id`、`baseline`、`l2`、`matched`；`summary.parity` 为全等判定。
+覆盖结果集行与哈希、元数据、参数个数、更新计数、自增键、批处理、回滚、错误 SQLState。
 
-```csv
-timestamp_s,group,tps,p50_ms,p99_ms,p999_ms,cpu_ratio,heap_mb,threads,fd,pool_active,pool_wait
-0,baseline,500.0,1.01,2.05,3.20,0.30,210,42,180,4,0
-0,l2,499.8,1.02,2.07,3.25,0.31,235,43,181,4,0
-```
+### 1.4 `resource-lifecycle`
 
-| 列 | 单位 | 说明 |
+`observations` 含 `threadsBefore/AfterCycles/AfterSteady`、`mbeans*`、
+`maxThreadsDuringSteady`、`destroyMillisMax/Avg`、`queryFailures`；
+`invariants` 给出 `passed` 与逐项 `passed` 原因。
+
+---
+
+## 2. 聚合结果
+
+`analyze-phase-b.py` 只接受本次跑批参数（`warmupSeconds` 匹配）的文件，
+按「每轮配对 delta → 3 轮取中位数」生成：
+
+- `summary.json`：机器可读，含每个条件的 baseline/L2 中位数、逐轮配对值、预算输入；
+- `summary.md`：人手读表，报告第 4/5 节直接引用。
+
+配对口径：
+
+| 指标 | 计算 |
+|---|---|
+| TPS 降幅 | `1 - L2_tps / baseline_tps`，逐轮配对后取中位数 |
+| p99 增量 | `L2_p99 - baseline_p99`（µs），整体与四种 SQL 分别计算 |
+| CPU 增量 | `(L2_cpuMicrosPerOp - baseline_cpuMicrosPerOp) / baseline_cpuMicrosPerOp` |
+
+---
+
+## 3. 有效性规则
+
+1. **基线漂移**：同一条件的 baseline 吞吐在三轮间的 `(max-min)/median > 5%` → 该条件判 INVALID，
+   不得引用其数字。p99 漂移只作质量披露，不触发作废（预算的 `invalid_if` 只约束吞吐）。
+2. **失败**：任一轮 `failed > 0`、`blockedDelta > 0`、`internalErrorsDelta > 0` 或
+   `allEvaluated=false` → 该条件判 INVALID。
+3. **轮次不足**：少于 3 轮配对 → 判 INVALID，不得用 1–2 轮结果下结论。
+4. **参数不匹配**：`warmupSeconds` 与全量跑批不一致的文件（如冒烟残留）由聚合脚本排除。
+5. **开环迟到**：`lateOps` 非 0 时必须在报告披露比例；迟到已计入延迟（intended-start），
+   不会低估尾部。
+
+---
+
+## 4. 命名与归档
+
+- 延迟/吞吐：`latency-<db>-rtt<ms>-<mode>-r<round>.json`、
+  `saturation-<db>-rtt<ms>-<mode>-r<round>.json`；
+- A 模式参考：`a-mode-<db>-r<round>.json`；
+- 故障/契约/生命周期：`fault-<db>.json`、`contract-<db>.json`、`lifecycle-<db>.json`；
+- 目录固定为 `docs/nfr/data/<campaign>/<date>/`，不得覆盖历史跑批；
+- 同目录保留 `run-campaign.sh`、`environment.txt`、`campaign.log` 与分析脚本。
+
+---
+
+## 5. 与 v1 骨架的差异
+
+| v1 设想 | v2 实际 | 原因 |
 |---|---|---|
-| `timestamp_s` | 秒 | 相对稳态开始 |
-| `group` | — | 对应 `run.json.groups[].id` |
-| `tps` | ops/s | 该秒完成数（开环下应接近目标速率） |
-| `p50_ms` / `p99_ms` / `p999_ms` | ms | HdrHistogram 该秒快照 |
-| `cpu_ratio` | ratio | 进程/容器 CPU 使用率（0–1） |
-| `heap_mb` | MB | Full GC 后堆占用（无 Full GC 时记录 used） |
-| `threads` | count | JVM 线程数 |
-| `fd` | count | 打开文件描述符数 |
-| `pool_active` / `pool_wait` | count | 连接池活跃/等待数 |
-
-## 3. 命名约定
-
-```
-<phase>-<yyyy-mm-dd>-<db><version>-<rtt>ms-<state>-<nn>
-例：phase-b-2026-11-10-mysql84-rtt1-l2-01
-```
-
-- 同一 run-id 不得覆盖；重跑使用递增序号。
-- 目录放在 `docs/nfr/data/<campaign>/<run-id>/`。
-- 归档时必须包含 `env.txt`，否则报告不得引用。
-
-## 4. 与报告的关系
-
-报告第 4 节的每一行预算判定，都必须能在 `run.json.verdicts[]` 中找到同 ID 的条目；
-报告第 5 节的分层数据来自 `rounds[]` 与 `timeseries.csv`。
-不允许在报告中手工计算后直接写数字而不留原始文件。
+| 每 run 一个目录、`run.json` 汇总 | 每条件每轮一个 JSON | 原始粒度更细，聚合可复算 |
+| `timeseries.csv` | 仅 `lifecycle` 采样 | Phase B 不做 72h 浸泡，时间序列属 Phase C |
+| 目录含 `env.txt` | 指纹内嵌在每份 JSON | 避免结果与指纹分离后错配 |
+| `load.mode` 只允许 open-loop | 增加 `rate=0` 饱和组 | TPS 预算需要无速率上限的对照 |
+| `verdicts[]` 写在 run 内 | 由 `analyze-phase-b.py` 生成 | 判定口径集中一处，避免手填 |

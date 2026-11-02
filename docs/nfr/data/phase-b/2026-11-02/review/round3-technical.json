@@ -1,0 +1,22 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 9,
+  "critical_issues": [],
+  "major_concerns": [
+    "§3.4-1：预算快照冻结时间（11:57 UTC）落在 attempt1 窗口内，虽声明‘有效数据前冻结’且 attempt1 作废，但缺乏独立复核人签署。建议在正式签署前完成该变更的独立审批记录，以消除预登记完整性的最后疑虑。",
+    "§2.3/§6：性能制品 jar 未留档导致无法进行 core 条目逐字节比对，仅依赖源码和构建参数一致性论证。虽已列为 Phase C 前置，但在当前证据链中仍属薄弱环节，需确保 Phase C 严格执行归档与哈希校验。"
+  ],
+  "minor_concerns": [
+    "§4 L2-RESIDUAL-RESOURCES：destroy 耗时显示为 0ms 系毫秒计时精度限制，虽已降级表述，建议后续采用纳秒级计时或更精细指标以提升可观测性。",
+    "§9 签署表：目前为空白状态，需在报告最终定稿时补全执行人、Delphi 专家及批准人的签名与日期，否则报告不具备对外效力。"
+  ],
+  "summary": "Round 3 修订包有效回应了 Round 2 的关键意见。试用边界拆分清晰，明确区分了 L0 试用与研发态 L2 shadow 的性能承诺范围；D-04 关闭判据量化且具备可操作性；弱证据项（如 30s 周期、destroy 时间）已如实降级处理；预登记时点偏差已诚实披露并列入签署前关闭项。整体逻辑严密，风险披露充分，符合技术评审标准。",
+  "expert_id": "B",
+  "expert_role": "technical",
+  "model_used": "whalecloud/local-qwen3.8-flash",
+  "requested_model": "local-qwen3.8-flash",
+  "resolved_model": "Qwen3_8-flash-next",
+  "round": 3,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

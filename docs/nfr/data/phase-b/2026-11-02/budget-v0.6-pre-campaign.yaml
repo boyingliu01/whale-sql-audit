@@ -1,0 +1,368 @@
+# whaleAudit NFR 预算（Phase A 冻结版）
+#
+# 本文件是「判定标准」的唯一机器可读来源。报告里的通过/不通过必须引用这里的
+# 预算编号（如 L2-TPS-DROP），不允许在报告正文另写一套数字。
+# 人类可读的解释见 00-总纲与风险登记册.md。
+#
+# 修改规则：
+#   1. 冻结后上调阈值（放宽）必须在 PR 中写明实测依据，并同步 00 文档的变更记录；
+#   2. 收紧阈值可直接提交；
+#   3. 任何阈值都必须带 unit 与 measure（怎么测、在哪里测），否则视为不可执行。
+
+schema_version: 1
+document_version: "0.6"
+frozen_at: "2026-11-02"
+applies_to:
+  artifact: "io.github.boyingliu01:whaleaudit-core"
+  versions: "0.8.2.x（Maven 0.8.2 / tag v0.8.2.0）"
+  runtime_requirement: "Alibaba Druid >= 1.2.28（低于此版本时 L2-TPS-DROP / L2-P99-DELTA 不适用）"
+  excluded: "生产真实阻断（env=prod + shadow=false）；当前代码 fail-fast 拒绝启动"
+
+# ---------------------------------------------------------------------------
+# 状态定义：预算按状态分组，禁止跨状态引用（例如用研发态结果证明生产态）
+# ---------------------------------------------------------------------------
+states:
+  L0:
+    name: "生产发布（制品不含组件）"
+    definition: "prod 制品/镜像中不存在 whaleaudit-core、无 Filter 注册、无线程/MBean"
+    position: primary
+  L2:
+    name: "误发布兜底（制品含组件、prod 强制 shadow）"
+    definition: "组件在类路径且被注册，enabled=true，env=prod 强制只记录不阻断"
+    position: fallback
+  A:
+    name: "研发/测试（显式允许阻断）"
+    definition: "env=dev/test 且 shadow=false 且规则级别 error"
+    position: capability
+  C:
+    name: "生产真实阻断"
+    definition: "不允许；不属于本轮测试范围"
+    position: out_of_scope
+
+# ---------------------------------------------------------------------------
+# L0：发布门禁。这是六项二进制检查，不是性能预算；任何一项失败即阻断发布。
+# 语义是 fail-closed：拿不到证据 = 失败。
+# ---------------------------------------------------------------------------
+L0:
+  decision: pass_fail
+  rule: "六项检查全部 pass 才允许发布；skip / unknown / 工具缺失 一律视为 fail"
+  checks:
+    - id: L0-DEP-TREE
+      name: "prod 依赖树无 whaleaudit-core"
+      measure: "mvn -Pprod dependency:tree -Dincludes=io.github.boyingliu01:whaleaudit-core"
+      pass: "输出中 0 个匹配"
+    - id: L0-ARTIFACT
+      name: "制品与镜像层无组件字节码"
+      measure: "jar tf / docker save + 逐层扫描，匹配 whaleaudit-core*.jar 或 WhaleAuditFilter.class"
+      pass: "0 个匹配"
+    - id: L0-FILTERS
+      name: "生效配置的 druid.filters 不含 whaleAudit"
+      measure: "启动时打印的 effective filters，或配置快照"
+      pass: "不含 whaleAudit（大小写不敏感、含空白变体）"
+    - id: L0-STARTUP-LOG
+      name: "启动日志无组件初始化痕迹"
+      measure: "prod 启动日志 grep 'whaleAudit filter 初始化完成' 及等价 INFO"
+      pass: "0 命中"
+    - id: L0-RUNTIME
+      name: "运行进程无线程/MBean 残值"
+      measure: "jcmd Thread.print | grep 'whale-audit-'；JMX 查询 whale.audit:*"
+      pass: "线程 0、MBean 0"
+    - id: L0-SBOM
+      name: "SBOM diff 证明 prod 与 dev 制品不同"
+      measure: "CycloneDX SBOM 生成 + 组件集合 diff"
+      pass: "prod 不含 whaleaudit；dev 含 whaleaudit（否则说明 dev 也没装上，结论无效）"
+  negative_selftest:
+    required: true
+    description: "故意构建一个包含 whaleaudit-core 的 prod 制品，门禁必须返回非 0；否则门禁是 fail-open，禁止上线"
+
+# ---------------------------------------------------------------------------
+# L2：误发布兜底。用户批准的核心承诺是「不阻断 + TPS 损失 ≤5%」。
+# ---------------------------------------------------------------------------
+L2:
+  correctness:
+    - id: L2-NO-BLOCK
+      name: "生产环境阻断次数"
+      budget: 0
+      unit: "次"
+      measure: "全轮压测中被审计器抛出的 SQLException 计数"
+    - id: L2-SHADOW-FORCED
+      name: "env=prod 下 shadow 被强制为 true"
+      budget: true
+      unit: "boolean"
+      measure: "生效配置快照 + 一条 error 级规则的实际行为"
+  performance:
+    - id: L2-TPS-DROP
+      name: "吞吐下降（相对无 Filter 基线）"
+      hard_limit: 0.05
+      target: 0.02
+      unit: "ratio"
+      measure: "同机 A/B，3 轮取中位数，HdrHistogram；吞吐上限取「无节拍饱和」组（8 线程闭环压满），因为开环恒定速率按定义把 TPS 钉在目标值上，测不出吞吐上限变化"
+      invalid_if: "基线轮次间漂移 >5%"
+    - id: L2-P99-DELTA
+      name: "p99 延迟增量"
+      hard_limit_ms: 2.0
+      unit: "ms"
+      measure: "开环恒定速率组（预热 ≥60s、测量 60s）；同时报告总体与按 SQL 类型分层。分层增量必须与该配置自身的 A/A 轮间极差比较，落在噪声带内的增量不得归因于组件"
+    - id: L2-CPU-DELTA
+      name: "进程 CPU 使用率增量（同吞吐下）"
+      hard_limit: 0.05
+      unit: "ratio"
+      measure: "开环同速率组的 avgCoresUsed 差值（绝对百分点），3 轮取中位数；逐语句 CPU 含一次性初始化成本，只作披露不作判据"
+    - id: L2-RESIDUAL-RESOURCES
+      name: "关闭/兜底态资源残值"
+      budget:
+        threads_per_datasource: 1
+        jmx_mbeans_per_datasource: 3
+        file_stat_interval_seconds: 30
+      unit: "count / seconds"
+      measure: "启动后空闲观察；用于向接入方如实披露，不是性能判据"
+
+  # Phase A 参考基线（Windows + JDK21 + H2，Reference Environment）。
+  # 这里的值是「每语句固定 CPU 开销」，不是 TPS 降幅；TPS 降幅必须在目标 DB
+  # 的 RTT 下换算，换算公式与派生阈值见 Phase A 报告。
+  # 盈亏平衡 RTT = 19 × 固定开销（对应 drop = 5%）。
+  # 0.8.0.0 起以 druid_1_2_28 为发布基线；druid_1_2_25 仅保留为升级前对照。
+  phase_a_reference:
+    released_baseline: "druid_1_2_28"
+    environment: "Reference (Windows, i5-12400, JDK21, H2 in-memory)"
+    date: "2026-11-02"
+    per_statement_overhead_us:
+      druid_1_2_25:
+        execute_query: 129.6
+        prepare_statement: 121.6
+      druid_1_2_28:
+        execute_query: 2.1
+        prepare_statement: 2.0
+    five_percent_breakeven_db_rtt_ms:
+      druid_1_2_25: 2.46
+      druid_1_2_28: 0.040
+    evidence: "data/phase-a/2026-11-02/jmh-druid-1.2.25.json, jmh-druid-1.2.28.json"
+    reference_linux_wsl2:
+      environment: "Reference (WSL2 Ubuntu 22.04.5, 8 vCPU, JDK21, H2 in-memory); cross-OS check only"
+      date: "2026-11-02"
+      per_statement_overhead_us:
+        druid_1_2_25:
+          execute_query: 106.8
+          prepare_statement: 112.7
+      five_percent_breakeven_db_rtt_ms:
+        druid_1_2_25: 2.03
+      evidence: "data/phase-a/2026-11-02/jmh-wsl2-druid-1.2.25.json, env-wsl.txt"
+
+# ---------------------------------------------------------------------------
+# A：研发/测试。允许阻断，性能作为研发体验指标；不作为生产承诺。
+# ---------------------------------------------------------------------------
+A:
+  correctness:
+    - id: A-BLOCK-WORKS
+      name: "显式开启阻断后 error 规则确实抛出"
+      budget: true
+      measure: "单元/集成测试 + e2e 验证程序"
+  performance:
+    - id: A-P99-DELTA
+      name: "p99 延迟增量"
+      target_ms: 2.0
+      unit: "ms"
+      note: "超标不阻断认证，但必须在报告中披露并给出分层数据"
+    - id: A-THROUGHPUT
+      name: "吞吐保持率"
+      target: 0.95
+      unit: "ratio"
+    - id: A-EXPLAIN-POOL
+      name: "EXPLAIN 旁路占用的连接比例"
+      target_max: 0.10
+      unit: "ratio"
+      measure: "开启 EXPLAIN 时的池活跃连接采样；超限需说明限流是否生效"
+
+# ---------------------------------------------------------------------------
+# 浸泡（所有状态的资源稳定性）
+# ---------------------------------------------------------------------------
+soak:
+  duration_hours: 72
+  warmup_hours: 4
+  metrics:
+    - id: SOAK-HEAP
+      name: "Full GC 后堆增长"
+      budget: 0.05
+      unit: "ratio"
+      measure: "GC 日志逐次 Full GC 后 used heap，比较第 4 小时与结束时"
+    - id: SOAK-THREADS
+      name: "线程数变化"
+      budget_abs: 2
+      unit: "count"
+    - id: SOAK-FD
+      name: "文件描述符增长"
+      budget_abs: 0
+      unit: "count"
+    - id: SOAK-CONNECTIONS
+      name: "连接池泄漏"
+      budget_abs: 0
+      unit: "count"
+      measure: "池 active 归零后仍不回收的连接"
+    - id: SOAK-CLASSLOADER
+      name: "类加载器数量增长（模拟重部署）"
+      budget_abs: 0
+      unit: "count"
+      measure: "每 N 小时热重载一次上下文；需无 whaleaudit 类加载器残留"
+    - id: SOAK-ERRORS
+      name: "组件内部异常（非业务 SQL 异常）"
+      budget: 0
+      unit: "count"
+
+# ---------------------------------------------------------------------------
+# 故障注入与 fail-open
+# ---------------------------------------------------------------------------
+fault_injection:
+  principle: "非阻断配置下，审计器任何自身故障都不得影响业务 SQL"
+  business_success_rate:
+    budget: 1.0
+    unit: "ratio"
+  escaped_exceptions:
+    budget: 0
+    unit: "count"
+  matrix:
+    - id: FI-PARSE
+      fault: "解析器抛 RuntimeException"
+      expected: "放行 + 计数 + 限频日志"
+    - id: FI-EXPLAIN
+      fault: "EXPLAIN 获取连接超时 / 数据库拒绝"
+      expected: "跳过计划采集，不影响主 SQL"
+    - id: FI-CONFIG
+      fault: "外部配置文件损坏 / 不可读"
+      expected: "reload 失败保留旧配置；不得把 enabled 翻成 false 后又阻断/反之"
+    - id: FI-POOL
+      fault: "连接池耗尽（EXPLAIN 与业务争抢）"
+      expected: "业务 SQL 仍按原超时返回；审计旁路不得持有连接"
+    - id: FI-REPORTER
+      fault: "日志 appender 抛异常 / 阻塞"
+      expected: "异步或限频；不得同步阻塞业务线程超预算"
+    - id: FI-STATE-FILE
+      fault: "治理状态文件只读 / 目录不存在"
+      expected: "降级为内存态并告警"
+
+# ---------------------------------------------------------------------------
+# 安全
+# ---------------------------------------------------------------------------
+security:
+  budgets:
+    - id: SEC-LITERAL-LEAK
+      name: "违规/解析失败日志中的 SQL 字面量泄漏"
+      budget: 0
+      unit: "count"
+      measure: "注入金丝雀字面量，扫描全部日志输出"
+    - id: SEC-CRLF
+      name: "CRLF / 日志注入"
+      budget: 0
+      unit: "count"
+      measure: "注入 \\r\\n 与伪造日志行，检查是否出现未转义换行"
+    - id: SEC-CVE
+      name: "可利用的 Critical/High CVE"
+      budget: 0
+      unit: "count"
+      measure: "OWASP Dependency-Check / Trivy；有争议项须登记豁免理由与期限"
+    - id: SEC-JMX
+      name: "JMX 未授权暴露敏感信息"
+      budget: 0
+      unit: "count"
+      measure: "MBean 属性清单审查：不得包含原始 SQL 文本/参数值"
+    - id: SEC-DOS
+      name: "病态 SQL 导致业务线程 CPU/内存失控"
+      budget: "bounded"
+      unit: "qualitative"
+      measure: "超长/深嵌套/巨大 IN 用例，记录耗时上界与内存增量；超出需给出限制或披露"
+
+# ---------------------------------------------------------------------------
+# 止血（可运维性）
+# ---------------------------------------------------------------------------
+kill_switch:
+  - id: KS-FILE
+    name: "文件通道生效时间"
+    budget_seconds: 30
+    measure: "写入外部配置 enabled=false 到下一次审计短路的实测间隔"
+  - id: KS-API
+    name: "程序化 reload 生效时间"
+    budget_seconds: 1
+    measure: "RuleConfigLoader.reload() 调用返回并生效的耗时"
+  - id: KS-DESTROY
+    name: "destroy 回收时间"
+    budget_seconds: 1
+    measure: "Filter.destroy() 返回到线程池/队列释放"
+  - id: KS-CONFIG-CORRUPT
+    name: "配置损坏时的行为"
+    budget: "keep_last_known_good"
+    measure: "损坏文件写入后 reload 返回 false 且旧配置仍生效"
+
+# ---------------------------------------------------------------------------
+# 测试方法学（未满足则数据作废）
+# ---------------------------------------------------------------------------
+methodology:
+  ab:
+    same_machine: true
+    randomized_order: true
+    rounds: 3
+    statistic: median
+    baseline_drift_limit: 0.05
+  load:
+    model: "open-loop constant rate"
+    histogram: "HdrHistogram（禁止用平均值替代 p99）"
+    warmup: "至少 60s 或 5 轮 JIT 稳定"
+  environment:
+    required_fingerprint:
+      - commit
+      - git_dirty
+      - artifact_sha256
+      - jdk_version
+      - jvm_flags
+      - druid_version
+      - db_version
+      - cpu_model_and_cores
+      - memory
+      - kernel
+      - network_rtt
+      - load_seed
+  reference_environment:
+    name: "WSL2 on current desktop"
+    label: "Reference Environment"
+    limitation: "只用于量级判断与回归对比，不作为生产结论"
+
+# ---------------------------------------------------------------------------
+# 结论分级
+# ---------------------------------------------------------------------------
+conclusion_levels:
+  trial_ready:
+    requires:
+      - "NFR-01A 通过（L0 门禁 + 反向自测）"
+      - "NFR-01B 通过（L2 不阻断 + TPS 损失 ≤5%）"
+      - "NFR-04 通过（fail-open）"
+      - "NFR-05 通过（JDBC 语义）"
+      - "NFR-09 止血演练通过"
+      - "24h 浸泡无泄漏"
+      - "无 P0 缺陷"
+  production_shadow_ready:
+    requires:
+      - "trial_ready 全部"
+      - "NFR-02/03/06/07/08 全部通过"
+      - "72h 浸泡通过"
+      - "安全预算全部满足"
+      - "目标环境兼容性矩阵完成"
+      - "回滚演练通过"
+      - "无 P0/P1 未闭环"
+  production_blocking_ready:
+    requires:
+      - "不在本轮范围"
+      - "需先修改 G1 安全模型（env=prod 强制 shadow）并重新评审"
+
+# ---------------------------------------------------------------------------
+# 变更记录（阈值从未放宽；0.6 只把「怎么测」写清楚）
+# ---------------------------------------------------------------------------
+changelog:
+  - version: "0.5"
+    date: "2026-11-02"
+    change: "冻结 L0/L2/A 预算；Druid 1.2.28 为运行时下限，Phase A 参考基线入库"
+  - version: "0.6"
+    date: "2026-11-02"
+    change: >-
+      适用版本改为 0.8.2.x。按 Phase B 实测暴露的口径问题澄清 measure：
+      (1) L2-TPS-DROP 用无节拍饱和组测吞吐上限，开环组只测 p99；
+      (2) L2-P99-DELTA 的分层增量需与 A/A 轮间极差比较后才能归因；
+      (3) L2-CPU-DELTA 用 avgCoresUsed 差值（绝对百分点），逐语句 CPU 只作披露。
+      三条均为测量方法澄清，hard_limit / target 数值未变。

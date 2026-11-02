@@ -1,0 +1,1505 @@
+{
+  "generatedAt": "2026-11-02T16:08:18Z",
+  "latency": {
+    "mysql-rtt0": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.23676787788287,
+        "p99Us": 11887,
+        "p99UsByOp": {
+          "point": 2255,
+          "join": 2335,
+          "range": 2297,
+          "update": 14815
+        },
+        "cpuMicrosPerOp": 230.67954696868753,
+        "lateOps": 42,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.31282885454877,
+        "p99Us": 11935,
+        "p99UsByOp": {
+          "point": 2157,
+          "join": 2183,
+          "range": 2241,
+          "update": 13959
+        },
+        "cpuMicrosPerOp": 263.9906728847435,
+        "lateOps": 240,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.0003151539278132276,
+          "p99DeltaUs": -168,
+          "cpuCoresDelta": 0.007281029481241326,
+          "cpuPerOpDelta": 0.1341463414634146,
+          "failed": 0,
+          "p99DeltaUs-point": -620,
+          "p99DeltaUs-join": -351,
+          "p99DeltaUs-range": -358,
+          "p99DeltaUs-update": -856
+        },
+        {
+          "round": 2,
+          "tpsDrop": -0.0030776909000165276,
+          "p99DeltaUs": 5760,
+          "cpuCoresDelta": 0.006794865673589917,
+          "cpuPerOpDelta": 0.14440433212996395,
+          "failed": 0,
+          "p99DeltaUs-point": 19711,
+          "p99DeltaUs-join": 487,
+          "p99DeltaUs-range": 333,
+          "p99DeltaUs-update": 46712
+        },
+        {
+          "round": 3,
+          "tpsDrop": -0.00038176174747284186,
+          "p99DeltaUs": -120,
+          "cpuCoresDelta": 0.0006817013701124613,
+          "cpuPerOpDelta": 0.01486988847583646,
+          "failed": 0,
+          "p99DeltaUs-point": -98,
+          "p99DeltaUs-join": -152,
+          "p99DeltaUs-range": -56,
+          "p99DeltaUs-update": -3728
+        }
+      ],
+      "median": {
+        "tpsDrop": -0.00038176174747284186,
+        "p99DeltaUs": -120,
+        "cpuCoresDelta": 0.006794865673589917,
+        "cpuPerOpDelta": 0.1341463414634146,
+        "p99DeltaUsByOp": {
+          "point": -98,
+          "join": -152,
+          "range": -56,
+          "update": -856
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.0004312203565673316,
+        "p99": 0.057205350382771095,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 680,
+        "byOp": {
+          "point": 549,
+          "join": 381,
+          "range": 445,
+          "update": 4200
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 5416,
+        "byOp": {
+          "point": 19782,
+          "join": 457,
+          "range": 246,
+          "update": 46240
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 11887,
+        "l2P99Us": 11935,
+        "baselineP99UsByOp": {
+          "point": 2255,
+          "join": 2335,
+          "range": 2297,
+          "update": 14815
+        },
+        "l2P99UsByOp": {
+          "point": 2157,
+          "join": 2183,
+          "range": 2241,
+          "update": 13959
+        },
+        "p99DeltaUs": -120,
+        "p99DeltaUsByOp": {
+          "point": -98,
+          "join": -152,
+          "range": -56,
+          "update": -856
+        },
+        "baselineThroughput": 199.23676787788287,
+        "l2Throughput": 199.31282885454877,
+        "tpsDrop": -0.00038176174747284186,
+        "cpuCoresDelta": 0.006794865673589917,
+        "noiseBandUs": 680,
+        "noiseBandUsByOp": {
+          "point": 549,
+          "join": 381,
+          "range": 445,
+          "update": 4200
+        },
+        "baselineDrift": {
+          "throughput": 0.0004312203565673316,
+          "p99": 0.057205350382771095
+        }
+      },
+      "retest": null,
+      "invariantsOk": true
+    },
+    "mysql-rtt2": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.3293715348096,
+        "p99Us": 14895,
+        "p99UsByOp": {
+          "point": 5043,
+          "join": 4975,
+          "range": 5115,
+          "update": 23727
+        },
+        "cpuMicrosPerOp": 318.12125249833446,
+        "lateOps": 327,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.319445597145,
+        "p99Us": 14255,
+        "p99UsByOp": {
+          "point": 4963,
+          "join": 4999,
+          "range": 5163,
+          "update": 15863
+        },
+        "cpuMicrosPerOp": 353.9307128580946,
+        "lateOps": 322,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": -0.00021574614976094253,
+          "p99DeltaUs": -472,
+          "cpuCoresDelta": 0.01279338430398548,
+          "cpuPerOpDelta": 0.18377088305489261,
+          "failed": 0,
+          "p99DeltaUs-point": -376,
+          "p99DeltaUs-join": -368,
+          "p99DeltaUs-range": -272,
+          "p99DeltaUs-update": -7824
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.015640046488460846,
+          "p99DeltaUs": -2168,
+          "cpuCoresDelta": 0.01052719835806188,
+          "cpuPerOpDelta": 0.19602272727272724,
+          "failed": 0,
+          "p99DeltaUs-point": -148,
+          "p99DeltaUs-join": -208,
+          "p99DeltaUs-range": 64,
+          "p99DeltaUs-update": -13784
+        },
+        {
+          "round": 3,
+          "tpsDrop": 4.979666362348034e-05,
+          "p99DeltaUs": -136,
+          "cpuCoresDelta": 0.007134127401985352,
+          "cpuPerOpDelta": 0.1125654450261779,
+          "failed": 0,
+          "p99DeltaUs-point": 120,
+          "p99DeltaUs-join": 296,
+          "p99DeltaUs-range": 48,
+          "p99DeltaUs-update": -144
+        }
+      ],
+      "median": {
+        "tpsDrop": 4.979666362348034e-05,
+        "p99DeltaUs": -472,
+        "cpuCoresDelta": 0.01052719835806188,
+        "cpuPerOpDelta": 0.18377088305489261,
+        "p99DeltaUsByOp": {
+          "point": -148,
+          "join": -208,
+          "range": 48,
+          "update": -7824
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.016538937395996423,
+        "p99": 0.12836522322927157,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 1912,
+        "byOp": {
+          "point": 364,
+          "join": 400,
+          "range": 392,
+          "update": 13416
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 288,
+        "byOp": {
+          "point": 792,
+          "join": 832,
+          "range": 728,
+          "update": 264
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 14895,
+        "l2P99Us": 14255,
+        "baselineP99UsByOp": {
+          "point": 5043,
+          "join": 4975,
+          "range": 5115,
+          "update": 23727
+        },
+        "l2P99UsByOp": {
+          "point": 4963,
+          "join": 4999,
+          "range": 5163,
+          "update": 15863
+        },
+        "p99DeltaUs": -472,
+        "p99DeltaUsByOp": {
+          "point": -148,
+          "join": -208,
+          "range": 48,
+          "update": -7824
+        },
+        "baselineThroughput": 199.3293715348096,
+        "l2Throughput": 199.319445597145,
+        "tpsDrop": 4.979666362348034e-05,
+        "cpuCoresDelta": 0.01052719835806188,
+        "noiseBandUs": 1912,
+        "noiseBandUsByOp": {
+          "point": 364,
+          "join": 400,
+          "range": 392,
+          "update": 13416
+        },
+        "baselineDrift": {
+          "throughput": 0.016538937395996423,
+          "p99": 0.12836522322927157
+        }
+      },
+      "retest": null,
+      "invariantsOk": true
+    },
+    "postgresql-rtt0": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.35584553574392,
+        "p99Us": 6095,
+        "p99UsByOp": {
+          "point": 2603,
+          "join": 2869,
+          "range": 3289,
+          "update": 7579
+        },
+        "cpuMicrosPerOp": 184.0439706862092,
+        "lateOps": 341,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.06171775276428,
+        "p99Us": 7115,
+        "p99UsByOp": {
+          "point": 2945,
+          "join": 3067,
+          "range": 3291,
+          "update": 11079
+        },
+        "cpuMicrosPerOp": 224.85009993337775,
+        "lateOps": 143,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.0011935745901232586,
+          "p99DeltaUs": -8324,
+          "cpuCoresDelta": -0.0028749684321011174,
+          "cpuPerOpDelta": -0.05923344947735189,
+          "failed": 0,
+          "p99DeltaUs-point": -292,
+          "p99DeltaUs-join": -456,
+          "p99DeltaUs-range": -670,
+          "p99DeltaUs-update": -13672
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.03337933690663408,
+          "p99DeltaUs": 19028,
+          "cpuCoresDelta": 0.014180128301538107,
+          "cpuPerOpDelta": 0.4343891402714931,
+          "failed": 0,
+          "p99DeltaUs-point": 2243,
+          "p99DeltaUs-join": 1044,
+          "p99DeltaUs-range": 1648,
+          "p99DeltaUs-update": 28328
+        },
+        {
+          "round": 3,
+          "tpsDrop": -0.006972311396468589,
+          "p99DeltaUs": -104,
+          "cpuCoresDelta": 0.0030495504236581206,
+          "cpuPerOpDelta": 0.0949720670391063,
+          "failed": 0,
+          "p99DeltaUs-point": 34,
+          "p99DeltaUs-join": -12,
+          "p99DeltaUs-range": 2,
+          "p99DeltaUs-update": -356
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.0011935745901232586,
+        "p99DeltaUs": -104,
+        "cpuCoresDelta": 0.0030495504236581206,
+        "cpuPerOpDelta": 0.0949720670391063,
+        "p99DeltaUsByOp": {
+          "point": 34,
+          "join": -12,
+          "range": 2,
+          "update": -356
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.00043159259480572123,
+        "p99": 1.720098441345365,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 10484,
+        "byOp": {
+          "point": 1077,
+          "join": 1126,
+          "range": 1050,
+          "update": 18360
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 17992,
+        "byOp": {
+          "point": 1766,
+          "join": 724,
+          "range": 1268,
+          "update": 27496
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 6095,
+        "l2P99Us": 7115,
+        "baselineP99UsByOp": {
+          "point": 2603,
+          "join": 2869,
+          "range": 3289,
+          "update": 7579
+        },
+        "l2P99UsByOp": {
+          "point": 2945,
+          "join": 3067,
+          "range": 3291,
+          "update": 11079
+        },
+        "p99DeltaUs": -104,
+        "p99DeltaUsByOp": {
+          "point": 34,
+          "join": -12,
+          "range": 2,
+          "update": -356
+        },
+        "baselineThroughput": 199.35584553574392,
+        "l2Throughput": 199.06171775276428,
+        "tpsDrop": 0.0011935745901232586,
+        "cpuCoresDelta": 0.0030495504236581206,
+        "noiseBandUs": 10484,
+        "noiseBandUsByOp": {
+          "point": 1077,
+          "join": 1126,
+          "range": 1050,
+          "update": 18360
+        },
+        "baselineDrift": {
+          "throughput": 0.00043159259480572123,
+          "p99": 1.720098441345365
+        }
+      },
+      "retest": null,
+      "invariantsOk": true
+    },
+    "postgresql-rtt2": {
+      "rounds": 6,
+      "baseline": {
+        "throughputOpsPerSec": 200.2156435228111,
+        "p99Us": 9751.0,
+        "p99UsByOp": {
+          "point": 5769.0,
+          "join": 5839.0,
+          "range": 6031.0,
+          "update": 11699.0
+        },
+        "cpuMicrosPerOp": 238.5909393737508,
+        "lateOps": 751,
+        "completed": 72048
+      },
+      "l2": {
+        "throughputOpsPerSec": 200.20374226580944,
+        "p99Us": 11015.0,
+        "p99UsByOp": {
+          "point": 6137.0,
+          "join": 6027.0,
+          "range": 6463.0,
+          "update": 13619.0
+        },
+        "cpuMicrosPerOp": 314.3737508327781,
+        "lateOps": 1062,
+        "completed": 72048
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.00011614787283464878,
+          "p99DeltaUs": 13248,
+          "cpuCoresDelta": 0.02206009478977912,
+          "cpuPerOpDelta": 0.40303030303030296,
+          "failed": 0,
+          "p99DeltaUs-point": 484,
+          "p99DeltaUs-join": 480,
+          "p99DeltaUs-range": 700,
+          "p99DeltaUs-update": 22384
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.0006304019641997227,
+          "p99DeltaUs": 14360,
+          "cpuCoresDelta": 0.013234242153592798,
+          "cpuPerOpDelta": 0.22662889518413606,
+          "failed": 0,
+          "p99DeltaUs-point": 2524,
+          "p99DeltaUs-join": -76,
+          "p99DeltaUs-range": 452,
+          "p99DeltaUs-update": 23464
+        },
+        {
+          "round": 3,
+          "tpsDrop": 0.008715573484735284,
+          "p99DeltaUs": 64,
+          "cpuCoresDelta": 0.006395313104292262,
+          "cpuPerOpDelta": 0.14590747330960854,
+          "failed": 0,
+          "p99DeltaUs-point": 92,
+          "p99DeltaUs-join": -20,
+          "p99DeltaUs-range": -16,
+          "p99DeltaUs-update": 376
+        },
+        {
+          "round": 4,
+          "tpsDrop": 0.012675183765048614,
+          "p99DeltaUs": -13016,
+          "cpuCoresDelta": 0.025492081777835934,
+          "cpuPerOpDelta": 0.5342465753424658,
+          "failed": 0,
+          "p99DeltaUs-point": 604,
+          "p99DeltaUs-join": 924,
+          "p99DeltaUs-range": 1004,
+          "p99DeltaUs-update": -17216
+        },
+        {
+          "round": 5,
+          "tpsDrop": -0.004359848677625511,
+          "p99DeltaUs": 240,
+          "cpuCoresDelta": 0.009513452864662014,
+          "cpuPerOpDelta": 0.22088353413654624,
+          "failed": 0,
+          "p99DeltaUs-point": 352,
+          "p99DeltaUs-join": 444,
+          "p99DeltaUs-range": 328,
+          "p99DeltaUs-update": 360
+        },
+        {
+          "round": 6,
+          "tpsDrop": -0.019529531223557273,
+          "p99DeltaUs": 120,
+          "cpuCoresDelta": 0.0049593649273161275,
+          "cpuPerOpDelta": 0.08664259927797839,
+          "failed": 0,
+          "p99DeltaUs-point": -76,
+          "p99DeltaUs-join": -368,
+          "p99DeltaUs-range": -356,
+          "p99DeltaUs-update": -1136
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.00037327491851718575,
+        "p99DeltaUs": 180.0,
+        "cpuCoresDelta": 0.011373847509127406,
+        "cpuPerOpDelta": 0.22375621466034115,
+        "p99DeltaUsByOp": {
+          "point": 418.0,
+          "join": 212.0,
+          "range": 390.0,
+          "update": 368.0
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.02185769884162707,
+        "p99": 1.629371346528561,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 15888,
+        "byOp": {
+          "point": 992,
+          "join": 1176,
+          "range": 1024,
+          "update": 22016
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 14176,
+        "byOp": {
+          "point": 2572,
+          "join": 1092,
+          "range": 1124,
+          "update": 23720
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 8679,
+        "l2P99Us": 21407,
+        "baselineP99UsByOp": {
+          "point": 5711,
+          "join": 5839,
+          "range": 5995,
+          "update": 10015
+        },
+        "l2P99UsByOp": {
+          "point": 5803,
+          "join": 5819,
+          "range": 6447,
+          "update": 31711
+        },
+        "p99DeltaUs": 13248,
+        "p99DeltaUsByOp": {
+          "point": 484,
+          "join": -20,
+          "range": 452,
+          "update": 22384
+        },
+        "baselineThroughput": 199.33268040039175,
+        "l2Throughput": 199.24337957124843,
+        "tpsDrop": 0.0006304019641997227,
+        "cpuCoresDelta": 0.013234242153592798,
+        "noiseBandUs": 640,
+        "noiseBandUsByOp": {
+          "point": 532,
+          "join": 456,
+          "range": 224,
+          "update": 1320
+        },
+        "baselineDrift": {
+          "throughput": 0.009191080395936831,
+          "p99": 0.07374121442562508
+        }
+      },
+      "retest": {
+        "rounds": 3,
+        "baselineP99Us": 10879,
+        "l2P99Us": 10999,
+        "baselineP99UsByOp": {
+          "point": 6031,
+          "join": 5931,
+          "range": 6139,
+          "update": 13799
+        },
+        "l2P99UsByOp": {
+          "point": 6163,
+          "join": 6239,
+          "range": 6479,
+          "update": 13111
+        },
+        "p99DeltaUs": 120,
+        "p99DeltaUsByOp": {
+          "point": 352,
+          "join": 444,
+          "range": 328,
+          "update": -1136
+        },
+        "baselineThroughput": 202.82413350449295,
+        "l2Throughput": 203.21543408360128,
+        "tpsDrop": -0.004359848677625511,
+        "cpuCoresDelta": 0.009513452864662014,
+        "noiseBandUs": 13344,
+        "noiseBandUsByOp": {
+          "point": 480,
+          "join": 764,
+          "range": 808,
+          "update": 18592
+        },
+        "baselineDrift": {
+          "throughput": 0.021299354203081683,
+          "p99": 1.2265833256733156
+        }
+      },
+      "invariantsOk": true
+    }
+  },
+  "saturation": {
+    "mysql-rtt0": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 1964.2880761854374,
+        "throughputRounds": [
+          2277.2362290585866,
+          1964.2880761854374,
+          1907.882994546356
+        ],
+        "p99Us": 23967,
+        "cpuMicrosPerOp": 51.106144864265545
+      },
+      "l2": {
+        "throughputOpsPerSec": 1897.8526593987447,
+        "throughputRounds": [
+          1897.8526593987447,
+          1774.4858144302625,
+          1919.7193818458586
+        ],
+        "p99Us": 24895,
+        "cpuMicrosPerOp": 71.53692339515962
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.1665982495881333,
+          "p99DeltaUs": 2016,
+          "cpuCoresDelta": 0.02045528797213833,
+          "cpuPerOpDelta": 0.4152086120983512,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.09662648979866673,
+          "p99DeltaUs": 2288,
+          "cpuCoresDelta": 0.023475730723449273,
+          "cpuPerOpDelta": 0.3564675204210088,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "tpsDrop": -0.006203937732731424,
+          "p99DeltaUs": -752,
+          "cpuCoresDelta": 0.03982363030958869,
+          "cpuPerOpDelta": 0.3997714675046775,
+          "failed": 0
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.09662648979866673,
+        "p99DeltaUs": 2016,
+        "cpuCoresDelta": 0.023475730723449273,
+        "cpuPerOpDelta": 0.3997714675046775
+      },
+      "baselineDrift": {
+        "throughput": 0.18803414783716377,
+        "valid": false
+      },
+      "invariantsOk": true
+    },
+    "mysql-rtt2": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 1257.2013010965427,
+        "throughputRounds": [
+          1234.7400773323639,
+          1272.4510354394424,
+          1257.2013010965427
+        ],
+        "p99Us": 27263,
+        "cpuMicrosPerOp": 131.4982262409645
+      },
+      "l2": {
+        "throughputOpsPerSec": 1228.9965283517936,
+        "throughputRounds": [
+          1226.5873015873017,
+          1228.9965283517936,
+          1260.8092026973422
+        ],
+        "p99Us": 27423,
+        "cpuMicrosPerOp": 147.69578434801323
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.006602827505750142,
+          "p99DeltaUs": 192,
+          "cpuCoresDelta": 0.02953224784902178,
+          "cpuPerOpDelta": 0.18802082789785113,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.03415023908770032,
+          "p99DeltaUs": 2048,
+          "cpuCoresDelta": 0.01802596450753227,
+          "cpuPerOpDelta": 0.14952076521041566,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "tpsDrop": -0.002869788312860333,
+          "p99DeltaUs": -1936,
+          "cpuCoresDelta": 0.020121371387455372,
+          "cpuPerOpDelta": 0.11850905599583406,
+          "failed": 0
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.006602827505750142,
+        "p99DeltaUs": 192,
+        "cpuCoresDelta": 0.020121371387455372,
+        "cpuPerOpDelta": 0.14952076521041566
+      },
+      "baselineDrift": {
+        "throughput": 0.029995958542348565,
+        "valid": true
+      },
+      "invariantsOk": true
+    },
+    "postgresql-rtt0": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 4732.59927917204,
+        "throughputRounds": [
+          4752.289634650356,
+          4732.59927917204,
+          4134.103347547259
+        ],
+        "p99Us": 6039,
+        "cpuMicrosPerOp": 34.856296048924044
+      },
+      "l2": {
+        "throughputOpsPerSec": 4641.7322834645665,
+        "throughputRounds": [
+          4618.204678556067,
+          4641.7322834645665,
+          4709.956855871646
+        ],
+        "p99Us": 6023,
+        "cpuMicrosPerOp": 59.54127455540845
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.02821481147037752,
+          "p99DeltaUs": -12,
+          "cpuCoresDelta": 0.11392815472267193,
+          "cpuPerOpDelta": 0.7368596474729798,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.019200230221767423,
+          "p99DeltaUs": -100,
+          "cpuCoresDelta": 0.11257370917418338,
+          "cpuPerOpDelta": 0.7251309220599637,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "tpsDrop": -0.13929344767494478,
+          "p99DeltaUs": -396,
+          "cpuCoresDelta": 0.1337043093252532,
+          "cpuPerOpDelta": 0.6775924418556568,
+          "failed": 0
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.019200230221767423,
+        "p99DeltaUs": -100,
+        "cpuCoresDelta": 0.11392815472267193,
+        "cpuPerOpDelta": 0.7251309220599637
+      },
+      "baselineDrift": {
+        "throughput": 0.13062299396944668,
+        "valid": false
+      },
+      "invariantsOk": true
+    },
+    "postgresql-rtt2": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 2051.0065782949323,
+        "throughputRounds": [
+          2051.0065782949323,
+          2022.0903727540895,
+          2068.958550792956
+        ],
+        "p99Us": 8495,
+        "cpuMicrosPerOp": 101.55258275559028
+      },
+      "l2": {
+        "throughputOpsPerSec": 2042.1007375070278,
+        "throughputRounds": [
+          1753.8782125492012,
+          2042.1007375070278,
+          2054.2742668597016
+        ],
+        "p99Us": 7951,
+        "cpuMicrosPerOp": 128.65899629593207
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.14486953327704266,
+          "p99DeltaUs": 15672,
+          "cpuCoresDelta": 0.023598880915660425,
+          "cpuPerOpDelta": 0.3030327581329561,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "tpsDrop": -0.009895880531632262,
+          "p99DeltaUs": -640,
+          "cpuCoresDelta": 0.05442507123777188,
+          "cpuPerOpDelta": 0.24997579235272763,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "tpsDrop": 0.007097427798940847,
+          "p99DeltaUs": -572,
+          "cpuCoresDelta": 0.05419803063981443,
+          "cpuPerOpDelta": 0.2669199817948464,
+          "failed": 0
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.007097427798940847,
+        "p99DeltaUs": -572,
+        "cpuCoresDelta": 0.05419803063981443,
+        "cpuPerOpDelta": 0.2669199817948464
+      },
+      "baselineDrift": {
+        "throughput": 0.022851305566181822,
+        "valid": true
+      },
+      "invariantsOk": true
+    }
+  },
+  "saturationShortWarmup": {
+    "mysql-rtt0": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "mysql-rtt2": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "postgresql-rtt0": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "postgresql-rtt2": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    }
+  },
+  "aMode": {
+    "mysql": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.23676787788287,
+        "p99Us": 11887
+      },
+      "a": {
+        "throughputOpsPerSec": 201.1322903755318,
+        "p99Us": 17183,
+        "p99UsByOp": {
+          "point": 2307,
+          "join": 2397,
+          "range": 2401,
+          "update": 19199
+        },
+        "blockedDelta": 0,
+        "internalErrorsDelta": 0
+      },
+      "paired": [
+        {
+          "round": 1,
+          "p99DeltaUs": 5080,
+          "cpuDelta": -0.11890243902439028,
+          "tpsDrop": -0.00949716927406108,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "p99DeltaUs": 5952,
+          "cpuDelta": 0.03971119133574006,
+          "tpsDrop": -0.01804950528484106,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "p99DeltaUs": 5184,
+          "cpuDelta": -0.04460966542750938,
+          "tpsDrop": -0.009226544315879215,
+          "failed": 0
+        }
+      ],
+      "median": {
+        "p99DeltaUs": 5184,
+        "cpuDelta": -0.04460966542750938
+      }
+    },
+    "postgresql": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.35584553574392,
+        "p99Us": 6095
+      },
+      "a": {
+        "throughputOpsPerSec": 202.82755941421888,
+        "p99Us": 8295,
+        "p99UsByOp": {
+          "point": 3159,
+          "join": 3371,
+          "range": 3541,
+          "update": 11127
+        },
+        "blockedDelta": 0,
+        "internalErrorsDelta": 0
+      },
+      "paired": [
+        {
+          "round": 1,
+          "p99DeltaUs": -7144,
+          "cpuDelta": -0.33449477351916374,
+          "tpsDrop": -0.01770180565174062,
+          "failed": 0
+        },
+        {
+          "round": 2,
+          "p99DeltaUs": 3540,
+          "cpuDelta": -0.1266968325791856,
+          "tpsDrop": -0.008775749455702586,
+          "failed": 0
+        },
+        {
+          "round": 3,
+          "p99DeltaUs": 2104,
+          "cpuDelta": 0.06145251396648062,
+          "tpsDrop": -0.017881589399496356,
+          "failed": 0
+        }
+      ],
+      "median": {
+        "p99DeltaUs": 2104,
+        "cpuDelta": -0.1266968325791856
+      }
+    }
+  },
+  "checks": {
+    "mysql": {
+      "fault": {
+        "total": 8,
+        "passed": 8,
+        "allPassed": true,
+        "cases": [
+          {
+            "id": "FI-SHADOW-FORCED",
+            "expected": "env=prod 下 error 级违规只记录不阻断",
+            "passed": true,
+            "detail": "违规被记为 shadow，业务 SQL 正常返回"
+          },
+          {
+            "id": "FI-EXPLAIN-QUEUE",
+            "expected": "EXPLAIN 队列饱和不阻塞、不影响业务结果",
+            "passed": true,
+            "detail": "队列满时 submit 仍立即返回"
+          },
+          {
+            "id": "FI-EXPLAIN-DIALECT",
+            "expected": "不支持的 EXPLAIN 方言只关闭旁路，不影响主 SQL",
+            "passed": true,
+            "detail": "在 mysql 上配置 postgresql 方言，主查询正常"
+          },
+          {
+            "id": "FI-CONFIG-MISSING",
+            "expected": "外部配置不存在时跳过并继续审计",
+            "passed": true,
+            "detail": "缺失文件只告警，审计链路正常"
+          },
+          {
+            "id": "FI-CONFIG-INVALID",
+            "expected": "配置非法导致 Filter 初始化失败时整体 fail-open",
+            "passed": true,
+            "detail": "配置被拒绝，连接池与业务 SQL 仍可用"
+          },
+          {
+            "id": "FI-CONFIG-RELOAD-KEEP-LAST",
+            "expected": "损坏配置 reload 失败时保留旧配置",
+            "passed": true,
+            "detail": "reload 返回 false，旧配置与版本号不变"
+          },
+          {
+            "id": "FI-DB-ERROR",
+            "expected": "数据库错误原样抛给业务，不被审计吞掉",
+            "passed": true,
+            "detail": "SQLState 42S02 正常传播"
+          },
+          {
+            "id": "A-BLOCK-WORKS",
+            "expected": "env=dev + shadow=false + error 时违规确实被阻断",
+            "passed": true,
+            "detail": "违规抛 SQLException，合规 SQL 不受影响"
+          }
+        ]
+      },
+      "contract": {
+        "total": 8,
+        "matched": 8,
+        "parity": true,
+        "checks": [
+          {
+            "check": "queryRows",
+            "same": true,
+            "baseline": "rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553",
+            "l2": "rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553"
+          },
+          {
+            "check": "metadata",
+            "same": true,
+            "baseline": "columns=3;id:BIGINT:0;order_no:VARCHAR:0;amount:DECIMAL:0",
+            "l2": "columns=3;id:BIGINT:0;order_no:VARCHAR:0;amount:DECIMAL:0"
+          },
+          {
+            "check": "parameterCount",
+            "same": true,
+            "baseline": "2",
+            "l2": "2"
+          },
+          {
+            "check": "updateCount",
+            "same": true,
+            "baseline": "3",
+            "l2": "3"
+          },
+          {
+            "check": "generatedKeys",
+            "same": true,
+            "baseline": "generatedKeys=3",
+            "l2": "generatedKeys=3"
+          },
+          {
+            "check": "batchCounts",
+            "same": true,
+            "baseline": "statements=50;knownSum=0;successNoInfo=50",
+            "l2": "statements=50;knownSum=0;successNoInfo=50"
+          },
+          {
+            "check": "rollback",
+            "same": true,
+            "baseline": "before=50;after=50",
+            "l2": "before=50;after=50"
+          },
+          {
+            "check": "errorSqlState",
+            "same": true,
+            "baseline": "sqlState=23000;vendorCode=1062",
+            "l2": "sqlState=23000;vendorCode=1062"
+          }
+        ]
+      },
+      "lifecycle": {
+        "config": {
+          "cycles": 10,
+          "steadySeconds": 30
+        },
+        "observations": {
+          "threadsBefore": 0,
+          "threadsAfterCycles": 0,
+          "threadsAfterSteady": 0,
+          "mbeansBefore": 0,
+          "mbeansAfterCycles": 0,
+          "mbeansAfterSteady": 0,
+          "maxThreadsDuringSteady": 1,
+          "minThreadsDuringSteady": 1,
+          "maxMbeansDuringSteady": 3,
+          "destroyMillisMax": 0,
+          "destroyMillisAvg": 0,
+          "queryFailures": 0
+        },
+        "invariants": {
+          "threadsReturnToBaseline": true,
+          "mbeansReturnToBaseline": true,
+          "destroyUnder1s": true,
+          "noThreadGrowthInSteady": true
+        },
+        "passed": true
+      }
+    },
+    "postgresql": {
+      "fault": {
+        "total": 8,
+        "passed": 8,
+        "allPassed": true,
+        "cases": [
+          {
+            "id": "FI-SHADOW-FORCED",
+            "expected": "env=prod 下 error 级违规只记录不阻断",
+            "passed": true,
+            "detail": "违规被记为 shadow，业务 SQL 正常返回"
+          },
+          {
+            "id": "FI-EXPLAIN-QUEUE",
+            "expected": "EXPLAIN 队列饱和不阻塞、不影响业务结果",
+            "passed": true,
+            "detail": "队列满时 submit 仍立即返回"
+          },
+          {
+            "id": "FI-EXPLAIN-DIALECT",
+            "expected": "不支持的 EXPLAIN 方言只关闭旁路，不影响主 SQL",
+            "passed": true,
+            "detail": "在 postgresql 上配置 oracle 方言，主查询正常"
+          },
+          {
+            "id": "FI-CONFIG-MISSING",
+            "expected": "外部配置不存在时跳过并继续审计",
+            "passed": true,
+            "detail": "缺失文件只告警，审计链路正常"
+          },
+          {
+            "id": "FI-CONFIG-INVALID",
+            "expected": "配置非法导致 Filter 初始化失败时整体 fail-open",
+            "passed": true,
+            "detail": "配置被拒绝，连接池与业务 SQL 仍可用"
+          },
+          {
+            "id": "FI-CONFIG-RELOAD-KEEP-LAST",
+            "expected": "损坏配置 reload 失败时保留旧配置",
+            "passed": true,
+            "detail": "reload 返回 false，旧配置与版本号不变"
+          },
+          {
+            "id": "FI-DB-ERROR",
+            "expected": "数据库错误原样抛给业务，不被审计吞掉",
+            "passed": true,
+            "detail": "SQLState 42P01 正常传播"
+          },
+          {
+            "id": "A-BLOCK-WORKS",
+            "expected": "env=dev + shadow=false + error 时违规确实被阻断",
+            "passed": true,
+            "detail": "违规抛 SQLException，合规 SQL 不受影响"
+          }
+        ]
+      },
+      "contract": {
+        "total": 8,
+        "matched": 8,
+        "parity": true,
+        "checks": [
+          {
+            "check": "queryRows",
+            "same": true,
+            "baseline": "rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553",
+            "l2": "rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553"
+          },
+          {
+            "check": "metadata",
+            "same": true,
+            "baseline": "columns=3;id:int8:0;order_no:varchar:0;amount:numeric:0",
+            "l2": "columns=3;id:int8:0;order_no:varchar:0;amount:numeric:0"
+          },
+          {
+            "check": "parameterCount",
+            "same": true,
+            "baseline": "2",
+            "l2": "2"
+          },
+          {
+            "check": "updateCount",
+            "same": true,
+            "baseline": "3",
+            "l2": "3"
+          },
+          {
+            "check": "generatedKeys",
+            "same": true,
+            "baseline": "generatedKeys=3",
+            "l2": "generatedKeys=3"
+          },
+          {
+            "check": "batchCounts",
+            "same": true,
+            "baseline": "statements=50;knownSum=50;successNoInfo=0",
+            "l2": "statements=50;knownSum=50;successNoInfo=0"
+          },
+          {
+            "check": "rollback",
+            "same": true,
+            "baseline": "before=50;after=50",
+            "l2": "before=50;after=50"
+          },
+          {
+            "check": "errorSqlState",
+            "same": true,
+            "baseline": "sqlState=23505;vendorCode=0",
+            "l2": "sqlState=23505;vendorCode=0"
+          }
+        ]
+      },
+      "lifecycle": {
+        "config": {
+          "cycles": 10,
+          "steadySeconds": 30
+        },
+        "observations": {
+          "threadsBefore": 0,
+          "threadsAfterCycles": 0,
+          "threadsAfterSteady": 0,
+          "mbeansBefore": 0,
+          "mbeansAfterCycles": 0,
+          "mbeansAfterSteady": 0,
+          "maxThreadsDuringSteady": 1,
+          "minThreadsDuringSteady": 1,
+          "maxMbeansDuringSteady": 3,
+          "destroyMillisMax": 0,
+          "destroyMillisAvg": 0,
+          "queryFailures": 0
+        },
+        "invariants": {
+          "threadsReturnToBaseline": true,
+          "mbeansReturnToBaseline": true,
+          "destroyUnder1s": true,
+          "noThreadGrowthInSteady": true
+        },
+        "passed": true
+      }
+    }
+  },
+  "l0": {
+    "positive": {
+      "overall": "PASS",
+      "checks": [
+        {
+          "id": "L0-DEP-TREE",
+          "status": "PASS",
+          "detail": "依赖树未命中 whaleaudit"
+        },
+        {
+          "id": "L0-ARTIFACT",
+          "status": "PASS",
+          "detail": "扫描 1 个制品/镜像，未命中 whaleaudit"
+        },
+        {
+          "id": "L0-FILTERS",
+          "status": "PASS",
+          "detail": "生效 filters 不含 whaleaudit"
+        },
+        {
+          "id": "L0-STARTUP-LOG",
+          "status": "PASS",
+          "detail": "启动日志无组件痕迹"
+        },
+        {
+          "id": "L0-RUNTIME",
+          "status": "PASS",
+          "detail": "无线程名/栈帧/MBean 命中"
+        },
+        {
+          "id": "L0-SBOM",
+          "status": "PASS",
+          "detail": "prod SBOM 无组件、dev SBOM 有组件"
+        }
+      ]
+    },
+    "negative": {
+      "overall": "FAIL",
+      "checks": [
+        {
+          "id": "L0-DEP-TREE",
+          "status": "FAIL",
+          "detail": "依赖树含组件：\\- io.github.boyingliu01:whaleaudit-core:jar:0.8.2:compile"
+        },
+        {
+          "id": "L0-ARTIFACT",
+          "status": "FAIL",
+          "detail": "制品 /d/projects/SQL审计工具/docs/nfr/data/phase-b/2026-11-02/l0/dev/gate-app.jar 含组件条目：io/github/boyingliu01/whaleaudit/"
+        },
+        {
+          "id": "L0-FILTERS",
+          "status": "FAIL",
+          "detail": "生效 filters 含组件：druid.filters=whaleAudit"
+        },
+        {
+          "id": "L0-STARTUP-LOG",
+          "status": "FAIL",
+          "detail": "启动日志出现组件痕迹：[gate-app] started pid=17044 effective filters=whaleAudit classes=WhaleAuditFilter"
+        },
+        {
+          "id": "L0-RUNTIME",
+          "status": "FAIL",
+          "detail": "线程转储出现组件线程/栈帧：\"whale-audit-scheduler\" daemon=true state=TIMED_WAITING"
+        },
+        {
+          "id": "L0-SBOM",
+          "status": "FAIL",
+          "detail": "prod SBOM 含组件"
+        }
+      ]
+    },
+    "exits": {
+      "positiveExit": "0",
+      "negativeExit": "1",
+      "selftestExit": "0",
+      "recordedAt": "2026-11-02T14:59:44Z"
+    }
+  },
+  "artifacts": {
+    "shas": {
+      "f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906": 60
+    },
+    "consistent": true,
+    "files": 60,
+    "functional": {
+      "shas": {
+        "d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce": 6
+      },
+      "consistent": true,
+      "files": 6
+    }
+  },
+  "budgets": {
+    "L2-TPS-DROP": {
+      "hardLimit": 0.05,
+      "target": 0.02,
+      "worstMedian": 0.007097427798940847,
+      "perCondition": {
+        "mysql-rtt2": 0.006602827505750142,
+        "postgresql-rtt2": 0.007097427798940847
+      },
+      "validConditions": 2,
+      "totalConditions": 4
+    },
+    "L2-P99-DELTA": {
+      "hardLimitMs": 2.0,
+      "worstMedianUs": 22384,
+      "overallPerCondition": {
+        "mysql-rtt0": -120,
+        "mysql-rtt2": -472,
+        "postgresql-rtt0": -104,
+        "postgresql-rtt2": 13248
+      },
+      "firstRunWorstMedianUs": 22384,
+      "retestWorstMedianUs": 444,
+      "judgedWorstMedianUs": 22384,
+      "basis": "判定取预登记首轮 3 轮（overall + 4 类 SQL 的最差中位数）；复测窗口只作可复现性披露"
+    },
+    "L2-CPU-DELTA": {
+      "hardLimit": 0.05,
+      "worstMedian": 0.013234242153592798,
+      "basis": "开环同速率组的 avgCoresUsed 差值（绝对百分点），取预登记首轮 3 轮"
+    },
+    "L2-NO-BLOCK": {
+      "allInvariantsOk": true,
+      "lateOpsTotal": 3228
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "confidence": 7,
+  "critical_issues": [],
+  "major_concerns": [
+    "§4 L2-TPS-DROP：预算指标定义为4条件×3轮中位数最差值，但仅2个rtt2条件有效；表格判定为PASS会高估整体吞吐兜底结论，应改为PASS(valid subset)/INCONCLUSIVE(overall)或补充预登记规则允许剔除无效条件。",
+    "§1 内部试用结论：依赖“接入方发布流水线接入L0门禁”这一组织/流程前提，但报告只证明门禁脚本正反向可用，未证明流水线实际接入、强制策略、告警与回滚；因此“可支撑内部试用”的可行性边界仍不充分。",
+    "§1 与 §4 不一致：摘要称24h浸泡未执行，但预算表仅列soak.* 72h且无24h预算ID/判定；缺失对应预登记证据，影响生产灰度不可用的完整论证。",
+    "§4 L2-RESIDUAL-RESOURCES：配置检查周期以代码常量30s判定PASS，未做运行时计时；若预算要求观测周期，则证据不足，资源生命周期结论偏乐观。",
+    "§6 D-03 与 §1 一句话结论：固定开销上修到20–30µs/句，5%盈亏平衡RTT约0.4–0.6ms；摘要中“L2兜底在2ms RTT下...”容易被读作通用性能承诺，需明确低RTT环境不成立，避免决策误用。",
+    "§5.2/§6 D-04：p99首轮FAIL归因宿主I/O有旁证（baseline尖峰、update-only、无DB侧审计），但未在受控环境隔离验证；应表述为“高度疑似环境I/O噪声”而非已关闭归因，否则缺陷归因和复测关闭标准不够稳健。"
+  ],
+  "minor_concerns": [
+    "§2.3 两个制品SHA：建议补充两个jar中whaleaudit-core字节码/类集合等价性证据，以强化功能证据可迁移性。",
+    "§3.4 方法学偏差：报告要求同步更新nfr-budgets.yaml口径，但未给出已更新或待更新链接/状态；审批前需要闭环。",
+    "§5.6 destroyMillis为0ms低于计时精度：建议改用纳秒计时或说明精度限制，避免预算判定依赖不可分辨数值。",
+    "§7 回滚策略：未列出内部试用阶段的快速回滚/降级步骤（如移除filter、关闭配置、L0门禁豁免流程），虽生产灰度已禁止，但试用可行性仍需要操作退路。",
+    "§4 KS-*/soak/security N/A：建议明确Phase C关闭条件与生产灰度准入映射，避免仅用“未执行”阻断但缺少可执行退出标准。"
+  ],
+  "summary": "报告整体证据链、风险披露和保守结论较充分，能清晰支撑“暂不可生产灰度”；但存在预算判定口径、内部试用流程前提、24h浸泡缺失、资源周期运行时证据不足等关键问题，需修订后再批准。",
+  "expert_id": "C",
+  "expert_role": "feasibility",
+  "model_used": "whalecloud/local-qwen3.8-27b",
+  "requested_model": "local-qwen3.8-27b",
+  "resolved_model": "qwen3.8-flash",
+  "round": 1,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

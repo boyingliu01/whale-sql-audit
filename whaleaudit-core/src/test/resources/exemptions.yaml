@@ -14,6 +14,8 @@
 #
 # 上次盘点：2026-11-02（NOPMD 标记 203 处、@SuppressFBWarnings 注解 108 处、-@cs 标记 6 处；
 #   清单条目共 326 条 —— 条目数多于标记数，因为数组形态的 @SuppressFBWarnings 一处覆盖多条规则）
+#   同批追加：Phase B 压测台架与 L0 样本工程 17 条（NOPMD 9 处 + @SuppressFBWarnings 8 处）。
+#   绝对数只在盘点时刻有效，逐刻的正确性由 ExemptionReviewTest 的双向核对保证。
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
   rule: "ParameterNumberCheck"
   reason: "保留 11 参公共构造器以兼容 0.1/0.2 API，builder 规划中"
@@ -1670,4 +1672,91 @@
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuardTest.java"
   rule: "AvoidUsingHardCodedIP"
   reason: "1.2.28.1 是 Druid 四段式版本号，用于覆盖缺段比较语义，不是 IP 地址；PMD 按 x.x.x.x 形态误判"
+  reviewBy: "2027-11-02"
+
+# ---- Phase B 真库压测台架与 L0 门禁样本工程（2026-11-02 批次，随证据入库）----
+# 台架只在本机回环上跑测量代码，不接入任何生产链路；以下豁免逐条对应一个源码出现点。
+- file: "scripts/release-gate/fixtures/consumer-app/src/main/java/io/github/boyingliu01/nfr/gate/GateApp.java"
+  rule: "CloseResource"
+  reason: "反射取到的 System.out 是进程级标准输出，门禁脚本还要继续读这份启动日志，关闭会截断证据"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "工作线程兜住 Throwable 后回传主线程；只 catch Exception 会漏掉 Error 并静默少一条并发样本"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java"
+  rule: "PREDICTABLE_RANDOM"
+  reason: "负载序列由 --seed 显式给定的 Random 生成，可复现是刻意的测量条件，非安全用途"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "语句全部是内置压测模板，可变参数走占位符，无外部字符串进入 SQL"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrEnv.java"
+  rule: "COMMAND_INJECTION"
+  reason: "exec 的命令表全部是内置 git 常量 argv，参数不经 shell 解析"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（shadowForced）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（explainQueueLoad）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（explainDialect）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（blockingWorks）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrOptions.java"
+  rule: "AvoidUsingHardCodedIP"
+  reason: "默认本机回环目标，可被 --host / --url 覆盖；压测链路刻意不依赖 DNS 解析"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "监听套接字在 start() 里创建后立即登记，端口句柄由 close() 统一释放"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "accept 得到的客户端套接字加入 sockets 集合，由 close() 或转发线程 finally 释放"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "对端目标套接字与客户端套接字成对登记，任一端关闭时两个一起关闭"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "getInputStream 返回的是套接字视图，转发线程 finally 里随所属套接字关闭"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "getOutputStream 同上，单独关闭会切断同一套接字上的反向转发"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "close() 遍历集合的循环变量，本行即在其上调用 closeQuietly，不存在泄漏路径"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "UNENCRYPTED_SOCKET"
+  reason: "本机回环压测链路，明文是刻意的测量条件；库侧连接串本身就是 useSSL=false"
   reviewBy: "2027-11-02"
