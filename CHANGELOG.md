@@ -5,6 +5,78 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.7.1.0] - 2026-11-02
+
+> **本版本无产品行为变更**：0.7.0.0 合入后，三席 Delphi 代码走查连续 5 轮收敛
+> （3/3 席 APPROVED、consensus 100%），本版本是走查暴露问题的加固与口径修正。
+> 审计判定结果、JMX 属性名、配置键与 `ObjectName` 全部不变。
+
+### 修复：报告口径与可观测性
+
+- **汇总行的规则条数**：「9 条规则全部命中」→「8 条规则全部命中」。正文只观测到 8 条
+  ——WH009 要靠真实 MySQL 的执行计划判定，H2(MODE=MySQL) 上结构上命中不了；
+  汇总行与正文自此各说各话的局面结束（[#24](https://github.com/boyingliu01/whale-sql-audit/issues/24)）。
+- **采集漏斗口径**：报告 `[JMX 指标]` 段新增 4 行说明 `Submitted → Eligible → Sampled →
+  Succeeded` 的逐级过滤关系；采集断言行由 `Sampled=6, Succeeded=1` 扩为
+  `Submitted=717, Eligible=6, Sampled=6, Succeeded=1`
+  （[#26](https://github.com/boyingliu01/whale-sql-audit/issues/26)）。
+- **读取失败文本不再污染 stdout**：子进程读取失败时，失败文本走 stderr，不混入
+  被测程序的输出通道。
+- **`waitFor` 返回值不再丢失**：子进程超时路径显式判断等待结果，不再把「超时后的
+  返回」当成「已结束」。
+
+### 修复：构建与门禁
+
+- **`.mvn/jvm.config` 的 `#` 注释行导致 `mvn` 全面不可用**：删除注释行，并新增
+  `JvmConfigGuardTest` 守住「每一非空行必须以 `-` 开头」，防止复发
+  （[#25](https://github.com/boyingliu01/whale-sql-audit/issues/25)）。
+- **覆盖率棘轮在非 ASCII 工程路径下从未生效**：JaCoCo agent 在路径含中文时静默不写
+  执行数据（退出码 0、无 stderr、无文件），`jacoco:check` 因此静默跳过。执行数据改落
+  ASCII 目录（`${java.io.tmpdir}/whaleaudit-jacoco/<模块>.exec`），棘轮由
+  「静默跳过」变为「真实判定」；报告输出仍在 `target/site/jacoco/`
+  （[#33](https://github.com/boyingliu01/whale-sql-audit/issues/33)）。
+- **构建期编码固定为 UTF-8**：避免平台默认编码影响源码与测试资源。
+- **构建 JDK ≥ 9 的约束写进 README**：JDK 8 上的失败点是 `javac` 的
+  「无效的标记: --release」，只提标记不提 JDK；文档现在显式写明前置版本要求
+  （[#35](https://github.com/boyingliu01/whale-sql-audit/issues/35)，自动化前置检查待裁定）。
+
+### 测试加固
+
+- **MySQL 染色金样矩阵**：`MySqlMarkingGoldenTest` 以 15 行
+  `(shape, sql, paramSql, expected, anchorMoves, swallowedByLineComment)` 金样
+  固化归因锚点形态；未闭合块注释作为 fail-open 样例单独覆盖。
+- **方言门的反向断言**：PG 侧新增「标记不落在尾注释内」的反向断言——PG 输出 ≠ MySQL
+  输出**且**标记位置正确，避免「PG 退化回末尾追加」时测试仍绿。
+- **归一化幂等**：新增「已归一化文本再归一化逐字不变」断言，期望值用独立字面量，
+  不引用被测常量；版本占位符与时间戳占位符与被测类显式互校，漂移即红。
+- **关流线程硬上限**：`closeAsync` 增加进程级上限 `CloserBudget`（累计 8 个），
+  超限不再创建线程，并把「已创建数 / 被拒数」写进失败理由。
+- **超时路径纯函数化**：抽出 `timeoutMessage(...)` / `cappedNote(...)`，失败文本逐字
+  钉在测试里，使「失败理由」可被机器断言。
+- **子进程编码契约**：显式钉住父进程传给子进程的编码属性，避免平台默认编码漂移。
+- **并发约定与注释词法可执行断言**：把「关流救不了阻塞读」的实测结论、以及
+  `-- + DEL(0x7F)` 不被 Druid 认作行注释的分歧显式写成断言
+  （[#34](https://github.com/boyingliu01/whale-sql-audit/issues/34)）。
+
+### 非功能性变更（下游知悉）
+
+- **e2e MySQL 模式 stdout**：除首行版本标识（`被测版本 0.7.1`）外，仅有三处口径修正
+  （见上文「报告口径」两条 + 「局限」段一行措辞）。基线已重新生成，diff 恰 5 增 1 改，
+  并由 `MySqlReportBaselineTest` 机器断言守着。
+
+### 已知约束（已登记，非阻断）
+
+- [\#34](https://github.com/boyingliu01/whale-sql-audit/issues/34) Druid 不认 `-- + DEL` 为行注释 —— 已钉进断言。
+- [\#35](https://github.com/boyingliu01/whale-sql-audit/issues/35) 构建 JDK ≥9 无自动化前置检查 —— 离线 `.m2` 缺 enforcer。
+- [\#36](https://github.com/boyingliu01/whale-sql-audit/issues/36) PG 跨大版本字节数口径无 CI 机器强制。
+- [\#37](https://github.com/boyingliu01/whale-sql-audit/issues/37) 测试辅助 `skipQuoted` 不感知 `NO_BACKSLASH_ESCAPES`（只影响测试预言机）。
+- [\#38](https://github.com/boyingliu01/whale-sql-audit/issues/38) `CloseReadConcurrencyTest` 用一次性 30s 硬等待，低配 CI 可能误报（走查第 5 轮唯一 major）。
+- [\#39](https://github.com/boyingliu01/whale-sql-audit/issues/39) 走查材料三处措辞与仓库现状相反。
+- [\#40](https://github.com/boyingliu01/whale-sql-audit/issues/40) 金样矩阵未覆盖「尾随空白」「多语句」。
+- [\#41](https://github.com/boyingliu01/whale-sql-audit/issues/41) `skipQuoted` 反引号分支零覆盖。
+- [\#42](https://github.com/boyingliu01/whale-sql-audit/issues/42) `joinQuietly` 的线程存活判据有竞态（方向保守）。
+- [\#43](https://github.com/boyingliu01/whale-sql-audit/issues/43) 漏斗口径说明两处独立维护。
+
 ## [0.7.0.0] - 2026-11-01
 
 > **本版本核心**：PostgreSQL 成为**一等公民方言**——静态规则、指纹、染色、
