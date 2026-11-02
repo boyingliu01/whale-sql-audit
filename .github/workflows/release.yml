@@ -38,7 +38,8 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p staging
-          find . -path '*/target/*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -path '*/target/*-shaded*' -exec cp {} staging/ \;
+          # whaleaudit-bench 只是 NFR 基准工具，不属于发布产物（见 docs/nfr）
+          find . -path '*/target/*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' ! -path '*/target/*-shaded*' ! -path './whaleaudit-bench/*' -exec cp {} staging/ \;
           ls -la staging/
 
       - name: Create GitHub Release

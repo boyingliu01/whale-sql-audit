@@ -1,0 +1,2944 @@
+[
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.CacheContentionBenchmark.getHit",
+        "mode" : "thrpt",
+        "threads" : 8,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 17206.432211830535,
+            "scoreError" : 438.66871367903934,
+            "scoreConfidence" : [
+                16767.763498151497,
+                17645.100925509574
+            ],
+            "scorePercentiles" : {
+                "0.0" : 17091.454012217877,
+                "50.0" : 17203.73905897532,
+                "90.0" : 17324.84826466411,
+                "95.0" : 17324.84826466411,
+                "99.0" : 17324.84826466411,
+                "99.9" : 17324.84826466411,
+                "99.99" : 17324.84826466411,
+                "99.999" : 17324.84826466411,
+                "99.9999" : 17324.84826466411,
+                "100.0" : 17324.84826466411
+            },
+            "scoreUnit" : "ops/ms",
+            "rawData" : [
+                [
+                    17324.84826466411,
+                    17317.10485679034,
+                    17091.454012217877,
+                    17203.73905897532,
+                    17095.014866505022
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.CacheContentionBenchmark.getOrLoadHit",
+        "mode" : "thrpt",
+        "threads" : 8,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 15291.226609119078,
+            "scoreError" : 2888.51218774964,
+            "scoreConfidence" : [
+                12402.714421369437,
+                18179.738796868718
+            ],
+            "scorePercentiles" : {
+                "0.0" : 14295.048407704398,
+                "50.0" : 15044.164952388244,
+                "90.0" : 16053.17705494444,
+                "95.0" : 16053.17705494444,
+                "99.0" : 16053.17705494444,
+                "99.9" : 16053.17705494444,
+                "99.99" : 16053.17705494444,
+                "99.999" : 16053.17705494444,
+                "99.9999" : 16053.17705494444,
+                "100.0" : 16053.17705494444
+            },
+            "scoreUnit" : "ops/ms",
+            "rawData" : [
+                [
+                    14295.048407704398,
+                    15044.164952388244,
+                    15031.35856467624,
+                    16053.17705494444,
+                    16032.384065882065
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.CacheBenchmark.getHit",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 18.58711788425344,
+            "scoreError" : 0.546464804646891,
+            "scoreConfidence" : [
+                18.04065307960655,
+                19.133582688900333
+            ],
+            "scorePercentiles" : {
+                "0.0" : 18.415912319063388,
+                "50.0" : 18.578927660915596,
+                "90.0" : 18.790573050099862,
+                "95.0" : 18.790573050099862,
+                "99.0" : 18.790573050099862,
+                "99.9" : 18.790573050099862,
+                "99.99" : 18.790573050099862,
+                "99.999" : 18.790573050099862,
+                "99.9999" : 18.790573050099862,
+                "100.0" : 18.790573050099862
+            },
+            "scoreUnit" : "ns/op",
+            "rawData" : [
+                [
+                    18.790573050099862,
+                    18.644000495853437,
+                    18.506175895334923,
+                    18.415912319063388,
+                    18.578927660915596
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.CacheBenchmark.getOrLoadHit",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "primaryMetric" : {
+            "score" : 20.68155746165304,
+            "scoreError" : 6.225274356996326,
+            "scoreConfidence" : [
+                14.456283104656713,
+                26.906831818649366
+            ],
+            "scorePercentiles" : {
+                "0.0" : 19.304814635335603,
+                "50.0" : 20.308113158957983,
+                "90.0" : 23.261669188567538,
+                "95.0" : 23.261669188567538,
+                "99.0" : 23.261669188567538,
+                "99.9" : 23.261669188567538,
+                "99.99" : 23.261669188567538,
+                "99.999" : 23.261669188567538,
+                "99.9999" : 23.261669188567538,
+                "100.0" : 23.261669188567538
+            },
+            "scoreUnit" : "ns/op",
+            "rawData" : [
+                [
+                    21.108742116075135,
+                    23.261669188567538,
+                    20.308113158957983,
+                    19.304814635335603,
+                    19.42444820932895
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "baseline"
+        },
+        "primaryMetric" : {
+            "score" : 0.580808862493165,
+            "scoreError" : 0.02528890327566397,
+            "scoreConfidence" : [
+                0.555519959217501,
+                0.606097765768829
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.5735445905078604,
+                "50.0" : 0.5775059542019654,
+                "90.0" : 0.5880751328248961,
+                "95.0" : 0.5880751328248961,
+                "99.0" : 0.5880751328248961,
+                "99.9" : 0.5880751328248961,
+                "99.99" : 0.5880751328248961,
+                "99.999" : 0.5880751328248961,
+                "99.9999" : 0.5880751328248961,
+                "100.0" : 0.5880751328248961
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.5775059542019654,
+                    0.5774294095239834,
+                    0.5880751328248961,
+                    0.5874892254071199,
+                    0.5735445905078604
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "disabled"
+        },
+        "primaryMetric" : {
+            "score" : 0.712516548284888,
+            "scoreError" : 0.07325006910138275,
+            "scoreConfidence" : [
+                0.6392664791835052,
+                0.7857666173862707
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.6868215099606372,
+                "50.0" : 0.7077472574677579,
+                "90.0" : 0.7359303844130032,
+                "95.0" : 0.7359303844130032,
+                "99.0" : 0.7359303844130032,
+                "99.9" : 0.7359303844130032,
+                "99.99" : 0.7359303844130032,
+                "99.999" : 0.7359303844130032,
+                "99.9999" : 0.7359303844130032,
+                "100.0" : 0.7359303844130032
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.7359303844130032,
+                    0.7062585010227451,
+                    0.7258250885602965,
+                    0.7077472574677579,
+                    0.6868215099606372
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "prod-shadow"
+        },
+        "primaryMetric" : {
+            "score" : 130.19927665347555,
+            "scoreError" : 35.62706470550883,
+            "scoreConfidence" : [
+                94.57221194796672,
+                165.8263413589844
+            ],
+            "scorePercentiles" : {
+                "0.0" : 121.10751861638242,
+                "50.0" : 129.55585504255868,
+                "90.0" : 144.35460263007434,
+                "95.0" : 144.35460263007434,
+                "99.0" : 144.35460263007434,
+                "99.9" : 144.35460263007434,
+                "99.99" : 144.35460263007434,
+                "99.999" : 144.35460263007434,
+                "99.9999" : 144.35460263007434,
+                "100.0" : 144.35460263007434
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    121.10751861638242,
+                    123.0294002687187,
+                    144.35460263007434,
+                    132.94900670964347,
+                    129.55585504255868
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "dev"
+        },
+        "primaryMetric" : {
+            "score" : 120.98027201272123,
+            "scoreError" : 11.500163545631732,
+            "scoreConfidence" : [
+                109.4801084670895,
+                132.48043555835295
+            ],
+            "scorePercentiles" : {
+                "0.0" : 117.88097578097577,
+                "50.0" : 120.36031309751434,
+                "90.0" : 125.82428785607196,
+                "95.0" : 125.82428785607196,
+                "99.0" : 125.82428785607196,
+                "99.9" : 125.82428785607196,
+                "99.99" : 125.82428785607196,
+                "99.999" : 125.82428785607196,
+                "99.9999" : 125.82428785607196,
+                "100.0" : 125.82428785607196
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    121.30981285988484,
+                    117.88097578097577,
+                    119.52597046915932,
+                    120.36031309751434,
+                    125.82428785607196
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "baseline"
+        },
+        "primaryMetric" : {
+            "score" : 0.13176379759174184,
+            "scoreError" : 0.006143689499135359,
+            "scoreConfidence" : [
+                0.1256201080926065,
+                0.1379074870908772
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.13059596795089767,
+                "50.0" : 0.13072203598347593,
+                "90.0" : 0.1342102601254474,
+                "95.0" : 0.1342102601254474,
+                "99.0" : 0.1342102601254474,
+                "99.9" : 0.1342102601254474,
+                "99.99" : 0.1342102601254474,
+                "99.999" : 0.1342102601254474,
+                "99.9999" : 0.1342102601254474,
+                "100.0" : 0.1342102601254474
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.13072203598347593,
+                    0.1342102601254474,
+                    0.1307179699000987,
+                    0.13257275399878943,
+                    0.13059596795089767
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "disabled"
+        },
+        "primaryMetric" : {
+            "score" : 0.18247839253552314,
+            "scoreError" : 0.019132332708848163,
+            "scoreConfidence" : [
+                0.163346059826675,
+                0.2016107252443713
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.17916387884131668,
+                "50.0" : 0.1801271878846624,
+                "90.0" : 0.19099596768660027,
+                "95.0" : 0.19099596768660027,
+                "99.0" : 0.19099596768660027,
+                "99.9" : 0.19099596768660027,
+                "99.99" : 0.19099596768660027,
+                "99.999" : 0.19099596768660027,
+                "99.9999" : 0.19099596768660027,
+                "100.0" : 0.19099596768660027
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.1801271878846624,
+                    0.17937639883053624,
+                    0.17916387884131668,
+                    0.19099596768660027,
+                    0.18272852943450013
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "prod-shadow"
+        },
+        "primaryMetric" : {
+            "score" : 121.7561128219841,
+            "scoreError" : 15.491707095633252,
+            "scoreConfidence" : [
+                106.26440572635084,
+                137.24781991761736
+            ],
+            "scorePercentiles" : {
+                "0.0" : 117.74928688332943,
+                "50.0" : 121.11024009603841,
+                "90.0" : 127.97871444968754,
+                "95.0" : 127.97871444968754,
+                "99.0" : 127.97871444968754,
+                "99.9" : 127.97871444968754,
+                "99.99" : 127.97871444968754,
+                "99.999" : 127.97871444968754,
+                "99.9999" : 127.97871444968754,
+                "100.0" : 127.97871444968754
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    117.74928688332943,
+                    121.11024009603841,
+                    127.97871444968754,
+                    123.01052118850463,
+                    118.93180149236053
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "mode" : "dev"
+        },
+        "primaryMetric" : {
+            "score" : 121.55822302915826,
+            "scoreError" : 16.550760926808156,
+            "scoreConfidence" : [
+                105.0074621023501,
+                138.1089839559664
+            ],
+            "scorePercentiles" : {
+                "0.0" : 117.28755975282733,
+                "50.0" : 120.83627228137337,
+                "90.0" : 128.6286299615877,
+                "95.0" : 128.6286299615877,
+                "99.0" : 128.6286299615877,
+                "99.9" : 128.6286299615877,
+                "99.99" : 128.6286299615877,
+                "99.999" : 128.6286299615877,
+                "99.9999" : 128.6286299615877,
+                "100.0" : 128.6286299615877
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    119.29695929957407,
+                    128.6286299615877,
+                    117.28755975282733,
+                    120.83627228137337,
+                    121.7416938504289
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 96.50709640488266,
+            "scoreError" : 21.09757915867461,
+            "scoreConfidence" : [
+                75.40951724620805,
+                117.60467556355727
+            ],
+            "scorePercentiles" : {
+                "0.0" : 91.33538684544301,
+                "50.0" : 94.58402511009088,
+                "90.0" : 103.55677591698345,
+                "95.0" : 103.55677591698345,
+                "99.0" : 103.55677591698345,
+                "99.9" : 103.55677591698345,
+                "99.99" : 103.55677591698345,
+                "99.999" : 103.55677591698345,
+                "99.9999" : 103.55677591698345,
+                "100.0" : 103.55677591698345
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    92.0612661238679,
+                    91.33538684544301,
+                    94.58402511009088,
+                    103.55677591698345,
+                    100.99802802802803
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 100.6469738232599,
+            "scoreError" : 15.696472524199383,
+            "scoreConfidence" : [
+                84.95050129906052,
+                116.34344634745928
+            ],
+            "scorePercentiles" : {
+                "0.0" : 97.16614823348694,
+                "50.0" : 99.39735752317097,
+                "90.0" : 107.3085890221892,
+                "95.0" : 107.3085890221892,
+                "99.0" : 107.3085890221892,
+                "99.9" : 107.3085890221892,
+                "99.99" : 107.3085890221892,
+                "99.999" : 107.3085890221892,
+                "99.9999" : 107.3085890221892,
+                "100.0" : 107.3085890221892
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    97.16614823348694,
+                    107.3085890221892,
+                    101.49055157809822,
+                    97.87222275935416,
+                    99.39735752317097
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 113.02277789451145,
+            "scoreError" : 44.107076606580975,
+            "scoreConfidence" : [
+                68.91570128793047,
+                157.12985450109244
+            ],
+            "scorePercentiles" : {
+                "0.0" : 103.0957251908397,
+                "50.0" : 109.04600280504908,
+                "90.0" : 128.9397857689365,
+                "95.0" : 128.9397857689365,
+                "99.0" : 128.9397857689365,
+                "99.9" : 128.9397857689365,
+                "99.99" : 128.9397857689365,
+                "99.999" : 128.9397857689365,
+                "99.9999" : 128.9397857689365,
+                "100.0" : 128.9397857689365
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    120.82188548155247,
+                    128.9397857689365,
+                    109.04600280504908,
+                    103.0957251908397,
+                    103.21049022617952
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 133.02310275229917,
+            "scoreError" : 98.0313279701779,
+            "scoreConfidence" : [
+                34.99177478212127,
+                231.05443072247706
+            ],
+            "scorePercentiles" : {
+                "0.0" : 108.38544515017763,
+                "50.0" : 134.2386840010613,
+                "90.0" : 170.9259008627982,
+                "95.0" : 170.9259008627982,
+                "99.0" : 170.9259008627982,
+                "99.9" : 170.9259008627982,
+                "99.99" : 170.9259008627982,
+                "99.999" : 170.9259008627982,
+                "99.9999" : 170.9259008627982,
+                "100.0" : 170.9259008627982
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    110.90715854194116,
+                    108.38544515017763,
+                    134.2386840010613,
+                    170.9259008627982,
+                    140.65832520551763
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 46.534481613841876,
+            "scoreError" : 6.521284559522048,
+            "scoreConfidence" : [
+                40.01319705431983,
+                53.05576617336392
+            ],
+            "scorePercentiles" : {
+                "0.0" : 44.04818988773823,
+                "50.0" : 47.36633970056789,
+                "90.0" : 48.1699291387264,
+                "95.0" : 48.1699291387264,
+                "99.0" : 48.1699291387264,
+                "99.9" : 48.1699291387264,
+                "99.99" : 48.1699291387264,
+                "99.999" : 48.1699291387264,
+                "99.9999" : 48.1699291387264,
+                "100.0" : 48.1699291387264
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    45.563149379831025,
+                    47.52479996234585,
+                    47.36633970056789,
+                    44.04818988773823,
+                    48.1699291387264
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 34.87494937212609,
+            "scoreError" : 2.102219781543879,
+            "scoreConfidence" : [
+                32.77272959058221,
+                36.97716915366997
+            ],
+            "scorePercentiles" : {
+                "0.0" : 34.32367269396479,
+                "50.0" : 34.75337872869932,
+                "90.0" : 35.73875132275132,
+                "95.0" : 35.73875132275132,
+                "99.0" : 35.73875132275132,
+                "99.9" : 35.73875132275132,
+                "99.99" : 35.73875132275132,
+                "99.999" : 35.73875132275132,
+                "99.9999" : 35.73875132275132,
+                "100.0" : 35.73875132275132
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    35.73875132275132,
+                    35.01306360778081,
+                    34.545880507434184,
+                    34.32367269396479,
+                    34.75337872869932
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 34.3438498592819,
+            "scoreError" : 1.507942178080519,
+            "scoreConfidence" : [
+                32.835907681201384,
+                35.85179203736242
+            ],
+            "scorePercentiles" : {
+                "0.0" : 33.69770513675784,
+                "50.0" : 34.45871506277582,
+                "90.0" : 34.700515233744376,
+                "95.0" : 34.700515233744376,
+                "99.0" : 34.700515233744376,
+                "99.9" : 34.700515233744376,
+                "99.99" : 34.700515233744376,
+                "99.999" : 34.700515233744376,
+                "99.9999" : 34.700515233744376,
+                "100.0" : 34.700515233744376
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    34.700515233744376,
+                    34.45871506277582,
+                    34.289251322392516,
+                    33.69770513675784,
+                    34.57306254073896
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 34.635687583319836,
+            "scoreError" : 0.9284582107941352,
+            "scoreConfidence" : [
+                33.7072293725257,
+                35.56414579411397
+            ],
+            "scorePercentiles" : {
+                "0.0" : 34.24196813750467,
+                "50.0" : 34.75536560247168,
+                "90.0" : 34.82055025653386,
+                "95.0" : 34.82055025653386,
+                "99.0" : 34.82055025653386,
+                "99.9" : 34.82055025653386,
+                "99.99" : 34.82055025653386,
+                "99.999" : 34.82055025653386,
+                "99.9999" : 34.82055025653386,
+                "100.0" : 34.82055025653386
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    34.568334074656995,
+                    34.75536560247168,
+                    34.24196813750467,
+                    34.792219845431966,
+                    34.82055025653386
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 112.9545092018811,
+            "scoreError" : 1.2120378772061833,
+            "scoreConfidence" : [
+                111.74247132467491,
+                114.16654707908728
+            ],
+            "scorePercentiles" : {
+                "0.0" : 112.54725041829336,
+                "50.0" : 113.0102081934184,
+                "90.0" : 113.29321348314606,
+                "95.0" : 113.29321348314606,
+                "99.0" : 113.29321348314606,
+                "99.9" : 113.29321348314606,
+                "99.99" : 113.29321348314606,
+                "99.999" : 113.29321348314606,
+                "99.9999" : 113.29321348314606,
+                "100.0" : 113.29321348314606
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    113.29321348314606,
+                    113.19814585908529,
+                    113.0102081934184,
+                    112.54725041829336,
+                    112.72372805546237
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 116.57522589526745,
+            "scoreError" : 7.489927261834169,
+            "scoreConfidence" : [
+                109.08529863343328,
+                124.06515315710162
+            ],
+            "scorePercentiles" : {
+                "0.0" : 114.92127950735545,
+                "50.0" : 115.60851796579038,
+                "90.0" : 119.54108940201303,
+                "95.0" : 119.54108940201303,
+                "99.0" : 119.54108940201303,
+                "99.9" : 119.54108940201303,
+                "99.99" : 119.54108940201303,
+                "99.999" : 119.54108940201303,
+                "99.9999" : 119.54108940201303,
+                "100.0" : 119.54108940201303
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    119.54108940201303,
+                    115.60851796579038,
+                    117.5445106980007,
+                    115.2607319031777,
+                    114.92127950735545
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 113.05299050458105,
+            "scoreError" : 2.7841051068335516,
+            "scoreConfidence" : [
+                110.2688853977475,
+                115.8370956114146
+            ],
+            "scorePercentiles" : {
+                "0.0" : 112.37690767519466,
+                "50.0" : 112.74872081331695,
+                "90.0" : 114.15409392949657,
+                "95.0" : 114.15409392949657,
+                "99.0" : 114.15409392949657,
+                "99.9" : 114.15409392949657,
+                "99.99" : 114.15409392949657,
+                "99.999" : 114.15409392949657,
+                "99.9999" : 114.15409392949657,
+                "100.0" : 114.15409392949657
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    113.39365328549002,
+                    112.74872081331695,
+                    112.59157681940701,
+                    112.37690767519466,
+                    114.15409392949657
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 120.56133106586098,
+            "scoreError" : 3.857183326671761,
+            "scoreConfidence" : [
+                116.70414773918922,
+                124.41851439253274
+            ],
+            "scorePercentiles" : {
+                "0.0" : 119.22324701430767,
+                "50.0" : 121.07023239099185,
+                "90.0" : 121.38321905449297,
+                "95.0" : 121.38321905449297,
+                "99.0" : 121.38321905449297,
+                "99.9" : 121.38321905449297,
+                "99.99" : 121.38321905449297,
+                "99.999" : 121.38321905449297,
+                "99.9999" : 121.38321905449297,
+                "100.0" : 121.38321905449297
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    119.22324701430767,
+                    121.07023239099185,
+                    119.76228868660598,
+                    121.38321905449297,
+                    121.36766818290639
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 43.40716387660064,
+            "scoreError" : 2.010039542611624,
+            "scoreConfidence" : [
+                41.39712433398902,
+                45.417203419212264
+            ],
+            "scorePercentiles" : {
+                "0.0" : 42.69824583650351,
+                "50.0" : 43.49126830734871,
+                "90.0" : 44.02618488564223,
+                "95.0" : 44.02618488564223,
+                "99.0" : 44.02618488564223,
+                "99.9" : 44.02618488564223,
+                "99.99" : 44.02618488564223,
+                "99.999" : 44.02618488564223,
+                "99.9999" : 44.02618488564223,
+                "100.0" : 44.02618488564223
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    43.49126830734871,
+                    43.723984985114555,
+                    44.02618488564223,
+                    43.0961353683942,
+                    42.69824583650351
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 50.495494843806235,
+            "scoreError" : 2.172826683964933,
+            "scoreConfidence" : [
+                48.3226681598413,
+                52.66832152777117
+            ],
+            "scorePercentiles" : {
+                "0.0" : 49.85833949248583,
+                "50.0" : 50.659181421477655,
+                "90.0" : 51.263446103830134,
+                "95.0" : 51.263446103830134,
+                "99.0" : 51.263446103830134,
+                "99.9" : 51.263446103830134,
+                "99.99" : 51.263446103830134,
+                "99.999" : 51.263446103830134,
+                "99.9999" : 51.263446103830134,
+                "100.0" : 51.263446103830134
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    50.659181421477655,
+                    50.67055868167203,
+                    51.263446103830134,
+                    49.85833949248583,
+                    50.02594851956554
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 43.61991442894206,
+            "scoreError" : 0.8367701022630235,
+            "scoreConfidence" : [
+                42.783144326679036,
+                44.456684531205084
+            ],
+            "scorePercentiles" : {
+                "0.0" : 43.40299952661703,
+                "50.0" : 43.51481162540366,
+                "90.0" : 43.88216476774759,
+                "95.0" : 43.88216476774759,
+                "99.0" : 43.88216476774759,
+                "99.9" : 43.88216476774759,
+                "99.99" : 43.88216476774759,
+                "99.999" : 43.88216476774759,
+                "99.9999" : 43.88216476774759,
+                "100.0" : 43.88216476774759
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    43.88216476774759,
+                    43.82333275291659,
+                    43.47626347202542,
+                    43.51481162540366,
+                    43.40299952661703
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 47.73405518409475,
+            "scoreError" : 1.1452398023664798,
+            "scoreConfidence" : [
+                46.58881538172827,
+                48.87929498646123
+            ],
+            "scorePercentiles" : {
+                "0.0" : 47.307333177241865,
+                "50.0" : 47.6829746058718,
+                "90.0" : 48.10004288982081,
+                "95.0" : 48.10004288982081,
+                "99.0" : 48.10004288982081,
+                "99.9" : 48.10004288982081,
+                "99.99" : 48.10004288982081,
+                "99.999" : 48.10004288982081,
+                "99.9999" : 48.10004288982081,
+                "100.0" : 48.10004288982081
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    47.910220431381845,
+                    47.307333177241865,
+                    48.10004288982081,
+                    47.6829746058718,
+                    47.669704816157434
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 122.95222748878591,
+            "scoreError" : 24.047707372735015,
+            "scoreConfidence" : [
+                98.90452011605089,
+                146.99993486152093
+            ],
+            "scorePercentiles" : {
+                "0.0" : 116.60379322308314,
+                "50.0" : 121.77610909090909,
+                "90.0" : 132.1583824878752,
+                "95.0" : 132.1583824878752,
+                "99.0" : 132.1583824878752,
+                "99.9" : 132.1583824878752,
+                "99.99" : 132.1583824878752,
+                "99.999" : 132.1583824878752,
+                "99.9999" : 132.1583824878752,
+                "100.0" : 132.1583824878752
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    118.35957996010794,
+                    125.86327268195414,
+                    121.77610909090909,
+                    116.60379322308314,
+                    132.1583824878752
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 128.22918259833676,
+            "scoreError" : 19.590094478777342,
+            "scoreConfidence" : [
+                108.63908811955942,
+                147.8192770771141
+            ],
+            "scorePercentiles" : {
+                "0.0" : 122.69158294535653,
+                "50.0" : 126.75744653928888,
+                "90.0" : 136.25160295103956,
+                "95.0" : 136.25160295103956,
+                "99.0" : 136.25160295103956,
+                "99.9" : 136.25160295103956,
+                "99.99" : 136.25160295103956,
+                "99.999" : 136.25160295103956,
+                "99.9999" : 136.25160295103956,
+                "100.0" : 136.25160295103956
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    129.42948125321007,
+                    122.69158294535653,
+                    126.01579930278885,
+                    136.25160295103956,
+                    126.75744653928888
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 115.029478730133,
+            "scoreError" : 13.097910655988086,
+            "scoreConfidence" : [
+                101.9315680741449,
+                128.12738938612108
+            ],
+            "scorePercentiles" : {
+                "0.0" : 111.03388839876489,
+                "50.0" : 116.45149513212796,
+                "90.0" : 118.10116129032258,
+                "95.0" : 118.10116129032258,
+                "99.0" : 118.10116129032258,
+                "99.9" : 118.10116129032258,
+                "99.99" : 118.10116129032258,
+                "99.999" : 118.10116129032258,
+                "99.9999" : 118.10116129032258,
+                "100.0" : 118.10116129032258
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    111.03388839876489,
+                    118.10116129032258,
+                    117.84100116414436,
+                    111.71984766530522,
+                    116.45149513212796
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 118.13997205700282,
+            "scoreError" : 2.3072491711821557,
+            "scoreConfidence" : [
+                115.83272288582067,
+                120.44722122818497
+            ],
+            "scorePercentiles" : {
+                "0.0" : 117.21808707735063,
+                "50.0" : 118.33299089423302,
+                "90.0" : 118.72773099276479,
+                "95.0" : 118.72773099276479,
+                "99.0" : 118.72773099276479,
+                "99.9" : 118.72773099276479,
+                "99.99" : 118.72773099276479,
+                "99.999" : 118.72773099276479,
+                "99.9999" : 118.72773099276479,
+                "100.0" : 118.72773099276479
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    118.33299089423302,
+                    118.72773099276479,
+                    117.89944075498077,
+                    118.5216105656849,
+                    117.21808707735063
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 44.11620566538372,
+            "scoreError" : 1.8688022728582385,
+            "scoreConfidence" : [
+                42.24740339252548,
+                45.98500793824196
+            ],
+            "scorePercentiles" : {
+                "0.0" : 43.71347905282332,
+                "50.0" : 43.885964221668196,
+                "90.0" : 44.75432671081678,
+                "95.0" : 44.75432671081678,
+                "99.0" : 44.75432671081678,
+                "99.9" : 44.75432671081678,
+                "99.99" : 44.75432671081678,
+                "99.999" : 44.75432671081678,
+                "99.9999" : 44.75432671081678,
+                "100.0" : 44.75432671081678
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    44.75432671081678,
+                    43.885964221668196,
+                    44.51346553937409,
+                    43.7137928022362,
+                    43.71347905282332
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 47.37751970209202,
+            "scoreError" : 2.433324909607574,
+            "scoreConfidence" : [
+                44.94419479248445,
+                49.81084461169959
+            ],
+            "scorePercentiles" : {
+                "0.0" : 46.3211581700546,
+                "50.0" : 47.565846197289154,
+                "90.0" : 47.91525913983593,
+                "95.0" : 47.91525913983593,
+                "99.0" : 47.91525913983593,
+                "99.9" : 47.91525913983593,
+                "99.99" : 47.91525913983593,
+                "99.999" : 47.91525913983593,
+                "99.9999" : 47.91525913983593,
+                "100.0" : 47.91525913983593
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    47.565846197289154,
+                    47.768773481713986,
+                    47.91525913983593,
+                    46.3211581700546,
+                    47.31656152156643
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 43.9213578532326,
+            "scoreError" : 3.8405234152854413,
+            "scoreConfidence" : [
+                40.08083443794716,
+                47.76188126851804
+            ],
+            "scorePercentiles" : {
+                "0.0" : 42.95379119710823,
+                "50.0" : 43.50393193244811,
+                "90.0" : 45.22748177481775,
+                "95.0" : 45.22748177481775,
+                "99.0" : 45.22748177481775,
+                "99.9" : 45.22748177481775,
+                "99.99" : 45.22748177481775,
+                "99.999" : 45.22748177481775,
+                "99.9999" : 45.22748177481775,
+                "100.0" : 45.22748177481775
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    44.72220601237843,
+                    45.22748177481775,
+                    42.95379119710823,
+                    43.50393193244811,
+                    43.1993783494105
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 47.13078034675233,
+            "scoreError" : 5.3034480557312795,
+            "scoreConfidence" : [
+                41.82733229102105,
+                52.43422840248361
+            ],
+            "scorePercentiles" : {
+                "0.0" : 45.75204809362714,
+                "50.0" : 47.123178189627005,
+                "90.0" : 49.32377408056042,
+                "95.0" : 49.32377408056042,
+                "99.0" : 49.32377408056042,
+                "99.9" : 49.32377408056042,
+                "99.99" : 49.32377408056042,
+                "99.999" : 49.32377408056042,
+                "99.9999" : 49.32377408056042,
+                "100.0" : 49.32377408056042
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    49.32377408056042,
+                    47.252885830641766,
+                    47.123178189627005,
+                    46.2020155393053,
+                    45.75204809362714
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 0.37440873835358074,
+            "scoreError" : 0.01082192432813681,
+            "scoreConfidence" : [
+                0.3635868140254439,
+                0.3852306626817176
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.3712777584369436,
+                "50.0" : 0.3732193142807501,
+                "90.0" : 0.37821840877724866,
+                "95.0" : 0.37821840877724866,
+                "99.0" : 0.37821840877724866,
+                "99.9" : 0.37821840877724866,
+                "99.99" : 0.37821840877724866,
+                "99.999" : 0.37821840877724866,
+                "99.9999" : 0.37821840877724866,
+                "100.0" : 0.37821840877724866
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.3763570390413002,
+                    0.3712777584369436,
+                    0.3729711712316613,
+                    0.37821840877724866,
+                    0.3732193142807501
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 0.40245459831789276,
+            "scoreError" : 0.014724839577194204,
+            "scoreConfidence" : [
+                0.38772975874069854,
+                0.417179437895087
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.3994369629440492,
+                "50.0" : 0.400975138023138,
+                "90.0" : 0.4088127789809759,
+                "95.0" : 0.4088127789809759,
+                "99.0" : 0.4088127789809759,
+                "99.9" : 0.4088127789809759,
+                "99.99" : 0.4088127789809759,
+                "99.999" : 0.4088127789809759,
+                "99.9999" : 0.4088127789809759,
+                "100.0" : 0.4088127789809759
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.4031112730052191,
+                    0.3994369629440492,
+                    0.3999368386360816,
+                    0.4088127789809759,
+                    0.400975138023138
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 0.45437816459901825,
+            "scoreError" : 0.012787687865491879,
+            "scoreConfidence" : [
+                0.44159047673352636,
+                0.46716585246451015
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.4505096312059603,
+                "50.0" : 0.4541416213768116,
+                "90.0" : 0.4594678069496515,
+                "95.0" : 0.4594678069496515,
+                "99.0" : 0.4594678069496515,
+                "99.9" : 0.4594678069496515,
+                "99.99" : 0.4594678069496515,
+                "99.999" : 0.4594678069496515,
+                "99.9999" : 0.4594678069496515,
+                "100.0" : 0.4594678069496515
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.45272324626815236,
+                    0.4541416213768116,
+                    0.4594678069496515,
+                    0.4505096312059603,
+                    0.45504851719451545
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 0.48095788073475154,
+            "scoreError" : 0.01876274101183828,
+            "scoreConfidence" : [
+                0.46219513972291326,
+                0.4997206217465898
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.47231909527963584,
+                "50.0" : 0.4830700648029585,
+                "90.0" : 0.4839712052041498,
+                "95.0" : 0.4839712052041498,
+                "99.0" : 0.4839712052041498,
+                "99.9" : 0.4839712052041498,
+                "99.99" : 0.4839712052041498,
+                "99.999" : 0.4839712052041498,
+                "99.9999" : 0.4839712052041498,
+                "100.0" : 0.4839712052041498
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.4830700648029585,
+                    0.4839712052041498,
+                    0.4832749882916832,
+                    0.47231909527963584,
+                    0.4821540500953301
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 0.37201067825734063,
+            "scoreError" : 0.0058465562615265115,
+            "scoreConfidence" : [
+                0.3661641219958141,
+                0.37785723451886716
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.3705651634330565,
+                "50.0" : 0.3718823235860393,
+                "90.0" : 0.3741384108854507,
+                "95.0" : 0.3741384108854507,
+                "99.0" : 0.3741384108854507,
+                "99.9" : 0.3741384108854507,
+                "99.99" : 0.3741384108854507,
+                "99.999" : 0.3741384108854507,
+                "99.9999" : 0.3741384108854507,
+                "100.0" : 0.3741384108854507
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.3728370854983784,
+                    0.3718823235860393,
+                    0.3741384108854507,
+                    0.3705651634330565,
+                    0.37063040788377827
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 0.4005245818309612,
+            "scoreError" : 0.0347559512447539,
+            "scoreConfidence" : [
+                0.3657686305862073,
+                0.43528053307571507
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.3892513876253701,
+                "50.0" : 0.4011718000282883,
+                "90.0" : 0.41338144590536946,
+                "95.0" : 0.41338144590536946,
+                "99.0" : 0.41338144590536946,
+                "99.9" : 0.41338144590536946,
+                "99.99" : 0.41338144590536946,
+                "99.999" : 0.41338144590536946,
+                "99.9999" : 0.41338144590536946,
+                "100.0" : 0.41338144590536946
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.4011718000282883,
+                    0.3892513876253701,
+                    0.3954986228403633,
+                    0.40331965275541454,
+                    0.41338144590536946
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 0.4617393680795804,
+            "scoreError" : 0.035431890689804985,
+            "scoreConfidence" : [
+                0.42630747738977537,
+                0.4971712587693854
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.44548012263955095,
+                "50.0" : 0.465635230196466,
+                "90.0" : 0.467556814526318,
+                "95.0" : 0.467556814526318,
+                "99.0" : 0.467556814526318,
+                "99.9" : 0.467556814526318,
+                "99.99" : 0.467556814526318,
+                "99.999" : 0.467556814526318,
+                "99.9999" : 0.467556814526318,
+                "100.0" : 0.467556814526318
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.467556814526318,
+                    0.465635230196466,
+                    0.4664026459160628,
+                    0.44548012263955095,
+                    0.4636220271195042
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 0.505320341316948,
+            "scoreError" : 0.06624300998161381,
+            "scoreConfidence" : [
+                0.4390773313353342,
+                0.5715633512985618
+            ],
+            "scorePercentiles" : {
+                "0.0" : 0.4909225963085212,
+                "50.0" : 0.49668861912363416,
+                "90.0" : 0.5317728113485398,
+                "95.0" : 0.5317728113485398,
+                "99.0" : 0.5317728113485398,
+                "99.9" : 0.5317728113485398,
+                "99.99" : 0.5317728113485398,
+                "99.999" : 0.5317728113485398,
+                "99.9999" : 0.5317728113485398,
+                "100.0" : 0.5317728113485398
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    0.49369942085446267,
+                    0.49668861912363416,
+                    0.4909225963085212,
+                    0.5135182589495824,
+                    0.5317728113485398
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 6.929324130489567,
+            "scoreError" : 1.003963581088904,
+            "scoreConfidence" : [
+                5.925360549400663,
+                7.933287711578471
+            ],
+            "scorePercentiles" : {
+                "0.0" : 6.546664771038245,
+                "50.0" : 6.979884638610666,
+                "90.0" : 7.195406087412637,
+                "95.0" : 7.195406087412637,
+                "99.0" : 7.195406087412637,
+                "99.9" : 7.195406087412637,
+                "99.99" : 7.195406087412637,
+                "99.999" : 7.195406087412637,
+                "99.9999" : 7.195406087412637,
+                "100.0" : 7.195406087412637
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    7.120366174977097,
+                    7.195406087412637,
+                    6.979884638610666,
+                    6.804298980409194,
+                    6.546664771038245
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 8.729284730434122,
+            "scoreError" : 0.7971399251622772,
+            "scoreConfidence" : [
+                7.932144805271845,
+                9.526424655596399
+            ],
+            "scorePercentiles" : {
+                "0.0" : 8.486714965635594,
+                "50.0" : 8.709120925908225,
+                "90.0" : 9.04828302722041,
+                "95.0" : 9.04828302722041,
+                "99.0" : 9.04828302722041,
+                "99.9" : 9.04828302722041,
+                "99.99" : 9.04828302722041,
+                "99.999" : 9.04828302722041,
+                "99.9999" : 9.04828302722041,
+                "100.0" : 9.04828302722041
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    8.709120925908225,
+                    8.767601267928757,
+                    8.634703465477624,
+                    8.486714965635594,
+                    9.04828302722041
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 6.14474771802619,
+            "scoreError" : 0.7058314873876215,
+            "scoreConfidence" : [
+                5.4389162306385685,
+                6.850579205413812
+            ],
+            "scorePercentiles" : {
+                "0.0" : 5.930621387877968,
+                "50.0" : 6.079141991168449,
+                "90.0" : 6.403102473141357,
+                "95.0" : 6.403102473141357,
+                "99.0" : 6.403102473141357,
+                "99.9" : 6.403102473141357,
+                "99.99" : 6.403102473141357,
+                "99.999" : 6.403102473141357,
+                "99.9999" : 6.403102473141357,
+                "100.0" : 6.403102473141357
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    6.403102473141357,
+                    6.062514602716255,
+                    6.248358135226922,
+                    6.079141991168449,
+                    5.930621387877968
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "mysql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 8.507718469839967,
+            "scoreError" : 0.9382813327588816,
+            "scoreConfidence" : [
+                7.569437137081085,
+                9.445999802598848
+            ],
+            "scorePercentiles" : {
+                "0.0" : 8.222934478773023,
+                "50.0" : 8.478601352989873,
+                "90.0" : 8.816858193720963,
+                "95.0" : 8.816858193720963,
+                "99.0" : 8.816858193720963,
+                "99.9" : 8.816858193720963,
+                "99.99" : 8.816858193720963,
+                "99.999" : 8.816858193720963,
+                "99.9999" : 8.816858193720963,
+                "100.0" : 8.816858193720963
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    8.683259889145178,
+                    8.478601352989873,
+                    8.222934478773023,
+                    8.816858193720963,
+                    8.336938434570786
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "simple"
+        },
+        "primaryMetric" : {
+            "score" : 7.3161138813739,
+            "scoreError" : 1.2915609482460233,
+            "scoreConfidence" : [
+                6.024552933127876,
+                8.607674829619922
+            ],
+            "scorePercentiles" : {
+                "0.0" : 6.910360164008119,
+                "50.0" : 7.378867751380169,
+                "90.0" : 7.766149559980754,
+                "95.0" : 7.766149559980754,
+                "99.0" : 7.766149559980754,
+                "99.9" : 7.766149559980754,
+                "99.99" : 7.766149559980754,
+                "99.999" : 7.766149559980754,
+                "99.9999" : 7.766149559980754,
+                "100.0" : 7.766149559980754
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    7.0713155770782885,
+                    6.910360164008119,
+                    7.378867751380169,
+                    7.766149559980754,
+                    7.453876354422174
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "join"
+        },
+        "primaryMetric" : {
+            "score" : 10.527044818915973,
+            "scoreError" : 7.061090112203551,
+            "scoreConfidence" : [
+                3.465954706712422,
+                17.588134931119527
+            ],
+            "scorePercentiles" : {
+                "0.0" : 8.78851273424154,
+                "50.0" : 10.023439907164722,
+                "90.0" : 13.646771082061866,
+                "95.0" : 13.646771082061866,
+                "99.0" : 13.646771082061866,
+                "99.9" : 13.646771082061866,
+                "99.99" : 13.646771082061866,
+                "99.999" : 13.646771082061866,
+                "99.9999" : 13.646771082061866,
+                "100.0" : 13.646771082061866
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    9.920078082530269,
+                    13.646771082061866,
+                    10.256422288581469,
+                    10.023439907164722,
+                    8.78851273424154
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "insert"
+        },
+        "primaryMetric" : {
+            "score" : 7.085705572539086,
+            "scoreError" : 1.4361991594598942,
+            "scoreConfidence" : [
+                5.649506413079192,
+                8.52190473199898
+            ],
+            "scorePercentiles" : {
+                "0.0" : 6.593277365739744,
+                "50.0" : 7.083675352915265,
+                "90.0" : 7.5456154908010165,
+                "95.0" : 7.5456154908010165,
+                "99.0" : 7.5456154908010165,
+                "99.9" : 7.5456154908010165,
+                "99.99" : 7.5456154908010165,
+                "99.999" : 7.5456154908010165,
+                "99.9999" : 7.5456154908010165,
+                "100.0" : 7.5456154908010165
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    6.593277365739744,
+                    7.083675352915265,
+                    7.328636501450991,
+                    7.5456154908010165,
+                    6.877323151788414
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    },
+    {
+        "jmhVersion" : "1.37",
+        "benchmark" : "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse",
+        "mode" : "avgt",
+        "threads" : 1,
+        "forks" : 1,
+        "jvm" : "C:\\Users\\admin\\tools\\jdk21\\bin\\java.exe",
+        "jvmArgs" : [
+            "-Xms1g",
+            "-Xmx1g"
+        ],
+        "jdkVersion" : "21.0.12.1",
+        "vmName" : "OpenJDK 64-Bit Server VM",
+        "vmVersion" : "21.0.12.1+12-LTS",
+        "warmupIterations" : 3,
+        "warmupTime" : "1 s",
+        "warmupBatchSize" : 1,
+        "measurementIterations" : 5,
+        "measurementTime" : "1 s",
+        "measurementBatchSize" : 1,
+        "params" : {
+            "dialect" : "postgresql",
+            "shape" : "subquery"
+        },
+        "primaryMetric" : {
+            "score" : 8.586854524934939,
+            "scoreError" : 0.3293088128560112,
+            "scoreConfidence" : [
+                8.257545712078928,
+                8.91616333779095
+            ],
+            "scorePercentiles" : {
+                "0.0" : 8.483148958280955,
+                "50.0" : 8.563640129865737,
+                "90.0" : 8.717369626618904,
+                "95.0" : 8.717369626618904,
+                "99.0" : 8.717369626618904,
+                "99.9" : 8.717369626618904,
+                "99.99" : 8.717369626618904,
+                "99.999" : 8.717369626618904,
+                "99.9999" : 8.717369626618904,
+                "100.0" : 8.717369626618904
+            },
+            "scoreUnit" : "us/op",
+            "rawData" : [
+                [
+                    8.483148958280955,
+                    8.717369626618904,
+                    8.563640129865737,
+                    8.606511377613776,
+                    8.56360253229532
+                ]
+            ]
+        },
+        "secondaryMetrics" : {
+        }
+    }
+]
+
+

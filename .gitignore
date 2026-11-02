@@ -24,6 +24,9 @@ repository/
 hs_err_pid*.log
 replay_pid*.log
 
+# JMH 未指定 -rff 时的默认结果文件（基准运行时生成）
+jmh-result.*
+
 # xp-gate CCN ratchet 校验器（Gate 3 依赖它做 span-verified 复杂度核算）。
 # 它不是本项目源码，但**必须进版本库**：
 #   - xp-gate 的 gate-3.sh 硬编码查找 <repo>/scripts/ccn-report.cjs，
