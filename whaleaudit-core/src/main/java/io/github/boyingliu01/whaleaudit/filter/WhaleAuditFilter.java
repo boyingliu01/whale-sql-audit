@@ -233,11 +233,11 @@ public class WhaleAuditFilter extends FilterAdapter {
      * 每实例只告警一次，避免 30s 周期复查刷屏。</p>
      */
     private void warnIfDruidTooOld(AuditConfig ac) {
-        if (!ac.isEnabled() || druidVersionWarned.get()) {
+        if (!ac.isEnabled() || druidVersionWarned.get() || !LOG.isWarnEnabled()) {
             return;
         }
         String warning = DruidVersionGuard.warning(druidVersion);
-        if (warning != null && druidVersionWarned.compareAndSet(false, true) && LOG.isWarnEnabled()) {
+        if (warning != null && druidVersionWarned.compareAndSet(false, true)) {
             LOG.warn(warning);
         }
     }

@@ -23,6 +23,15 @@ import java.util.regex.Pattern;
  * 转义。统一按 PostgreSQL 语义扫描会在 MySQL 业务 SQL 上过度消费文本，反过来则会
  * 漏掉真正的注释边界——两种方向都会让标记剥离位置偏离实际注释。</p>
  *
+ * <p><b>方言覆盖范围</b>：MySQL/MariaDB 与 PostgreSQL 的词法按各自规则精确实现；
+ * 其它方言（Oracle、SQL Server 等）按标准 SQL 近似处理——块注释不嵌套、无反斜杠
+ * 转义。已知近似点：T-SQL 的块注释可嵌套、Oracle 的 {@code q'[...]'} 字符串、
+ * MySQL 的 {@code NO_BACKSLASH_ESCAPES}/{@code ANSI_QUOTES} sql_mode 均未建模。
+ * 这些形态里若出现本工具标记的同名文本，最坏结果是剥离位置与真实注释边界不一致：
+ * 要么漏剥（同一模板多出一个指纹），要么多剥一段注释内文本（注释不参与 SQL 语义）；
+ * 不会改动字符串字面量或引号标识符等参与语义的文本。需要精确支持的方言应扩展
+ * {@code Syntax}，不要放宽匹配规则。</p>
+ *
  * <p><b>无标记时零拷贝</b>：文本里没有 {@code whaleAudit} 时直接返回原对象，
  * 这是所有正常审计语句的路径。</p>
  */
@@ -40,10 +49,11 @@ public final class OwnMarkerStripper {
     /**
      * 按标准 SQL 词法剥离（块注释不嵌套、无 {@code #} 注释、无反斜杠转义）。
      *
-     * <p>调用方知道方言时应使用 {@link #strip(String, DbType)}；本重载只服务于
-     * 方言无关的单元测试与内部工具。</p>
+     * <p>仅供测试与内部工具使用。生产路径必须调用 {@link #strip(String, DbType)}：
+     * 本重载不知道方言，会把 MySQL 的 {@code #} 注释、反斜杠转义和 PostgreSQL 的
+     * 嵌套块注释当成标准 SQL 处理。</p>
      */
-    public static String strip(String sql) {
+    static String strip(String sql) {
         return strip(sql, null);
     }
 

@@ -192,6 +192,7 @@ class PostgresParseMatrixTest {
      */
     @Test
     void newlyParseableFormsDoNotAddRuleHits() throws Exception {
+        assertRuleHarnessDetectsKnownViolation();
         List<String> sqls = Arrays.asList(
                 "SELECT arr[1:2] FROM t",
                 "DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = 1");
@@ -204,6 +205,22 @@ class PostgresParseMatrixTest {
                 }
             }
         }
+    }
+
+    /**
+     * 对照断言：同一套 warnCfg + 规则集合必须能命中一个已知违规，否则上面的
+     * 「无新增命中」可被恒真（规则未启用/短路）掩盖。
+     */
+    private static void assertRuleHarnessDetectsKnownViolation() throws Exception {
+        int hits = 0;
+        for (SQLStatement stmt : SqlParser.parseStatements("SELECT * FROM t", PG)) {
+            for (WhaleRule rule : WhaleRules.defaults()) {
+                if (!rule.check(stmt, PG, warnCfg(rule.id())).isEmpty()) {
+                    hits++;
+                }
+            }
+        }
+        assertThat(hits).as("对照组 SELECT * 必须真实命中规则").isGreaterThan(0);
     }
 
     private static RuleConfig warnCfg(String ruleId) {
