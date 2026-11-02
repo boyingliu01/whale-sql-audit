@@ -5,6 +5,28 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.8.1.0] - 2026-11-02
+
+> **本版本无产品行为变更**：只修 0.8.0.0 发布流水线里的测试断言。审计判定、
+> 指纹口径、配置键、JMX 属性名、Druid 下限（1.2.28）全部不变。
+> 0.8.0.0 的 tag 已推送但 Release 工作流在 `Build and verify` 失败，因此**没有
+> 产出 v0.8.0.0 的 GitHub Release**；对外交付版本以 v0.8.1.0 为准。
+
+### 修复：e2e 基线对采样漏斗计数的断言不再依赖执行时序
+
+- **现象**：GitHub Actions 上 `MySqlReportBaselineTest` 失败——基线记
+  `Eligible=6, Sampled=6, CacheHits=5`，CI 实测 `8, 8, 7`。
+- **根因**：`ExplainSidecar.process()` 在**处理时**读取该指纹的累计执行次数来决定
+  是否越过采样阈值（10 次）；主线程先跑完 15 次、队列后消费时，队首几条也会被判为
+  Eligible。因此 `Eligible/Sampled/CacheHits/CacheMisses` 四个计数天然随机器/discard 时序
+  浮动，不属于「逐字可复现」的基线内容。
+- **修复**：这四行改为「计数等价比较」（两者都是漏斗计数即可，数值不比），其余
+  行与其余计数仍逐字比较；新增 `assertPlanFunnelConsistent` 守住真正的不变量
+  （`Submitted ≥ Eligible ≥ Sampled ≥ Succeeded`、缓存拆分、零计数项、行内摘要与
+  分块计数一致），并新增 2 个用例证明等价比较不会放宽到其他计数。
+- **未改产品代码**：采集口径本身（处理时判定）是既有语义，本次只收口测试断言；
+  是否改成「提交时判定」另开 issue 评估。
+
 ## [0.8.0.0] - 2026-11-02
 
 > **依赖升级 + 指纹契约保持**：Druid 1.2.25 → 1.2.28。
