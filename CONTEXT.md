@@ -1,13 +1,13 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-01 ｜ 基线 `main`（0.6.1.0，HEAD `1b0dba9`）
+> 最后核实：2026-11-02 ｜ 基线 `main`（0.7.1.0，HEAD `647cc95` 之后的发版提交）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.7.0.0` | `VERSION` ↔ pom `0.7.0` |
+| 版本 | `0.7.1.0` | `VERSION` ↔ pom `0.7.1` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
 | 测试 | ✅ **1491 例全绿** | core 1491（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 9 |
 | 覆盖率 | ✅ **行 93.24% / 分支 84.19%** | 棘轮水位 0.91 / 0.81（demo 92.01% / 63.92%，水位 0.80 / 0.60） |
@@ -28,7 +28,8 @@
 | 0.5.1.0 | 补上漏注册的 JMX | `AttributionMetrics` 有 13 个计数器却从未注册 MBean；补 `AttributionMXBean` + 三条生命周期路径 |
 | 0.6.0.0 | 真实工程接入打磨 | dbType 探测不匹配日志 ERROR→WARN；文档补 `druid.filters` 短名与 `validation-query` 陷阱 |
 | 0.6.1.0 | 质量收敛（无行为变更） | CCN>10 清零；补 4 个 explain 测试类；core 1113 → 1144；行 92.69% / 分支 83.11% |
-| 0.7.0.0（本次） | PostgreSQL 一等方言 | M1 静态（规则/解析/指纹/染色）+ M2 计划侧（EXPLAIN JSON 采集 / WH006 佐证 / WH009 Seq Scan）+ demo/e2e/文档；core 1491 例；真机只覆盖 PG 14.24 |
+| 0.7.0.0 | PostgreSQL 一等方言 | M1 静态（规则/解析/指纹/染色）+ M2 计划侧（EXPLAIN JSON 采集 / WH006 佐证 / WH009 Seq Scan）+ demo/e2e/文档；core 1491 例；真机只覆盖 PG 14.24 |
+| 0.7.1.0（本次） | 合入后走查加固（无产品行为变更） | Delphi 三席走查 5 轮收敛（3/3 APPROVED、consensus 100%）；AC-018 三处 stdout 口径修正；新增 `JvmConfigGuardTest` / MySQL 染色金样矩阵 / 方言门反向断言；JaCoCo 执行数据改落 ASCII 目录使覆盖率棘轮真正生效；新开单 #38–#43 |
 
 ## 三、架构约束（新特性必须遵守）
 
