@@ -1,6 +1,7 @@
 package io.github.boyingliu01.whaleaudit.sql;
 
 import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.visitor.ParameterizedOutputVisitorUtils;
 import io.github.boyingliu01.whaleaudit.attribution.Attribution;
 import io.github.boyingliu01.whaleaudit.attribution.SqlMarking;
 import org.junit.jupiter.api.Test;
@@ -20,37 +21,37 @@ class OwnMarkerStripperTest {
     @Test
     void stripsTailMarker() {
         String sql = "SELECT id FROM t WHERE id = 1" + MARKER;
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo("SELECT id FROM t WHERE id = 1");
+        assertThat(stripStandard(sql)).isEqualTo("SELECT id FROM t WHERE id = 1");
     }
 
     @Test
     void stripsMarkerBeforeTrailingSemicolon() {
         String sql = "SELECT id FROM t WHERE id = 1 " + MARKER + ";";
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo("SELECT id FROM t WHERE id = 1 ;");
+        assertThat(stripStandard(sql)).isEqualTo("SELECT id FROM t WHERE id = 1 ;");
     }
 
     @Test
     void stripsMultipleMarkers() {
         String sql = "SELECT " + MARKER + " id FROM t WHERE id = 1 " + MARKER;
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo("SELECT  id FROM t WHERE id = 1 ");
+        assertThat(stripStandard(sql)).isEqualTo("SELECT  id FROM t WHERE id = 1 ");
     }
 
     @Test
     void keepsMarkerLikeTextInsideStringLiteral() {
         String sql = "SELECT '/* whaleAudit: com.x.OrderDao#findByUser */' FROM t";
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo(sql);
+        assertThat(stripStandard(sql)).isEqualTo(sql);
     }
 
     @Test
     void keepsMarkerLikeTextInsideQuotedIdentifier() {
         String sql = "SELECT \"/* whaleAudit: com.x.OrderDao#findByUser */\" FROM t";
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo(sql);
+        assertThat(stripStandard(sql)).isEqualTo(sql);
     }
 
     @Test
     void keepsMarkerLikeTextInsideLineComment() {
         String sql = "SELECT 1 -- /* whaleAudit: com.x.OrderDao#findByUser */\nFROM t";
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo(sql);
+        assertThat(stripStandard(sql)).isEqualTo(sql);
     }
 
     @Test
@@ -58,21 +59,21 @@ class OwnMarkerStripperTest {
         String business = "SELECT 1 /* 业务注释 */";
         String samePrefix = "SELECT 1 /* whaleAudit: 这不是类名#方法名 */";
         String trailing = "SELECT 1 /* whaleAudit: com.x.OrderDao#findByUser, extra */";
-        assertThat(OwnMarkerStripper.strip(business)).isEqualTo(business);
-        assertThat(OwnMarkerStripper.strip(samePrefix)).isEqualTo(samePrefix);
-        assertThat(OwnMarkerStripper.strip(trailing)).isEqualTo(trailing);
+        assertThat(stripStandard(business)).isEqualTo(business);
+        assertThat(stripStandard(samePrefix)).isEqualTo(samePrefix);
+        assertThat(stripStandard(trailing)).isEqualTo(trailing);
     }
 
     @Test
     void keepsUnterminatedComment() {
         String sql = "SELECT 1 /* whaleAudit: com.x.OrderDao#findByUser";
-        assertThat(OwnMarkerStripper.strip(sql)).isEqualTo(sql);
+        assertThat(stripStandard(sql)).isEqualTo(sql);
     }
 
     @Test
     void returnsSameInstanceWhenNoMarkerPresent() {
         String sql = "SELECT id FROM t WHERE id = 1";
-        assertThat(OwnMarkerStripper.strip(sql)).isSameAs(sql);
+        assertThat(stripStandard(sql)).isSameAs(sql);
     }
 
     @Test
@@ -203,6 +204,31 @@ class OwnMarkerStripperTest {
     }
 
     /**
+     * 剥离器的存在前提：Druid 1.2.28 的参数化输出会保留注释（MySQL/PG/Oracle 三方言）。
+     *
+     * <p>这是第三方行为，不是本工具的实现；用测试把它固定住，Druid 再变时
+     * 会立刻失败，而不是让「染色不改变指纹」在不声不响中断掉。</p>
+     */
+    @Test
+    void druidParameterizedOutputKeepsMarkerForEveryDialect() {
+        String marked = "SELECT id FROM t WHERE id = 1 " + MARKER;
+        for (DbType dbType : Arrays.asList(DbType.mysql, DbType.postgresql, DbType.oracle)) {
+            assertThat(ParameterizedOutputVisitorUtils.parameterize(marked, dbType))
+                    .as("%s 参数化输出必须保留标记（Druid 1.2.28 行为）", dbType)
+                    .contains("whaleAudit: com.x.OrderDao#findByUser");
+        }
+    }
+
+    /** dollar-quote 内容里的单引号必须双写转义，否则改写后字面量提前闭合、标记丢失。 */
+    @Test
+    void dollarQuoteContentWithEmbeddedQuoteKeepsMarker() {
+        String sql = "SELECT $q$it's /* whaleAudit: C#m */$q$ FROM t";
+        assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
+                .as("内嵌单引号双写后，标记仍在字面量内")
+                .isEqualTo("SELECT 'it''s /* whaleAudit: C#m */' FROM t");
+    }
+
+    /**
      * 业务 SQL 恰好写了与我们完全相同的注释时也会被剥离。
      *
      * <p>这是刻意行为：该文本与工具注入的标记不可区分，而注释不参与 SQL 语义；
@@ -213,5 +239,10 @@ class OwnMarkerStripperTest {
     void stripsExactMarkerEvenWhenItWasNotWrittenByUs() {
         String sql = "SELECT 1 /* whaleAudit: com.x.OrderDao#findByUser */";
         assertThat(OwnMarkerStripper.strip(sql, DbType.mysql)).isEqualTo("SELECT 1 ");
+    }
+
+    /** 标准 SQL 词法（块注释不嵌套、无 # 注释、无反斜杠转义）；生产路径必须带 DbType。 */
+    private static String stripStandard(String sql) {
+        return OwnMarkerStripper.strip(sql, null);
     }
 }
