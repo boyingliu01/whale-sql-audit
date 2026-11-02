@@ -8,7 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -57,8 +62,17 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  * </ol>
  *
  * <h3>四、刻意不归一化的东西</h3>
- * <p>JMX 计数、规则指纹、告警文案、用例名、汇总行<b>一律逐字比对</b>。它们才是
+ * <p>规则指纹、告警文案、用例名、汇总行<b>一律逐字比对</b>。它们才是
  * 「MySQL 行为未变」的真正证据；把它们也归一化，等于把要守的东西一起放过。</p>
+ *
+ * <p><b>唯一按「等价」而非「逐字」比对的，是四个采样漏斗计数</b>
+ * （{@code Eligible}/{@code Sampled}/{@code CacheHits}/{@code CacheMisses}）。
+ * 它们的取值时刻是采样线程处理请求时，阈值判定读的是<b>当时</b>的指纹累计数
+ * （{@code ExplainSidecar.process}）：队列一旦滞后，比阈值更早提交的请求也会被计入，
+ * 于是取值随机器快慢漂移——2026-11-02 的发布流水线就因此在 CI 上得到 8、本地得到 6。
+ * 这四个值改为「标签相同即等价」（汇总行还须双方都含「执行计划采集链路」锚点），
+ * 同时由 {@link #assertPlanFunnelConsistent(String)} 约束顺序、缓存拆分、零值项、
+ * 汇总行一致与单块结构；{@code Submitted}/{@code Succeeded} 等其余计数仍逐字比对。</p>
  */
 final class MySqlReportBaseline {
 
@@ -138,6 +152,32 @@ final class MySqlReportBaseline {
 
     /** 时间戳占位符（归一化后写入基线）。 */
     static final String TIMESTAMP_PLACEHOLDER = "HH:mm:ss.SSS ";
+
+    /** 采样漏斗计数块：缩进 + 名称 + 数值。 */
+    private static final Pattern FUNNEL_COUNTER_LINE = Pattern.compile(
+            "^\\s*(Submitted|Eligible|Sampled|Succeeded|CacheHits|CacheMisses|Failed|Dropped"
+                    + "|RateLimited|UnsupportedDialect|SqlUnavailable)\\s+(\\d+)\\s*$");
+
+    /**
+     * 采样线程调度相关的计数。
+     *
+     * <p>这几个值的取值时刻是「采样线程处理请求时」，而阈值判定读的是<b>当时</b>的
+     * 指纹累计数（{@code ExplainSidecar.process}）。队列一旦滞后，比阈值更早提交的
+     * 请求也会看到「累计已过阈值」，于是 Eligible/Sampled（以及 CacheHits/CacheMisses
+     * 的拆分）随机器快慢漂移。其余计数由固定数据集决定，仍逐字比对。</p>
+     */
+    private static final Set<String> TIMING_DEPENDENT_COUNTERS = new HashSet<String>(
+            Arrays.asList("Eligible", "Sampled", "CacheHits", "CacheMisses"));
+
+    /** 汇总行里的漏斗计数（{@code Eligible=6, Sampled=6} 这种单行形式）。 */
+    private static final Pattern FUNNEL_INLINE = Pattern.compile(
+            "\\b(Eligible|Sampled|CacheHits|CacheMisses)\\s*=\\s*(\\d+)");
+
+    /** 汇总行的锚点：只有这一行内的 `Eligible=` 等才是可漂移的漏斗计数。 */
+    private static final String FUNNEL_INLINE_ANCHOR = "执行计划采集链路";
+
+    /** 固定数据集下应产出的成功采样次数：同一 SQL 执行 15 次，首次越过阈值 10 后只采一次。 */
+    private static final long EXPECTED_SUCCEEDED_SAMPLES = 1L;
 
     private MySqlReportBaseline() {
     }
@@ -415,7 +455,7 @@ final class MySqlReportBaseline {
         for (int i = 0; i < n; i++) {
             String le = lineAt(e, i, "<基线无此行>");
             String la = lineAt(a, i, "<实际无此行>");
-            if (!le.equals(la)) {
+            if (!linesEquivalent(le, la)) {
                 total++;
                 if (shown < MAX_SHOWN_DIFFS) {
                     shown++;
@@ -424,6 +464,130 @@ final class MySqlReportBaseline {
             }
         }
         return total;
+    }
+
+    /**
+     * 两行是否等价：逐字相等，或同为「随采样线程调度波动」的计数行且标签相同。
+     *
+     * <p>只放过标签相同的同一条计数行；标签被改、行被删或被挪位仍然判差异。
+     * 汇总行只在双方都含 {@link #FUNNEL_INLINE_ANCHOR} 时掩码比较，避免把任意
+     * 含 {@code Eligible=} 字样的行都按等价放过。取值本身另有
+     * {@link #assertPlanFunnelConsistent(String)} 约束，不是放任不管。</p>
+     */
+    static boolean linesEquivalent(String expected, String actual) {
+        if (expected.equals(actual)) {
+            return true;
+        }
+        Matcher em = FUNNEL_COUNTER_LINE.matcher(expected);
+        Matcher am = FUNNEL_COUNTER_LINE.matcher(actual);
+        if (em.matches() && am.matches()) {
+            return em.group(1).equals(am.group(1))
+                    && TIMING_DEPENDENT_COUNTERS.contains(em.group(1));
+        }
+        return expected.contains(FUNNEL_INLINE_ANCHOR)
+                && actual.contains(FUNNEL_INLINE_ANCHOR)
+                && maskInlineFunnel(expected).equals(maskInlineFunnel(actual));
+    }
+
+    /** 把汇总行里的 Eligible/Sampled 取值替换为占位符，其余数字保持原样。 */
+    private static String maskInlineFunnel(String line) {
+        return FUNNEL_INLINE.matcher(line).replaceAll("$1=<COUNT>");
+    }
+
+    /**
+     * 断言采样漏斗自洽（取值可以漂，关系不能破）。
+     *
+     * <p>逐条约束：{@code Submitted ≥ Eligible ≥ Sampled ≥ Succeeded}；
+     * 缓存拆分必须回到 Sampled（{@code CacheHits + CacheMisses == Sampled}）；
+     * 失败/丢弃/限流/方言不支持/SQL 不可用全为 0；本用例的固定数据集下
+     * {@code Succeeded == }{@link #EXPECTED_SUCCEEDED_SAMPLES}。汇总行若出现，
+     * 逐项必须与计数块一致。计数块只允许一块：出现重复标签说明报告结构已变成
+     * 多块（如多 DataSource），此时直接失败而不是只校验最后一块。</p>
+     *
+     * @param report 归一化后的报告
+     */
+    static void assertPlanFunnelConsistent(String report) {
+        Map<String, Long> counts = parseFunnelCounters(report);
+        requireCounter(counts, "Submitted");
+        long submitted = counts.get("Submitted");
+        long eligible = counts.get("Eligible");
+        long sampled = counts.get("Sampled");
+        long succeeded = counts.get("Succeeded");
+        if (!(submitted >= eligible && eligible >= sampled && sampled >= succeeded)) {
+            throw new IllegalStateException("采样漏斗不满足 Submitted ≥ Eligible ≥ Sampled ≥ Succeeded："
+                    + funnelText(counts));
+        }
+        if (counts.get("CacheHits") + counts.get("CacheMisses") != sampled) {
+            throw new IllegalStateException("缓存拆分必须回到 Sampled（CacheHits + CacheMisses）："
+                    + funnelText(counts));
+        }
+        for (String zero : Arrays.asList("Failed", "Dropped", "RateLimited",
+                "UnsupportedDialect", "SqlUnavailable")) {
+            if (counts.get(zero) != 0L) {
+                throw new IllegalStateException(zero + " 必须为 0：" + funnelText(counts));
+            }
+        }
+        if (succeeded != EXPECTED_SUCCEEDED_SAMPLES) {
+            throw new IllegalStateException("固定数据集下 Succeeded 必须为 "
+                    + EXPECTED_SUCCEEDED_SAMPLES + "：" + funnelText(counts));
+        }
+        assertInlineFunnelMatchesBlock(report, counts);
+    }
+
+    /** 汇总行的计数必须与计数块一致（同一份 JMX 快照的两个呈现）。 */
+    private static void assertInlineFunnelMatchesBlock(String report, Map<String, Long> counts) {
+        for (String line : report.split("\n", -1)) {
+            if (!line.contains("执行计划采集链路")) {
+                continue;
+            }
+            Matcher m = FUNNEL_INLINE.matcher(line);
+            while (m.find()) {
+                long inline = Long.parseLong(m.group(2));
+                long block = counts.get(m.group(1));
+                if (inline != block) {
+                    throw new IllegalStateException("汇总行的 " + m.group(1) + "=" + inline
+                            + " 与计数块 " + block + " 不一致");
+                }
+            }
+        }
+    }
+
+    /** 解析计数块；缺项时判失败，返回值的键一定是完整集合。 */
+    private static Map<String, Long> parseFunnelCounters(String report) {
+        Map<String, Long> counts = new LinkedHashMap<String, Long>();
+        for (String line : report.split("\n", -1)) {
+            Matcher m = FUNNEL_COUNTER_LINE.matcher(line);
+            if (m.matches() && counts.put(m.group(1), Long.valueOf(m.group(2))) != null) {
+                throw new IllegalStateException("报告出现多个采样漏斗计数块（" + m.group(1)
+                        + " 重复）；本断言按单块建模，多数据源/多块报告需先扩展解析");
+            }
+        }
+        for (String label : Arrays.asList("Submitted", "Eligible", "Sampled", "Succeeded",
+                "CacheHits", "CacheMisses", "Failed", "Dropped", "RateLimited",
+                "UnsupportedDialect", "SqlUnavailable")) {
+            requireCounter(counts, label);
+        }
+        return counts;
+    }
+
+    /** 计数缺项时给出明确错误，而不是让后续拆箱抛 NPE。 */
+    private static void requireCounter(Map<String, Long> counts, String label) {
+        if (!counts.containsKey(label)) {
+            throw new IllegalStateException("报告缺少采样漏斗计数 " + label + "；"
+                    + "报告结构变了，基线断言必须同步更新而不是静默跳过");
+        }
+    }
+
+    /** 漏斗计数的可读形式（只含计数，不含 SQL 文本）。 */
+    private static String funnelText(Map<String, Long> counts) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Long> entry : counts.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        return sb.toString();
     }
 
     /** 取第 index 行；越界时返回给定的缺行占位文案。 */

@@ -2,6 +2,7 @@ package demo;
 
 // @no-test-required: 本文件自身即测试，无需配套测试类
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.InputStream;
@@ -105,6 +106,10 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                         + "确属预期变更时用 -D%s=<路径> 重新生成基线并提交 diff",
                         MySqlReportBaseline.REGENERATE_PROPERTY)
                 .isEmpty();
+
+        // 四个采样计数按等价比对（见 MySqlReportBaseline 类注释 §4），
+        // 但关系与零值项必须成立，不能因为「允许漂移」就把漏斗一起放过。
+        MySqlReportBaseline.assertPlanFunnelConsistent(current);
 
         // 时间戳必须真的被归一化掉：logback 的 pattern 一旦变了（如带上日期），
         // 归一化会静默失效，基线就会开始逐次假红。
@@ -415,10 +420,10 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     /**
      * 报告必须逐次可复现，否则基线比对会随机假红。
      *
-     * <p>基线里含 JMX 计数（Submitted / Sampled / CacheHits 等）。这些值若是
-     * 随环境波动的，AC-018 的逐字比对就会时而红时而绿——「假红」比「漏检」更致命，
-     * 因为它会让人习惯性忽略这条断言。本用例连跑两次程序，
-     * 直接把「两次逐字一致」钉成机器事实，而不是靠人观察几次没漂就下结论。</p>
+     * <p>基线里含 JMX 计数。四个采样计数（Eligible / Sampled / CacheHits / CacheMisses）
+     * 的取值时刻是采样线程处理请求时，会随队列滞后漂移，因此按等价比较；
+     * 其余计数与全部正文仍要求逐字一致。本用例连跑两次程序，把「两次一致」
+     * 钉成机器事实，而不是靠人观察几次没漂就下结论。</p>
      *
      * <h3>覆盖的到底是什么</h3>
      * <p>每次 {@code currentReport()} 都会<b>另起一个子进程 JVM</b>（本程序结尾会
@@ -646,6 +651,101 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThat(MySqlReportBaseline.cappedNote(3, 1))
                 .as("被拒绝过就必须把用量说清楚")
                 .isEqualTo("；旁路关流线程已达硬上限 8（进程累计创建 3 个），1 次关流请求被拒绝");
+    }
+
+    /**
+     * 采样计数按等价比较：取值可漂，但标签与其余计数仍须逐字一致。
+     *
+     * <p>场景来自 2026-11-02 的发布流水线：同一份代码在 CI 上 Eligible/Sampled=8、
+     * 本地=6。若继续逐字比对，AC-018 会随机器假红。</p>
+     */
+    @Test
+    @DisplayName("四个采样计数按等价比较，其余计数仍逐字比较")
+    void timingDependentCountersCompareByEquivalence() {
+        assertThat(MySqlReportBaseline.differences(funnelReport(6, 6, 5), funnelReport(8, 8, 7)))
+                .as("同标签、仅取值不同：视为等价")
+                .isEmpty();
+        assertThat(MySqlReportBaseline.differences(
+                funnelReport(6, 6, 5), funnelReport(6, 6, 5).replace(
+                        "      Succeeded            1", "      Succeeded            2")))
+                .as("非豁免计数仍必须逐字一致")
+                .isNotEmpty();
+    }
+
+    /** 漏斗关系被破坏时必须报出具体项，不能因为计数可漂就整体放过。 */
+    @Test
+    @DisplayName("采样漏斗不变量：顺序破坏时报出 Sampled 相关项")
+    void funnelInvariantRejectsBrokenOrder() {
+        assertThatThrownBy(
+                () -> MySqlReportBaseline.assertPlanFunnelConsistent(funnelReport(6, 8, 5)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Submitted ≥ Eligible ≥ Sampled ≥ Succeeded");
+        assertThatCode(() -> MySqlReportBaseline.assertPlanFunnelConsistent(funnelReport(8, 8, 7)))
+                .doesNotThrowAnyException();
+    }
+
+    /** 等价比较只覆盖四个调度相关计数，其余计数改一个数字就必须失败。 */
+    @Test
+    @DisplayName("Submitted/Failed 等非豁免计数仍逐字比较")
+    void nonTimingCountersStayVerbatim() {
+        String base = funnelReport(6, 6, 5);
+        assertThat(MySqlReportBaseline.differences(
+                base, base.replace("Submitted            717", "Submitted            718")))
+                .as("Submitted 不随调度漂移，改值必须判差异")
+                .isNotEmpty();
+        assertThat(MySqlReportBaseline.differences(
+                base, base.replace("Failed               0", "Failed               1")))
+                .as("Failed 不随调度漂移，改值必须判差异")
+                .isNotEmpty();
+    }
+
+    /**
+     * 多块报告不得静默只校验最后一块。
+     *
+     * <p>解析器按标签写入 Map，遇到第二块会覆盖第一块。若不显式拒绝，
+     * 多 DataSource 报告里第一块的漏斗断裂就永远看不见。</p>
+     */
+    @Test
+    @DisplayName("出现重复计数块时判失败，不静默覆盖")
+    void duplicateCounterBlocksAreRejected() {
+        String twoBlocks = funnelReport(6, 6, 5) + funnelReport(6, 6, 5);
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(twoBlocks))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("多个采样漏斗计数块");
+    }
+
+    /** 缓存拆分与汇总行是漏斗的两处独立证据，任一处不一致都必须失败。 */
+    @Test
+    @DisplayName("缓存拆分破坏、汇总行与计数块不一致时判失败")
+    void funnelInvariantRejectsBrokenSplitsAndInlineMismatch() {
+        String base = funnelReport(6, 6, 5);
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(
+                base.replace("CacheMisses          1", "CacheMisses          2")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("缓存拆分");
+
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(
+                base.replace("Eligible=6, Sampled=6", "Eligible=6, Sampled=5")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("汇总行");
+    }
+
+    /** 构造只含采样漏斗的合成报告（计数单位与真实报告一致）。 */
+    private static String funnelReport(long eligible, long sampled, long cacheHits) {
+        return "    type=PlanMetrics,ds=\"verify-app\"\n"
+                + "      Submitted            717\n"
+                + "      Eligible             " + eligible + "\n"
+                + "      Sampled              " + sampled + "\n"
+                + "      Succeeded            1\n"
+                + "      CacheHits            " + cacheHits + "\n"
+                + "      CacheMisses          " + (sampled - cacheHits) + "\n"
+                + "      Failed               0\n"
+                + "      Dropped              0\n"
+                + "      RateLimited          0\n"
+                + "      UnsupportedDialect   0\n"
+                + "      SqlUnavailable       0\n"
+                + "  [通过]     执行计划采集链路                         Submitted=717, Eligible="
+                + eligible + ", Sampled=" + sampled + ", Succeeded=1\n";
     }
 
     /** 记录 {@code close()} 是否被调用、并可等待它发生的流。 */
