@@ -121,6 +121,14 @@
 - **CCN ratchet**：`.ccn-baseline.json` 存在即 ratchet 模式，recorded 函数不得变差。
   超标要靠拆方法解决，**不要改基线**。
 - **`.java` 改动必须先 `git add`** 才能跑 `mvn verify`（`ExemptionReviewTest` 检查工作树与索引一致）。
+- **异步组件测试用确定性钩子，不断言实时线程的即时计数**：`ExplainSidecar` 的采样线程
+  会与测试线程抢队列，`Thread.sleep` 或「提交后立刻读计数」在 CI 上会漂移——2026-11-02
+  两次发布就因此失败（e2e 漏斗计数 CI 8/8/7 vs 本机 6/6/5；`submitNeverBlocksWhenQueueFull`
+  的 Dropped 偶发 0）。规则：能 `drainForTest()`（测试线程同步执行）或
+  `startWithoutSamplingLoopForTest()`（不拉起消费者）就用它们；确需验证线程行为时用
+  `PlanTestFixtures.awaitTrue` 等条件，不要固定 sleep。查同类用例要**按类型**搜
+  （`ExplainSidecar` 的引用文件、`Executors.`/`CountDownLatch` 的出现点），只按变量名
+  `sidecar` 过滤会漏检。
 - PowerShell 陷阱：`grep` 不可用（用 grep 工具）；`$c.Replace(a,b)` 不匹配时**静默无操作**，
   必须用后续检查验证。
 - **`git commit` 之后同一条 pwsh 命令里的 `git log` 可能返回陈旧结果**（本轮踩了两次，
