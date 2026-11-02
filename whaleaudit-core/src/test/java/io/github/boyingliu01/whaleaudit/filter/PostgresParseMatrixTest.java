@@ -1,9 +1,14 @@
 package io.github.boyingliu01.whaleaudit.filter;
 
 import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.ast.SQLStatement;
+import io.github.boyingliu01.whaleaudit.api.RuleConfig;
+import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
+import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -179,6 +184,31 @@ class PostgresParseMatrixTest {
         SqlParser.ParseResult slice = SqlParser.parse("SELECT arr[1:2] FROM t", PG);
         assertThat(slice.getStatements()).hasSize(1);
         assertThat(slice.isRecovered()).isFalse();
+    }
+
+    /**
+     * 1.2.28 新可解析的形态会从「解析失败 fail-open」进入规则评估路径。
+     * 必须证明它们不会带来新的规则命中——否则升级本身就是一次静默的判定口径变化。
+     */
+    @Test
+    void newlyParseableFormsDoNotAddRuleHits() throws Exception {
+        List<String> sqls = Arrays.asList(
+                "SELECT arr[1:2] FROM t",
+                "DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = 1");
+        for (String sql : sqls) {
+            for (SQLStatement stmt : SqlParser.parseStatements(sql, PG)) {
+                for (WhaleRule rule : WhaleRules.defaults()) {
+                    assertThat(rule.check(stmt, PG, warnCfg(rule.id())))
+                            .as("%s 在 1.2.28 新可解析形态上不应新增命中: %s", rule.id(), sql)
+                            .isEmpty();
+                }
+            }
+        }
+    }
+
+    private static RuleConfig warnCfg(String ruleId) {
+        return new RuleConfig(ruleId, ViolationLevel.WARN, false, true,
+                Collections.<String>emptySet(), Collections.<String, String>emptyMap());
     }
 
     /** 边界：CTE 内的 DELETE + RETURNING * 可解析，失败的只是列清单形态。 */

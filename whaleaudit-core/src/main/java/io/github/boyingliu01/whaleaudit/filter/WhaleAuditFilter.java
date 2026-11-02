@@ -98,6 +98,9 @@ public class WhaleAuditFilter extends FilterAdapter {
     /** RETURNING 剥离恢复 WARN 每实例仅打印一次（issue #12 观测降噪） */
     private final AtomicBoolean returningRecoveryLogged = new AtomicBoolean(false);
 
+    /** Druid 版本下限 WARN 每实例仅打印一次；热加载首次启用审计时补打。 */
+    private final AtomicBoolean druidVersionWarned = new AtomicBoolean(false);
+
     private volatile RuleConfigLoader loader;
     private volatile TemplateCache templateCache;
     private volatile NegativeCache negativeCache;
@@ -222,13 +225,19 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
     }
 
-    /** 版本下限只告警不抛出：审计不可因依赖版本打断连接池。关闭态不提示。 */
+    /**
+     * 版本下限只告警不抛出：审计不可因依赖版本打断连接池。关闭态不提示。
+     *
+     * <p>init 与热加载都会调用：只配在 init 时检查的话，「启动时关闭、运行期
+     * 再打开审计」的部署会绕过下限提示，L2 兜底的 ≤5% 承诺就成了无提示的空头支票。
+     * 每实例只告警一次，避免 30s 周期复查刷屏。</p>
+     */
     private void warnIfDruidTooOld(AuditConfig ac) {
-        if (!ac.isEnabled()) {
+        if (!ac.isEnabled() || druidVersionWarned.get()) {
             return;
         }
         String warning = DruidVersionGuard.warning(druidVersion);
-        if (warning != null && LOG.isWarnEnabled()) {
+        if (warning != null && druidVersionWarned.compareAndSet(false, true) && LOG.isWarnEnabled()) {
             LOG.warn(warning);
         }
     }
@@ -467,6 +476,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
         String before = configSignature();
         if (loader.reload()) {
+            warnIfDruidTooOld(loader.current().getAuditConfig());
             String after = configSignature();
             if (!after.equals(before)) {
                 templateCache.clear();

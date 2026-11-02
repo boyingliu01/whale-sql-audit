@@ -57,12 +57,16 @@ public final class SqlParser {
      *
      * <p>解析与指纹共用此入口，保证二者看到同一文本；指纹走
      * {@code SqlFingerprints.parameterize(String, DbType)} → 本方法（ADR-001 唯一链路）。</p>
+     *
+     * <p><b>只用于解析与指纹，绝不用于下发执行</b>：返回值已被改写（dollar-quote、
+     * 自有标记），把它当作业务 SQL 发给数据库会改变实际执行文本，并丢掉归因注释。
+     * 执行链路必须始终使用原始 SQL。</p>
      */
     public static String normalizeForDialect(String sql, DbType dbType) {
         String normalized = dbType == DbType.postgresql
                 ? PgDollarQuoteRewriter.rewrite(sql)
                 : sql;
-        return OwnMarkerStripper.strip(normalized);
+        return OwnMarkerStripper.strip(normalized, dbType);
     }
 
     /**
