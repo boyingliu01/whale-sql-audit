@@ -684,6 +684,52 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                 .doesNotThrowAnyException();
     }
 
+    /** 等价比较只覆盖四个调度相关计数，其余计数改一个数字就必须失败。 */
+    @Test
+    @DisplayName("Submitted/Failed 等非豁免计数仍逐字比较")
+    void nonTimingCountersStayVerbatim() {
+        String base = funnelReport(6, 6, 5);
+        assertThat(MySqlReportBaseline.differences(
+                base, base.replace("Submitted            717", "Submitted            718")))
+                .as("Submitted 不随调度漂移，改值必须判差异")
+                .isNotEmpty();
+        assertThat(MySqlReportBaseline.differences(
+                base, base.replace("Failed               0", "Failed               1")))
+                .as("Failed 不随调度漂移，改值必须判差异")
+                .isNotEmpty();
+    }
+
+    /**
+     * 多块报告不得静默只校验最后一块。
+     *
+     * <p>解析器按标签写入 Map，遇到第二块会覆盖第一块。若不显式拒绝，
+     * 多 DataSource 报告里第一块的漏斗断裂就永远看不见。</p>
+     */
+    @Test
+    @DisplayName("出现重复计数块时判失败，不静默覆盖")
+    void duplicateCounterBlocksAreRejected() {
+        String twoBlocks = funnelReport(6, 6, 5) + funnelReport(6, 6, 5);
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(twoBlocks))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("多个采样漏斗计数块");
+    }
+
+    /** 缓存拆分与汇总行是漏斗的两处独立证据，任一处不一致都必须失败。 */
+    @Test
+    @DisplayName("缓存拆分破坏、汇总行与计数块不一致时判失败")
+    void funnelInvariantRejectsBrokenSplitsAndInlineMismatch() {
+        String base = funnelReport(6, 6, 5);
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(
+                base.replace("CacheMisses          1", "CacheMisses          2")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("缓存拆分");
+
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(
+                base.replace("Eligible=6, Sampled=6", "Eligible=6, Sampled=5")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("汇总行");
+    }
+
     /** 构造只含采样漏斗的合成报告（计数单位与真实报告一致）。 */
     private static String funnelReport(long eligible, long sampled, long cacheHits) {
         return "    type=PlanMetrics,ds=\"verify-app\"\n"
