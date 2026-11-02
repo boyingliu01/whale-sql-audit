@@ -778,16 +778,17 @@ class MySqlMarkingGoldenTest {
     }
 
     /**
-     * 无参数 SQL 的「指纹」是<b>原文</b>，因此标记会出现在里面。
+     * 无参数 SQL 的参数化输出是原文；染色后的 SQL 也必须回到同一原文。
      *
-     * <p>这不是缺陷，但必须写下来，否则将来看到「指纹里有 whaleAudit」会误判为回归。
-     * 真实链路上指纹<b>先于</b>染色计算（{@code audit(sql)} 在 {@code applyMarking(sql)} 之前，
-     * 且染色结果只流向 {@code chain}、不回流到审计判定），所以对外可见的指纹永远来自原始 SQL。
-     * 本断言把这条前提固定下来：一旦有人把染色挪到 audit 之前，
-     * 这里与 {@code SqlMarkingTest} 的对应用例会一起报警。</p>
+     * <p>1.2.25 时代参数化会丢弃注释，因此「染色后指纹含标记」只是无参数形态的旁证；
+     * 1.2.28 起参数化保留注释，若不处理，染色结果会进入指纹。真实链路虽然
+     * 指纹<b>先于</b>染色计算，但缓存键与审计判定共用同一入口，
+     * 任何把染色结果回流到审计的改动都会让同一 SQL 在染色后换键。
+     * 因此 {@code SqlParser.normalizeForDialect} 统一剥离<b>自有标记</b>，
+     * 本断言把「染色前后指纹一致」固定下来：一旦剥离被移除，这里立即变红。</p>
      */
     @Test
-    @DisplayName("无参数 SQL 的指纹是原文（真实链路上指纹先于染色计算）")
+    @DisplayName("无参数 SQL 的指纹是原文（染色后剥离自有标记，指纹不变）")
     void fingerprintOfUnparameterizedSqlIsTheRawText() {
         String sql = "SELECT id FROM orders";
         String marked = mysqlMarking().apply(sql, DAO, DbType.mysql);
@@ -796,7 +797,10 @@ class MySqlMarkingGoldenTest {
                 .as("无参数 SQL 的参数化输出就是原文")
                 .isEqualTo(sql);
         assertThat(SqlFingerprints.parameterize(marked, DbType.mysql))
-                .as("染色后的原文里带着标记，这正是「指纹必须先算」的由来")
+                .as("染色后经归一化剥离自有标记，指纹仍为原文")
+                .isEqualTo(sql);
+        assertThat(marked)
+                .as("染色本身仍必须带上标记（剥离只发生在指纹归一化，不改写下发 SQL）")
                 .contains(MARK);
     }
 

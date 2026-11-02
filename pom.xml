@@ -6,7 +6,7 @@
 
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-parent</artifactId>
-    <version>0.7.1</version>
+    <version>0.8.0</version>
     <packaging>pom</packaging>
 
     <name>whaleaudit-parent</name>
@@ -26,7 +26,15 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.release>8</maven.compiler.release>
 
-        <druid.version>1.2.25</druid.version>
+        <!--
+          运行时最低要求 1.2.28（见 README「环境要求」与 config.DruidVersionGuard）。
+
+          1.2.25 的 SQLDialect.of 每次调用都重读 dialect.properties 与 5 个关键字资源，
+          指纹阶段约 130µs/句；1.2.28 改为静态缓存后约 2µs/句。L2「≤5% 性能损耗」的
+          承诺只在 1.2.28+ 上成立。升到新版前必须重跑 PostgresParseMatrixTest：
+          1.2.28 修复了在 1.2.25 上失败的数组切片解析。
+        -->
+        <druid.version>1.2.28</druid.version>
         <slf4j.version>1.7.36</slf4j.version>
         <spotbugs-annotations.version>4.8.4</spotbugs-annotations.version>
         <commons-lang3.version>3.12.0</commons-lang3.version>

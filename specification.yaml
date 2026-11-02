@@ -63,7 +63,7 @@ specification:
         CTE 内 DML+RETURNING 与多语句解析失败 fail-open；任何形态不向 Filter 抛异常。
       acceptance_criteria:
         - id: AC-005
-          criteria: §3.1 的 37 例固化为参数化测试，成功/失败与实测一致；7 个失败例不抛异常、fail-open、列入已知盲区；Druid 形状变化时测试显式失败
+          criteria: §3.1 的 37 例固化为参数化测试，成功/失败与实测一致（Druid 1.2.28：31 直接解析 / 1 恢复 / 5 失败 / 6 个盲区）；6 个失败例不抛异常、fail-open、列入已知盲区；Druid 形状变化时测试显式失败
           test_type: unit
           milestone: M1
         - id: AC-006

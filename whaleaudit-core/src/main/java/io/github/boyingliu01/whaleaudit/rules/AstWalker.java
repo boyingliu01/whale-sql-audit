@@ -163,8 +163,8 @@ final class AstWalker {
      * "任意右侧子查询 + ON true"，{@code JOIN b ON true} 这类真实缺失连接条件
      * 会被静默放过。包私有供 WH003 复用同一判定，避免两处口径漂移。</p>
      *
-     * <p><b>版本兼容性</b>：本判定依赖 Druid 1.2.25（本仓 {@code druid.version} 锁定的
-     * 版本）把 {@code JOIN LATERAL (...)} 解析成「{@link SQLExprTableSource} 装
+     * <p><b>版本兼容性</b>：本判定依赖 Druid 1.2.25–1.2.28（本仓 0.8.0 起 {@code druid.version}
+     * 为 1.2.28）把 {@code JOIN LATERAL (...)} 解析成「{@link SQLExprTableSource} 装
      * {@link SQLMethodInvokeExpr} 且 methodName = {@code LATERAL}」这一形状。
      * Druid 若改动该形状，本方法会静默失效——表现为 LATERAL 的 {@code ON true}
      * 不再被豁免（重新命中 WH003，方向是<b>误报</b>，不是漏报）。

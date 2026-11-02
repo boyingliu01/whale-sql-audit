@@ -1666,3 +1666,8 @@
   rule: "COMMAND_INJECTION"
   reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入。压制点见本文件 closeDuringBlockedReadIsCharacterized 方法上的 @SuppressFBWarnings；命令表的来源见同文件 probeCommand() 方法"
   reviewBy: "2027-11-02"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuardTest.java"
+  rule: "AvoidUsingHardCodedIP"
+  reason: "1.2.28.1 是 Druid 四段式版本号，用于覆盖缺段比较语义，不是 IP 地址；PMD 按 x.x.x.x 形态误判"
+  reviewBy: "2027-11-02"

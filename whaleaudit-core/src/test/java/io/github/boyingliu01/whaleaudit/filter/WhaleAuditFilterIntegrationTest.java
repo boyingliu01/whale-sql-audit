@@ -410,9 +410,10 @@ class WhaleAuditFilterIntegrationTest {
                 assertThat(e.getErrorCode()).isNotEqualTo(93001);
                 assertThat(e.getSQLState()).isNotEqualTo("WA001");
             }
-            // 未进入恢复（无顶层 RETURNING 可剥）→ parseRecovered 不增；Druid PG 不识 RETURNING → parseFail 增
+            // 未进入恢复（无顶层 RETURNING 可剥）→ parseRecovered 不增；
+            // Druid 1.2.28 起该形态可直接解析，parseFail 也不再增加
             assertThat(h.metrics.getParseRecoveredCount()).isEqualTo(recovered);
-            assertThat(h.metrics.getParseFailCount()).isGreaterThan(parseFails);
+            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails);
         } finally {
             conn.close();
         }

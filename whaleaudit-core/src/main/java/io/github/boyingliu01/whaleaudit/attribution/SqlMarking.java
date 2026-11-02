@@ -31,7 +31,9 @@ import java.util.regex.Pattern;
  * <p><b>要不要染色的判断依据</b>：
  * <ul>
  *   <li>它<b>只是注释</b>。实测（Druid 1.2.25）在 mysql / oracle / postgresql 三个方言下，
- *       追加注释后参数化指纹不变；H2 上 Statement 与 PreparedStatement 两条路径均能正常执行。</li>
+ *       追加注释后参数化指纹不变；H2 上 Statement 与 PreparedStatement 两条路径均能正常执行。
+ *       1.2.28 起 PG/Oracle 的参数化输出会保留注释，指纹不变由
+ *       {@code SqlParser.normalizeForDialect} 剥离本工具标记来保证（见 {@code OwnMarkerStripper}）。</li>
  *   <li>但它<b>改写了业务 SQL</b>。一旦目标库不接受该注释形态（方言差异、特殊语法），
  *       就是生产事故。所以 {@code marking.enabled} <b>默认关闭</b>，
  *       归因（只写日志）与染色（改 SQL）是两个独立开关。</li>

@@ -10,11 +10,12 @@
 #   3. 任何阈值都必须带 unit 与 measure（怎么测、在哪里测），否则视为不可执行。
 
 schema_version: 1
-document_version: "0.4"
+document_version: "0.5"
 frozen_at: "2026-11-02"
 applies_to:
   artifact: "io.github.boyingliu01:whaleaudit-core"
-  versions: "0.7.1.x"
+  versions: "0.8.0.x"
+  runtime_requirement: "Alibaba Druid >= 1.2.28（低于此版本时 L2-TPS-DROP / L2-P99-DELTA 不适用）"
   excluded: "生产真实阻断（env=prod + shadow=false）；当前代码 fail-fast 拒绝启动"
 
 # ---------------------------------------------------------------------------
@@ -120,7 +121,9 @@ L2:
   # 这里的值是「每语句固定 CPU 开销」，不是 TPS 降幅；TPS 降幅必须在目标 DB
   # 的 RTT 下换算，换算公式与派生阈值见 Phase A 报告。
   # 盈亏平衡 RTT = 19 × 固定开销（对应 drop = 5%）。
+  # 0.8.0.0 起以 druid_1_2_28 为发布基线；druid_1_2_25 仅保留为升级前对照。
   phase_a_reference:
+    released_baseline: "druid_1_2_28"
     environment: "Reference (Windows, i5-12400, JDK21, H2 in-memory)"
     date: "2026-11-02"
     per_statement_overhead_us:
