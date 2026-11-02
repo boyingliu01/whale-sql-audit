@@ -5,12 +5,30 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.8.2.0] - 2026-11-02
+
+> **本版本仍无产品行为变更**：补修第二处发布流水线偶发失败。
+> 0.8.1.0 的 Release 在 `ExplainSidecarTest.submitNeverBlocksWhenQueueFull` 失败，
+> 因此 **v0.8.0.0 与 v0.8.1.0 都没有产出 GitHub Release**；对外交付以 v0.8.2.0 为准。
+
+### 修复：队列满用例不再依赖消费者速度
+
+- **现象**：`submitNeverBlocksWhenQueueFull` 断言 `Dropped > 0`，CI 上偶发为 0。
+- **根因**：容量 2 且 `start()` 拉起了采样线程；flood 提交 50 条期间消费者可能把队列
+  抽空，`offer` 永远不会遇到满队列。
+- **修复**：改用 `startWithoutSamplingLoopForTest()`，无消费者时容量才是确定上界，
+  `Dropped` 恒为 48；「若 `offer` 被换成 `put` 就会卡死」的断言强度不变。
+- 版本号升至 0.8.2.0（`VERSION` 四段 / 五个 pom 三段 `0.8.2`），活文档同步。
+
 ## [0.8.1.0] - 2026-11-02
 
 > **本版本无产品行为变更**：只修 0.8.0.0 发布流水线里的测试断言。审计判定、
 > 指纹口径、配置键、JMX 属性名、Druid 下限（1.2.28）全部不变。
 > 0.8.0.0 的 tag 已推送但 Release 工作流在 `Build and verify` 失败，因此**没有
-> 产出 v0.8.0.0 的 GitHub Release**；对外交付版本以 v0.8.1.0 为准。
+> 产出 v0.8.0.0 的 GitHub Release**。
+> 本版本自身的 Release 又在另一个时序敏感用例
+> （`ExplainSidecarTest.submitNeverBlocksWhenQueueFull`）失败，同样**没有产出
+> GitHub Release**；对外交付版本以 v0.8.2.0 为准。
 
 ### 修复：e2e 基线对采样漏斗计数的断言不再依赖执行时序
 
