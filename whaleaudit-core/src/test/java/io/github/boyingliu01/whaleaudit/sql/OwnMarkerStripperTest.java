@@ -98,7 +98,7 @@ class OwnMarkerStripperTest {
                 Attribution.of("com.x.Outer$Inner", "run"),
                 Attribution.of("a.b.C1", "m2"));
         SqlMarking marking = new SqlMarking(true, true,
-                Arrays.asList(DbType.mysql, DbType.postgresql), 200, null);
+                Arrays.asList(DbType.mysql, DbType.postgresql, DbType.oracle), 200, null);
         String sql = "SELECT id FROM t WHERE id = 1";
         for (Attribution attribution : attributions) {
             String mysql = marking.apply(sql, attribution, DbType.mysql);
@@ -111,6 +111,12 @@ class OwnMarkerStripperTest {
             assertThat(pg).as("PostgreSQL 应注入标记").isNotEqualTo(sql);
             assertThat(OwnMarkerStripper.strip(pg, DbType.postgresql))
                     .as("PostgreSQL 剥离后必须逐字回到原文: %s", attribution.asText())
+                    .isEqualTo(sql);
+
+            String oracle = marking.apply(sql, attribution, DbType.oracle);
+            assertThat(oracle).as("Oracle 应注入标记").isNotEqualTo(sql);
+            assertThat(OwnMarkerStripper.strip(oracle, DbType.oracle))
+                    .as("Oracle 剥离后必须逐字回到原文: %s", attribution.asText())
                     .isEqualTo(sql);
         }
     }
@@ -180,6 +186,20 @@ class OwnMarkerStripperTest {
         String sql = "SELECT $1, $tag$/* whaleAudit: C#m */$tag$ FROM t";
         assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
                 .isEqualTo("SELECT $1, '/* whaleAudit: C#m */' FROM t");
+    }
+
+    /**
+     * 外层 dollar tag 内部出现另一种 tag 文本时，内层不是新的字符串边界：
+     * 整段仍是一个字面量，标记文本必须保留。
+     */
+    @Test
+    void nestedDollarTagTextStaysInsideOuterLiteral() {
+        String sql = "SELECT $outer$ a $inner$ /* whaleAudit: C#m */ $inner$ b $outer$ FROM t";
+        String normalized = SqlParser.normalizeForDialect(sql, DbType.postgresql);
+        assertThat(normalized)
+                .as("内层 $inner$ 只是外层字面量的一部分")
+                .contains("$inner$ /* whaleAudit: C#m */ $inner$");
+        assertThat(normalized).contains("whaleAudit: C#m");
     }
 
     /**

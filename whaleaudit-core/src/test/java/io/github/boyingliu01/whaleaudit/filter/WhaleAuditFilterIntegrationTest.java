@@ -191,6 +191,55 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
+    /** 字段默认值来源必须锁死为运行时 Druid 版本，来源被换掉时立刻失败。 */
+    @Test
+    void druidVersionDefaultsToRuntimeDruidVersion() throws Exception {
+        WhaleAuditFilter filter = new WhaleAuditFilter();
+        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
+        field.setAccessible(true);
+        assertThat(field.get(filter))
+                .isEqualTo(com.alibaba.druid.VERSION.getVersionNumber());
+    }
+
+    /** init 阶段（真正启动装配）也必须只告警一次，而不是只有热重载路径覆盖。 */
+    @Test
+    void druidVersionWarningIsEmittedOnceAtInit() throws Exception {
+        File configFile = tmpDir.resolve("whale-audit-ext-ver-init.properties").toFile();
+        writeConfig(configFile, "whale.audit.rule.WH001.level=error");
+        System.setProperty(RuleConfigLoader.SYS_PROP_CONFIG_PATH, configFile.getAbsolutePath());
+
+        Properties jdbc = new Properties();
+        jdbc.setProperty("whale.audit.dbtype", "mysql");
+        jdbc.setProperty("whale.audit.env", "test");
+        jdbc.setProperty("whale.audit.dataSourceId", "ver-init");
+
+        WhaleAuditFilter filter = new WhaleAuditFilter();
+        setDruidVersion(filter, "1.2.25");
+
+        DruidDataSource ds = new DruidDataSource();
+        dataSources.add(ds);
+        ds.setUrl(String.format(URL_TMPL, "ver_init"));
+        ds.setDriverClassName("org.h2.Driver");
+        ds.setUsername("sa");
+        ds.setPassword("");
+        ds.setConnectProperties(jdbc);
+        ds.setInitialSize(1);
+        ds.getProxyFilters().add(filter);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            ds.init();
+            assertThat(versionWarns(appender)).isEqualTo(1);
+            filter.reload();
+            assertThat(versionWarns(appender)).as("热重载不重复告警").isEqualTo(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
     private static void setDruidVersion(WhaleAuditFilter filter, String version) throws Exception {
         java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
         field.setAccessible(true);
