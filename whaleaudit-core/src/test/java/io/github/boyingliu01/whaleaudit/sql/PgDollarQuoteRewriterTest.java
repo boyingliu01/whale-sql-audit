@@ -242,4 +242,65 @@ class PgDollarQuoteRewriterTest {
         assertThat(PgDollarQuoteRewriter.rewrite("SELECT $$a$$b$$"))
                 .isEqualTo("SELECT 'a'b$$");
     }
+
+    // ---- 归一化链路：dollar-quote 改写后再剥离自有染色标记 ----
+
+    /*
+     * 以下用例走 SqlParser.normalizeForDialect（改写 + 剥离的完整链路），因此放在
+     * 改写器测试里：改写边界一旦出错，会先在这里以「标记丢失」的形式失败；
+     * 剥离器本身的方言词法由 OwnMarkerStripperTest 覆盖。
+     */
+
+    /** dollar-quote 内的标记文本不是注释；先改写再剥离也不能误删。 */
+    @Test
+    void dollarQuotedMarkerTextSurvivesNormalization() {
+        String sql = "SELECT $tag$ /* whaleAudit: C#m */ $tag$ FROM t";
+        String normalized = SqlParser.normalizeForDialect(sql, DbType.postgresql);
+        assertThat(normalized).contains("whaleAudit: C#m");
+        assertThat(normalized).isEqualTo("SELECT ' /* whaleAudit: C#m */ ' FROM t");
+    }
+
+    /** 位置参数与 dollar-quote 混合时，两者都保持原义。 */
+    @Test
+    void positionalParameterAndDollarQuoteCoexist() {
+        String sql = "SELECT $1, $tag$/* whaleAudit: C#m */$tag$ FROM t";
+        assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
+                .isEqualTo("SELECT $1, '/* whaleAudit: C#m */' FROM t");
+    }
+
+    /**
+     * 外层 dollar tag 内部出现另一种 tag 文本时，内层不是新的字符串边界：
+     * 整段仍是一个字面量，标记文本必须保留。
+     */
+    @Test
+    void nestedDollarTagTextStaysInsideOuterLiteral() {
+        String sql = "SELECT $outer$ a $inner$ /* whaleAudit: C#m */ $inner$ b $outer$ FROM t";
+        String normalized = SqlParser.normalizeForDialect(sql, DbType.postgresql);
+        assertThat(normalized)
+                .as("内层 $inner$ 只是外层字面量的一部分")
+                .contains("$inner$ /* whaleAudit: C#m */ $inner$");
+        assertThat(normalized).contains("whaleAudit: C#m");
+    }
+
+    /** dollar-quote 内容里的单引号必须双写转义，否则改写后字面量提前闭合、标记丢失。 */
+    @Test
+    void dollarQuoteContentWithEmbeddedQuoteKeepsMarker() {
+        String sql = "SELECT $q$it's /* whaleAudit: C#m */$q$ FROM t";
+        assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
+                .as("内嵌单引号双写后，标记仍在字面量内")
+                .isEqualTo("SELECT 'it''s /* whaleAudit: C#m */' FROM t");
+    }
+
+    /**
+     * dollar-quote 内容含反斜杠时，PG 标准语义下反斜杠是普通字符；这里只锁定
+     * 「标记不会被当作注释剥离」。该形态改写后 Druid 可能解析失败，但染色前后
+     * 都走同一条 fail-open 路径，不产生指纹漂移。
+     */
+    @Test
+    void dollarQuoteContentWithBackslashKeepsMarker() {
+        String sql = "SELECT $q$a\\' /* whaleAudit: C#m */$q$ FROM t";
+        assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
+                .as("反斜杠形态下的标记仍在字面量内，不被剥离")
+                .contains("whaleAudit: C#m");
+    }
 }

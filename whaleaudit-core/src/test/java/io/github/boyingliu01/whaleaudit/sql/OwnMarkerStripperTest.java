@@ -172,42 +172,13 @@ class OwnMarkerStripperTest {
                 .isEqualTo(escapeString);
     }
 
-    /** dollar-quote 内的标记文本不是注释；先改写再剥离也不能误删。 */
-    @Test
-    void dollarQuotedMarkerTextSurvivesNormalization() {
-        String sql = "SELECT $tag$ /* whaleAudit: C#m */ $tag$ FROM t";
-        String normalized = SqlParser.normalizeForDialect(sql, DbType.postgresql);
-        assertThat(normalized).contains("whaleAudit: C#m");
-        assertThat(normalized).isEqualTo("SELECT ' /* whaleAudit: C#m */ ' FROM t");
-    }
-
-    /** 位置参数与 dollar-quote 混合时，两者都保持原义。 */
-    @Test
-    void positionalParameterAndDollarQuoteCoexist() {
-        String sql = "SELECT $1, $tag$/* whaleAudit: C#m */$tag$ FROM t";
-        assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
-                .isEqualTo("SELECT $1, '/* whaleAudit: C#m */' FROM t");
-    }
-
-    /**
-     * 外层 dollar tag 内部出现另一种 tag 文本时，内层不是新的字符串边界：
-     * 整段仍是一个字面量，标记文本必须保留。
-     */
-    @Test
-    void nestedDollarTagTextStaysInsideOuterLiteral() {
-        String sql = "SELECT $outer$ a $inner$ /* whaleAudit: C#m */ $inner$ b $outer$ FROM t";
-        String normalized = SqlParser.normalizeForDialect(sql, DbType.postgresql);
-        assertThat(normalized)
-                .as("内层 $inner$ 只是外层字面量的一部分")
-                .contains("$inner$ /* whaleAudit: C#m */ $inner$");
-        assertThat(normalized).contains("whaleAudit: C#m");
-    }
-
     /**
      * 剥离器的存在前提：Druid 1.2.28 的参数化输出会保留注释（MySQL/PG/Oracle 三方言）。
      *
      * <p>这是第三方行为，不是本工具的实现；用测试把它固定住，Druid 再变时
-     * 会立刻失败，而不是让「染色不改变指纹」在不声不响中断掉。</p>
+     * 会立刻失败，而不是让「染色不改变指纹」在不声不响中断掉。生产路径
+     * {@code SqlFingerprints.parameterize} 也调用同一个
+     * {@code ParameterizedOutputVisitorUtils.parameterize} 入口（只是先做归一化）。</p>
      */
     @Test
     void druidParameterizedOutputKeepsMarkerForEveryDialect() {
@@ -217,15 +188,6 @@ class OwnMarkerStripperTest {
                     .as("%s 参数化输出必须保留标记（Druid 1.2.28 行为）", dbType)
                     .contains("whaleAudit: com.x.OrderDao#findByUser");
         }
-    }
-
-    /** dollar-quote 内容里的单引号必须双写转义，否则改写后字面量提前闭合、标记丢失。 */
-    @Test
-    void dollarQuoteContentWithEmbeddedQuoteKeepsMarker() {
-        String sql = "SELECT $q$it's /* whaleAudit: C#m */$q$ FROM t";
-        assertThat(SqlParser.normalizeForDialect(sql, DbType.postgresql))
-                .as("内嵌单引号双写后，标记仍在字面量内")
-                .isEqualTo("SELECT 'it''s /* whaleAudit: C#m */' FROM t");
     }
 
     /**
