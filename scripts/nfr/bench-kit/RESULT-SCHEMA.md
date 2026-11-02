@@ -28,7 +28,7 @@
     "dirty_paths": 0,
     "jar_sha256": "24ee0d21bf3c7071936c79f7a0ad0d73c0653b499dae7dca0033417d327e4394",
     "build_command": "mvn -pl whaleaudit-demo -am package -DskipTests",
-    "whaleaudit_version": "0.7.1",
+    "whaleaudit_version": "0.8.0",
     "druid_version": "1.2.28",
     "jdk": "21.0.12.1"
   },

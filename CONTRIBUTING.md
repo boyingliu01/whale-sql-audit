@@ -8,7 +8,7 @@
 |---|---|
 | JDK | 构建/验证用 JDK 21（CI 口径）；编译 target 为 **Java 8**，提交的代码不得使用 Java 8 之后的语言/API 特性 |
 | Maven | 3.8+ |
-| 依赖 | 运行时仅 Druid 1.2.25 + SLF4J；测试面含 JUnit 5 / AssertJ / Mockito / H2 |
+| 依赖 | 运行时 Druid **≥1.2.28** + SLF4J；测试面含 JUnit 5 / AssertJ / Mockito / H2 |
 
 ## 2. 构建与测试
 

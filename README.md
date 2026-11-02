@@ -1,7 +1,7 @@
 # whaleAudit
 
 [![Java 8+](https://img.shields.io/badge/Java-8%2B-blue.svg)](#环境要求)
-[![Druid 1.2.25](https://img.shields.io/badge/Druid-1.2.25-orange.svg)](#环境要求)
+[![Druid 1.2.28](https://img.shields.io/badge/Druid-1.2.28-orange.svg)](#环境要求)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 
 > **把 SQL 规范检查从「代码评审时靠人看」变成「运行时由连接池自动拦」。**
@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.7.1
+#    io.github.boyingliu01:whaleaudit-core:0.8.0
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -187,7 +187,7 @@ druid.validation-query=SELECT 1
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.7.1</version>
+  <version>0.8.0</version>
 </dependency>
 ```
 
@@ -195,8 +195,12 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
 <!-- legacy-refs:end -->
 
 ### 环境与模块
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
-  - commons-lang3 说明：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.28 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
+  - **Druid 版本要求：≥ 1.2.28**。1.2.25 的 `SQLDialect.of` 每次调用都重读方言与关键字资源（约 130µs/句），
+    L2 兜底场景的「性能损耗 ≤5%」不成立；1.2.28 改为静态缓存后约 2µs/句。版本低于下限时
+    `WhaleAuditFilter` 会在启动日志打印 WARN（不阻断连接池），见 `config.DruidVersionGuard`。
+    升级 Druid 后请重跑 `PostgresParseMatrixTest`——1.2.28 把数组切片从盲区变为了可解析。
+  - commons-lang3 说明：Druid 1.2.28 的 `SQLExprParser.parseSelectItemIdentifier` 仍在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（本地以 JDK 21 验证）。
   **构建**用的 JDK 需 ≥9（推荐 21）：编译走 `maven.compiler.release=8`，
   而 `--release` 参数自 JDK 9 起才提供——用 JDK 8 的 `javac` 构建会报
@@ -324,7 +328,7 @@ try {
 
 **剩余缺口（声明已知，不宣称覆盖）**：
 - **表值函数 / `VALUES` 表源**（如 `FROM generate_series(...)`）不下降，计入 `UnknownNodeCounts`；
-- **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**：Druid 1.2.25 的 PG 解析器
+- **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**：Druid 1.2.28 的 PG 解析器
   只接受裸 `RETURNING *`，带列清单的形态直接解析失败 → 走剥离恢复，RETURNING
   **不参与规则判定**（观测信号：`ParseRecoveredCount` +1，不是 `ParseFailCount`）；
 - **PG 的执行计划侧**（WH006 佐证 / WH009 全表扫描）自 **0.7 M2** 起已接入，
@@ -427,7 +431,7 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 | `ShadowCount` | error 级未真实阻断的 shadow 观测计数 |
 | `BlockedCount` | 真实抛 SQLException 阻断次数 |
 | `ParseFailCount` / `ParseFailRate` | 解析失败次数 / 占比（>5% WARN：覆盖率塌缩信号） |
-| `ParseRecoveredCount` | **解析恢复次数**（直接解析失败 → 剥离顶层 `RETURNING` 后重试成功，issue #12）。与 `ParseFailCount` 是**互斥的两个结局**：同一语句先尝试恢复，成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`。稳定非 0 表示业务里确实在用 `DELETE ... RETURNING` 形态（Druid 1.2.25 PG 方言不支持），**不是错误**，但说明审计在依赖恢复路径——升级 Druid 后应复核该值是否归零 |
+| `ParseRecoveredCount` | **解析恢复次数**（直接解析失败 → 剥离顶层 `RETURNING` 后重试成功，issue #12）。与 `ParseFailCount` 是**互斥的两个结局**：同一语句先尝试恢复，成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`。稳定非 0 表示业务里确实在用 `DELETE ... RETURNING` 列清单形态（Druid 1.2.28 PG 方言仍只接受裸 `RETURNING *`），**不是错误**，但说明审计在依赖恢复路径 |
 | `CallbackCoverageGapCount` | 取不到 SQL 的回调调用（盲区信号，非 0 需排查） |
 | `NegativeCacheHits` | 负缓存命中数 |
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
@@ -521,8 +525,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.7.1），而 VERSION 是四段式（0.7.1.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.7.1.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.8.0），而 VERSION 是四段式（0.8.0.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.8.0.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）

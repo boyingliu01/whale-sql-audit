@@ -70,7 +70,7 @@ public final class VerifyMain {
      * 它不是行为差异。豁免在此显式声明，改动它必须同步更新 CHANGELOG
      * （0.7.0.0 的发布说明里已写明「除首行版本标识外逐字一致」）。</p>
      */
-    private static final String VERSION = "0.7.1";
+    private static final String VERSION = "0.8.0";
 
     /**
      * MySQL 模式的<b>用例</b>数下界（9 规则命中 + 3 阻断 + 2 合规）。

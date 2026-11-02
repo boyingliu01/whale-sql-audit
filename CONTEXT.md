@@ -1,19 +1,20 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-02 ｜ 基线 `main`（0.7.1.0，HEAD `9d9f980`）
+> 最后核实：2026-11-02 ｜ 基线 `release/0.8.0.0-druid-1.2.28`（0.8.0.0）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.7.1.0` | `VERSION` ↔ pom `0.7.1` |
+| 版本 | `0.8.0.0` | `VERSION` ↔ pom `0.8.0` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
-| 测试 | ✅ **1612 例全绿** | core 1547（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 48 |
-| 覆盖率 | ✅ **行 93.45% / 分支 84.71%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
-| 静态分析 | ✅ **0 problem** | `wc-java-lint check`（info 为忽略项） |
+| 测试 | ✅ **1625 例全绿** | core 1560（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 48 |
+| 覆盖率 | ✅ **行 93.38% / 分支 84.65%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
+| 静态分析 | ✅ **0 error / 4 既有 warning** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 9 项 + 解析器 14 例 |
-| 工作区 | ⏳ Phase A NFR 产物待提交 | `docs/nfr/`、`scripts/nfr/`、`scripts/release-gate/`、`whaleaudit-bench/`、`pom.xml` |
+| Druid | ✅ **1.2.28（运行时下限）** | `pom.xml` + `DruidVersionGuard` 启动告警 + 构建期测试 |
+| 工作区 | ✅ 干净（发布提交后） | 以 `git status` 为准 |
 | 远端 | origin ✅ / rdc ✅ **均已同步** | 以 `git ls-remote` 为准，不看推送退出码 |
 
 ## 二、版本演进（0.4.x → 0.6.x）
@@ -29,7 +30,8 @@
 | 0.6.0.0 | 真实工程接入打磨 | dbType 探测不匹配日志 ERROR→WARN；文档补 `druid.filters` 短名与 `validation-query` 陷阱 |
 | 0.6.1.0 | 质量收敛（无行为变更） | CCN>10 清零；补 4 个 explain 测试类；core 1113 → 1144；行 92.69% / 分支 83.11% |
 | 0.7.0.0 | PostgreSQL 一等方言 | M1 静态（规则/解析/指纹/染色）+ M2 计划侧（EXPLAIN JSON 采集 / WH006 佐证 / WH009 Seq Scan）+ demo/e2e/文档；core 1491 例；真机只覆盖 PG 14.24 |
-| 0.7.1.0（本次） | 合入后走查加固（无产品行为变更） | Delphi 三席走查 5 轮收敛（3/3 APPROVED、consensus 100%）；AC-018 三处 stdout 口径修正；新增 `JvmConfigGuardTest` / MySQL 染色金样矩阵 / 方言门反向断言；JaCoCo 执行数据改落 ASCII 目录使覆盖率棘轮真正生效；新开单 #38–#43 |
+| 0.7.1.0 | 合入后走查加固（无产品行为变更） | Delphi 三席走查 5 轮收敛（3/3 APPROVED、consensus 100%）；AC-018 三处 stdout 口径修正；新增 `JvmConfigGuardTest` / MySQL 染色金样矩阵 / 方言门反向断言；JaCoCo 执行数据改落 ASCII 目录使覆盖率棘轮真正生效；新开单 #38–#43 |
+| 0.8.0.0（本次） | Druid 1.2.28 依赖升级 + NFR 证据链 | 运行时下限提至 Druid 1.2.28（低版本启动 WARN）；`OwnMarkerStripper` 剥离自有染色标记使指纹跨版本稳定；PG 矩阵重基线 31/1/5/6；新增 `DruidVersionGuardTest`/`OwnMarkerStripperTest`；Phase A 基准/门禁/决策卡归档 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -151,7 +153,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1612 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1625 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
@@ -182,12 +184,16 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 | L0 发布门禁（构建期排除组件） | `scripts/release-gate/check-l0.sh`；反向自测 30/30 |
 | JMH 基准模块 | `whaleaudit-bench/`（H2，仅参考值，不进入发布产物） |
 | Phase A 报告与原始数据 | `docs/nfr/reports/Phase-A-基准与预算冻结-2026-11-02.md`、`docs/nfr/data/phase-a/2026-11-02/`（含 `jmh-wsl2-*` 与 `env-wsl.txt`） |
+| Druid 升级性能说明（面向研发） | `docs/nfr/reports/Druid-1.2.28-升级性能说明-2026-11-02.md` |
 | 可移植压测包 | `scripts/nfr/bench-kit/`（MySQL 8.4 / PG 16 / Toxiproxy） |
-| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.1.md` |
+| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.2.md`（v0.1 为历史） |
 
-**关键未决（不得对外承诺 L2 ≤5%）**：
+**R16 已关闭（0.8.0.0）**：Druid 1.2.28 起 `SQLDialect.of` 改为静态缓存，L2 固定开销由
+约 129.6µs（Windows）/ 106.8µs（WSL2 Linux）降到约 2.1–2.7µs/条；
+5% 盈亏平衡 DB RTT 由 2.46ms / 2.03ms 降到约 **0.040ms**。
+1.2.28 的 5 例回归差异已全部处理：数组切片与嵌套块注释转绿（`UPDATE ONLY` 仍在盲区），
+PG/Oracle 保留染色注释由 `OwnMarkerStripper` 在指纹归一化时剥离自有标记化解。
 
-- R16：Druid 1.2.25 的 `SQLDialect.of` 每语句重读资源，L2 固定开销约 129.6µs
-  （Windows）/ 106.8µs（WSL2 Linux）；5% 阈值要求 DB RTT ≥2.46ms / 2.03ms。
-- 1.2.28 修复该问题（约 2.1–2.7µs），但全量回归有 5 例差异：
-  3 例 PG 盲区被修复（需重基线），2 例 PG/Oracle 参数化保留染色注释（指纹契约需评审）。
+**仍开放（R17）**：接入方若停留在 Druid <1.2.28，启动只会 WARN；
+该组合不得对外承诺 L2 ≤5%。Phase B 的真库 TPS/p99、fail-open、JDBC 契约与
+资源生命周期仍未执行，生产结论待补。

@@ -80,8 +80,8 @@ final class SqlParseStage {
         }
 
         // ② 解析（多语句返回列表逐条处理）。解析失败走 RETURNING 剥离恢复
-        //    （issue #12：Druid 1.2.25 PG 方言不支持 DELETE...RETURNING，
-        //    Prisma/Hibernate delete 全形态；恢复成功继续正常评估，不写负缓存）
+        //    （issue #12：Druid 1.2.28 PG 方言对 DELETE 仍只接受裸 RETURNING *，
+        //    列清单形态如 Prisma/Hibernate delete；恢复成功继续正常评估，不写负缓存）
         List<SQLStatement> statements;
         try {
             SqlParser.ParseResult pr = SqlParser.parse(sql, ac.getDbType());
