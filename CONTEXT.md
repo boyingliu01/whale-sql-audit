@@ -1,15 +1,15 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-02 ｜ 基线 `release/0.8.0.0-druid-1.2.28`（0.8.0.0）
+> 最后核实：2026-11-02 ｜ 基线 `release/0.8.1.0-release-pipeline-fix`（0.8.1.0）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.8.0.0` | `VERSION` ↔ pom `0.8.0` |
+| 版本 | `0.8.1.0` | `VERSION` ↔ pom `0.8.1` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
-| 测试 | ✅ **1643 例全绿** | core 1578（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 48 |
+| 测试 | ✅ **1648 例全绿** | core 1578（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 53 |
 | 覆盖率 | ✅ **行 93.56% / 分支 84.86%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
 | 静态分析 | ✅ **0 error / 4 既有 warning** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 9 项 + 解析器 14 例 |
@@ -31,7 +31,8 @@
 | 0.6.1.0 | 质量收敛（无行为变更） | CCN>10 清零；补 4 个 explain 测试类；core 1113 → 1144；行 92.69% / 分支 83.11% |
 | 0.7.0.0 | PostgreSQL 一等方言 | M1 静态（规则/解析/指纹/染色）+ M2 计划侧（EXPLAIN JSON 采集 / WH006 佐证 / WH009 Seq Scan）+ demo/e2e/文档；core 1491 例；真机只覆盖 PG 14.24 |
 | 0.7.1.0 | 合入后走查加固（无产品行为变更） | Delphi 三席走查 5 轮收敛（3/3 APPROVED、consensus 100%）；AC-018 三处 stdout 口径修正；新增 `JvmConfigGuardTest` / MySQL 染色金样矩阵 / 方言门反向断言；JaCoCo 执行数据改落 ASCII 目录使覆盖率棘轮真正生效；新开单 #38–#43 |
-| 0.8.0.0（本次） | Druid 1.2.28 依赖升级 + NFR 证据链 | 运行时下限提至 Druid 1.2.28（低版本启动 WARN）；`OwnMarkerStripper` 剥离自有染色标记使指纹跨版本稳定；PG 矩阵重基线 31/1/5/6；新增 `DruidVersionGuardTest`/`OwnMarkerStripperTest`；Phase A 基准/门禁/决策卡归档 |
+| 0.8.0.0 | Druid 1.2.28 依赖升级 + NFR 证据链 | 运行时下限提至 Druid 1.2.28（低版本启动 WARN）；`OwnMarkerStripper` 剥离自有染色标记使指纹跨版本稳定；PG 矩阵重基线 31/1/5/6；新增 `DruidVersionGuardTest`/`OwnMarkerStripperTest`；Phase A 基准/门禁/决策卡归档。tag 已推送但 Release 工作流失败，无 GitHub Release |
+| 0.8.1.0（本次） | 发布流水线修复（无产品行为变更） | e2e 基线对四个采样计数（`Eligible/Sampled/CacheHits/CacheMisses`）改为等价比较 + 漏斗不变量断言（含单块结构、汇总行一致）；其余行与计数仍逐字比较；e2e 48 → 53 例 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -153,7 +154,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1643 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1648 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
