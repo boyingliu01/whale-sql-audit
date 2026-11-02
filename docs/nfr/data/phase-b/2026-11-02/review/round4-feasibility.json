@@ -1,0 +1,27 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "confidence": 8,
+  "critical_issues": [
+    "§1 将研发态开启 L2 shadow 表述为可以，但 §7-14 新增开关生效冒烟作为阻断研发态 L2 shadow 试用的准入条件；摘要未同步该阻断项，可能引入误读。"
+  ],
+  "major_concerns": [
+    "§7-13 将 shadow/enabled 配置生效写为 ≤30s，而 §7-14 要求目标运行时一次实测；在未实测前，该措辞可能被读作已验证回滚承诺。",
+    "开关生效冒烟缺少可操作验收判据，例如如何观测 shadow/enabled 生效、记录起止时间、失败后是否允许继续试用。",
+    "治理字段尚未指定风险接受人、复核责任人和关闭时限；若研发态 shadow 试用依赖该准入，当前仍不可执行。",
+    "低 RTT 单独风险接受与开关生效冒烟共同构成研发态 shadow 前置条件，但 §1 未完整列出，存在结论适用范围被夸大的风险。"
+  ],
+  "minor_concerns": [
+    "状态行改为已通过、待签署，与 §9 评审通过不等于已签署一致，无新增承诺。",
+    "性能制品未留档、D-04 目标环境复测、Phase C 未执行项等属于 Round 3 已披露开放项，本轮不重复展开。",
+    "§9 签署表仍为空，符合待签署状态，但交付前必须补齐。"
+  ],
+  "summary": "Round 4 的三处落笔总体是保守化，但新增开关生效冒烟阻断研发态 L2 shadow 试用后，与 §1 摘要中的可以表述未完全同步；建议仅做文本一致性修正，避免研发态试用被误读为当前无条件可行。",
+  "expert_id": "C",
+  "expert_role": "feasibility",
+  "model_used": "whalecloud/local-qwen3.8-27b",
+  "requested_model": "local-qwen3.8-27b",
+  "resolved_model": "qwen3.8-flash",
+  "round": 4,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

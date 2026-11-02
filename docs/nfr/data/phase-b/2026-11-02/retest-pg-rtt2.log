@@ -1,0 +1,150 @@
+warning: untracked cache is disabled on this system or location
+== retest postgresql-rtt2 (3 extra rounds) ==
+-- retest round 4 postgresql-rtt2-l2
+14:41:31.508 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.517 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.517 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.517 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.518 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.518 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.518 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.518 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:41:31.518 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.041 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.042 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:01.042 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.528 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.528 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.528 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.529 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.529 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.529 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.529 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.529 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:42:30.529 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.530 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:00.531 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.013 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.013 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.013 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.014 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.014 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.014 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.014 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.014 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:43:30.014 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+{"kind":"l2-ab","mode":"l2","env":{"capturedAt":"2026-11-02T14:43:31.548272938Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":2.0,"loadSeed":20261102},"config":{"threads":8,"rateOpsPerSec":200.0,"warmupSeconds":60,"durationSeconds":60,"rows":10000,"seed":20261102,"injectedRttMs":2},"result":{"completed":12008,"histogramCount":12008,"failed":0,"lateOps":57,"elapsedMs":59723,"throughputOpsPerSec":201.06156757028282,"p50Us":4607,"p90Us":8239,"p99Us":11031,"p999Us":25759,"maxUs":89407},"ops":{"point":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":17,"elapsedMs":59724,"throughputOpsPerSec":50.264550264550266,"p50Us":4093,"p90Us":5339,"p99Us":6635,"p999Us":13711,"maxUs":52863},"join":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":16,"elapsedMs":59725,"throughputOpsPerSec":50.26370866471327,"p50Us":4247,"p90Us":5443,"p99Us":6855,"p999Us":13375,"maxUs":15823},"range":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":11,"elapsedMs":59725,"throughputOpsPerSec":50.26370866471327,"p50Us":4599,"p90Us":5747,"p99Us":7143,"p999Us":10383,"maxUs":14463},"update":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":13,"elapsedMs":59724,"throughputOpsPerSec":50.264550264550266,"p50Us":7919,"p90Us":10087,"p99Us":14127,"p999Us":49439,"maxUs":89407}},"audit":{"auditEnabled":true,"evaluationsBefore":12012,"evaluationsAfter":24020,"evaluationsDelta":12008,"blockedDelta":0,"shadowDelta":0,"internalErrorsDelta":0,"allEvaluated":true,"noBlock":true,"noInternalError":true},"cpu":{"cpuAvailable":true,"processCpuSeconds":4.48,"avgCoresUsed":0.07501046462955212,"cpuMicrosPerOp":373.0846102598268}}
+-- retest round 4 postgresql-rtt2-baseline
+{"kind":"l2-ab","mode":"baseline","env":{"capturedAt":"2026-11-02T14:45:31.945752883Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":2.0,"loadSeed":20261102},"config":{"threads":8,"rateOpsPerSec":200.0,"warmupSeconds":60,"durationSeconds":60,"rows":10000,"seed":20261102,"injectedRttMs":2},"result":{"completed":12008,"histogramCount":12008,"failed":0,"lateOps":42,"elapsedMs":58966,"throughputOpsPerSec":203.64277719363702,"p50Us":4379,"p90Us":8075,"p99Us":24047,"p999Us":78335,"maxUs":124735},"ops":{"point":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":23,"elapsedMs":58967,"throughputOpsPerSec":50.909830922380316,"p50Us":3875,"p90Us":4963,"p99Us":6031,"p999Us":57855,"maxUs":88255},"join":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":13,"elapsedMs":58967,"throughputOpsPerSec":50.909830922380316,"p50Us":4021,"p90Us":5091,"p99Us":5931,"p999Us":21023,"maxUs":51455},"range":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":4,"elapsedMs":58968,"throughputOpsPerSec":50.90896757563424,"p50Us":4379,"p90Us":5255,"p99Us":6139,"p999Us":9719,"maxUs":14879},"update":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":2,"elapsedMs":58968,"throughputOpsPerSec":50.90896757563424,"p50Us":7743,"p90Us":10231,"p99Us":31343,"p999Us":94911,"maxUs":124735}},"audit":{"auditEnabled":false,"evaluationsBefore":0,"evaluationsAfter":0,"evaluationsDelta":0,"blockedDelta":0,"shadowDelta":0,"internalErrorsDelta":0,"allEvaluated":true,"noBlock":true,"noInternalError":true},"cpu":{"cpuAvailable":true,"processCpuSeconds":2.92,"avgCoresUsed":0.04951838285171618,"cpuMicrosPerOp":243.17121918720852}}
+-- retest round 5 postgresql-rtt2-baseline
+{"kind":"l2-ab","mode":"baseline","env":{"capturedAt":"2026-11-02T14:47:32.271676692Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":2.0,"loadSeed":20261102},"config":{"threads":8,"rateOpsPerSec":200.0,"warmupSeconds":60,"durationSeconds":60,"rows":10000,"seed":20261102,"injectedRttMs":2},"result":{"completed":12008,"histogramCount":12008,"failed":0,"lateOps":16,"elapsedMs":59204,"throughputOpsPerSec":202.82413350449295,"p50Us":4379,"p90Us":7919,"p99Us":10703,"p999Us":22799,"maxUs":27023},"ops":{"point":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":3,"elapsedMs":59205,"throughputOpsPerSec":50.70517692762436,"p50Us":3839,"p90Us":4947,"p99Us":5759,"p999Us":6923,"maxUs":8743},"join":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":5,"elapsedMs":59205,"throughputOpsPerSec":50.70517692762436,"p50Us":4011,"p90Us":5067,"p99Us":5795,"p999Us":6891,"maxUs":8623},"range":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":4,"elapsedMs":59205,"throughputOpsPerSec":50.70517692762436,"p50Us":4387,"p90Us":5275,"p99Us":6027,"p999Us":7251,"maxUs":10207},"update":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":4,"elapsedMs":59206,"throughputOpsPerSec":50.70432050805662,"p50Us":7587,"p90Us":9759,"p99Us":12751,"p999Us":25503,"maxUs":27023}},"audit":{"auditEnabled":false,"evaluationsBefore":0,"evaluationsAfter":0,"evaluationsDelta":0,"blockedDelta":0,"shadowDelta":0,"internalErrorsDelta":0,"allEvaluated":true,"noBlock":true,"noInternalError":true},"cpu":{"cpuAvailable":true,"processCpuSeconds":2.49,"avgCoresUsed":0.04205654832280512,"cpuMicrosPerOp":207.36175882744837}}
+-- retest round 5 postgresql-rtt2-l2
+14:47:33.479 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:47:33.485 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.964 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:02.965 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:48:32.967 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.196 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:02.197 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.669 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.670 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:31.670 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+{"kind":"l2-ab","mode":"l2","env":{"capturedAt":"2026-11-02T14:49:33.183235620Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":2.0,"loadSeed":20261102},"config":{"threads":8,"rateOpsPerSec":200.0,"warmupSeconds":60,"durationSeconds":60,"rows":10000,"seed":20261102,"injectedRttMs":2},"result":{"completed":12008,"histogramCount":12008,"failed":0,"lateOps":31,"elapsedMs":58947,"throughputOpsPerSec":203.70841603474307,"p50Us":4475,"p90Us":8083,"p99Us":10943,"p999Us":25311,"maxUs":40415},"ops":{"point":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":6,"elapsedMs":58948,"throughputOpsPerSec":50.92624007599919,"p50Us":3953,"p90Us":5107,"p99Us":6111,"p999Us":8975,"maxUs":10599},"join":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":7,"elapsedMs":58948,"throughputOpsPerSec":50.92624007599919,"p50Us":4115,"p90Us":5203,"p99Us":6239,"p999Us":8615,"maxUs":10583},"range":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":9,"elapsedMs":58948,"throughputOpsPerSec":50.92624007599919,"p50Us":4463,"p90Us":5411,"p99Us":6355,"p999Us":9023,"maxUs":10879},"update":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":9,"elapsedMs":58948,"throughputOpsPerSec":50.92624007599919,"p50Us":7751,"p90Us":10015,"p99Us":13111,"p999Us":32111,"maxUs":40415}},"audit":{"auditEnabled":true,"evaluationsBefore":12012,"evaluationsAfter":24020,"evaluationsDelta":12008,"blockedDelta":0,"shadowDelta":0,"internalErrorsDelta":0,"allEvaluated":true,"noBlock":true,"noInternalError":true},"cpu":{"cpuAvailable":true,"processCpuSeconds":3.04,"avgCoresUsed":0.051570001187467136,"cpuMicrosPerOp":253.16455696202533}}
+-- retest round 6 postgresql-rtt2-l2
+14:49:34.434 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.438 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.438 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.438 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.439 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.439 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.439 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.439 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:49:34.439 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.819 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.820 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:03.820 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:50:33.296 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:02.702 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:51:32.162 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+{"kind":"l2-ab","mode":"l2","env":{"capturedAt":"2026-11-02T14:51:33.731609134Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":2.0,"loadSeed":20261102},"config":{"threads":8,"rateOpsPerSec":200.0,"warmupSeconds":60,"durationSeconds":60,"rows":10000,"seed":20261102,"injectedRttMs":2},"result":{"completed":12008,"histogramCount":12008,"failed":0,"lateOps":619,"elapsedMs":59090,"throughputOpsPerSec":203.21543408360128,"p50Us":4583,"p90Us":8215,"p99Us":10999,"p999Us":14263,"maxUs":23375},"ops":{"point":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":156,"elapsedMs":59091,"throughputOpsPerSec":50.802998764617286,"p50Us":4053,"p90Us":5211,"p99Us":6163,"p999Us":7523,"maxUs":9039},"join":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":155,"elapsedMs":59091,"throughputOpsPerSec":50.802998764617286,"p50Us":4187,"p90Us":5319,"p99Us":6191,"p999Us":8263,"maxUs":9047},"range":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":157,"elapsedMs":59091,"throughputOpsPerSec":50.802998764617286,"p50Us":4535,"p90Us":5579,"p99Us":6479,"p999Us":8023,"maxUs":9439},"update":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":151,"elapsedMs":59092,"throughputOpsPerSec":50.80213903743316,"p50Us":7919,"p90Us":10079,"p99Us":12663,"p999Us":19695,"maxUs":23375}},"audit":{"auditEnabled":true,"evaluationsBefore":12012,"evaluationsAfter":24020,"evaluationsDelta":12008,"blockedDelta":0,"shadowDelta":0,"internalErrorsDelta":0,"allEvaluated":true,"noBlock":true,"noInternalError":true},"cpu":{"cpuAvailable":true,"processCpuSeconds":3.01,"avgCoresUsed":0.05093752115345562,"cpuMicrosPerOp":250.66622251832112}}
+-- retest round 6 postgresql-rtt2-baseline
+{"kind":"l2-ab","mode":"baseline","env":{"capturedAt":"2026-11-02T14:53:36.048684231Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":2.0,"loadSeed":20261102},"config":{"threads":8,"rateOpsPerSec":200.0,"warmupSeconds":60,"durationSeconds":60,"rows":10000,"seed":20261102,"injectedRttMs":2},"result":{"completed":12008,"histogramCount":12008,"failed":0,"lateOps":315,"elapsedMs":60244,"throughputOpsPerSec":199.3227541331917,"p50Us":4439,"p90Us":8011,"p99Us":10879,"p999Us":21423,"maxUs":33023},"ops":{"point":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":76,"elapsedMs":60245,"throughputOpsPerSec":49.82986139928625,"p50Us":3929,"p90Us":5087,"p99Us":6239,"p999Us":7499,"maxUs":11207},"join":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":74,"elapsedMs":60245,"throughputOpsPerSec":49.82986139928625,"p50Us":4065,"p90Us":5227,"p99Us":6559,"p999Us":8687,"maxUs":11223},"range":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":85,"elapsedMs":60245,"throughputOpsPerSec":49.82986139928625,"p50Us":4435,"p90Us":5439,"p99Us":6835,"p999Us":7543,"maxUs":11295},"update":{"completed":3002,"histogramCount":3002,"failed":0,"lateOps":80,"elapsedMs":60246,"throughputOpsPerSec":49.82903429273313,"p50Us":7647,"p90Us":9895,"p99Us":13799,"p999Us":27919,"maxUs":33023}},"audit":{"auditEnabled":false,"evaluationsBefore":0,"evaluationsAfter":0,"evaluationsDelta":0,"blockedDelta":0,"shadowDelta":0,"internalErrorsDelta":0,"allEvaluated":true,"noBlock":true,"noInternalError":true},"cpu":{"cpuAvailable":true,"processCpuSeconds":2.77,"avgCoresUsed":0.045978156226139495,"cpuMicrosPerOp":230.67954696868753}}
+done

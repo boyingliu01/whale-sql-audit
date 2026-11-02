@@ -196,14 +196,22 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 | Phase A 报告与原始数据 | `docs/nfr/reports/Phase-A-基准与预算冻结-2026-11-02.md`、`docs/nfr/data/phase-a/2026-11-02/`（含 `jmh-wsl2-*` 与 `env-wsl.txt`） |
 | Druid 升级性能说明（面向研发） | `docs/nfr/reports/Druid-1.2.28-升级性能说明-2026-11-02.md` |
 | 可移植压测包 | `scripts/nfr/bench-kit/`（MySQL 8.4 / PG 16 / Toxiproxy） |
-| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.2.md`（v0.1 为历史） |
+| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.3.md`（v0.1/v0.2 为历史） |
+| Phase B 报告与原始数据 | `docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md`、`docs/nfr/data/phase-b/2026-11-02/` |
 
 **R16 已关闭（0.8.0.0）**：Druid 1.2.28 起 `SQLDialect.of` 改为静态缓存，L2 固定开销由
 约 129.6µs（Windows）/ 106.8µs（WSL2 Linux）降到约 2.1–2.7µs/条；
-5% 盈亏平衡 DB RTT 由 2.46ms / 2.03ms 降到约 **0.040ms**。
+**方言这一项**的 5% 盈亏平衡 DB RTT 由 2.46ms / 2.03ms 降到约 **0.040ms**。
 1.2.28 的 5 例回归差异已全部处理：数组切片与嵌套块注释转绿（`UPDATE ONLY` 仍在盲区），
 PG/Oracle 保留染色注释由 `OwnMarkerStripper` 在指纹归一化时剥离自有标记化解。
 
+**Phase B 已完成（0.8.2.0）并通过 Delphi 三专家 external 评审（5 轮收敛，Round 5 3/3 APPROVED，待签署）**：
+L0 门禁真实构建正向 0 / 反向 1；2ms RTT 饱和吞吐 −0.66%（MySQL）/ −0.71%（PG），
+0-RTT 两组因基线漂移作废（INCONCLUSIVE）；故障 16/16、JDBC 契约 16/16、生命周期 2/2
+（30s 周期未运行时计时，判 N/A）。**整个 Filter 的真库固定成本实测 19–31µs/句**，
+5% 盈亏平衡 RTT 约 **0.4–0.6ms**（不是方言项的 0.040ms）。p99 首轮判 FAIL
+（PG 写路径 +22.4ms），复测不可复现、基线同现象，**高度疑似宿主 I/O、未关闭**；
+关闭判据见报告 §7-14，待目标环境复测。Phase C（浸泡/并发/安全/K8s/止血演练）未执行。
+
 **仍开放（R17）**：接入方若停留在 Druid <1.2.28，启动只会 WARN；
-该组合不得对外承诺 L2 ≤5%。Phase B 的真库 TPS/p99、fail-open、JDBC 契约与
-资源生命周期仍未执行，生产结论待补。
+该组合不得对外承诺 L2 ≤5%。

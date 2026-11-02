@@ -1,0 +1,18 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 10,
+  "critical_issues": [],
+  "major_concerns": [],
+  "minor_concerns": [
+    "§7-14 中‘开关生效冒烟’的治理字段要求在该 trial 启动前指定，但当前报告状态为‘待签署’且未附带具体责任人/时限。虽然这是流程上的已知开放项（由批准人填写），但在实际执行研发态 L2 shadow 试用前，必须确保该字段已落实，否则依据 §7-14 规则该项视为未关闭，阻断试用。建议在签署环节重点确认此项。"
+  ],
+  "summary": "Round 5 修订包成功消除了 Round 4 指出的文本内部不一致问题。主要改进包括：1) §1 结论摘要与 §7-14 准入条件完全对齐，明确区分了 L0 试用前提与 L2 shadow 附加前提（含开关冒烟、非生产库、RTT风险接受等）；2) 定义了‘目标运行时’并给出了可操作的开关生效冒烟判据；3) §7-13 对回滚时间承诺进行了措辞降级，避免误导；4) 治理时点前移逻辑清晰，覆盖了 D-03/D-04/D-05 及签署前关闭项。所有技术判定、数据引用和缺陷分级保持不变，逻辑自洽，无新引入矛盾或夸大结论。建议 APPROVED。",
+  "expert_id": "B",
+  "expert_role": "technical",
+  "model_used": "whalecloud/local-qwen3.8-flash",
+  "requested_model": "local-qwen3.8-flash",
+  "resolved_model": "Qwen3_8-flash-next",
+  "round": 5,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

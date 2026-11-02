@@ -1,0 +1,294 @@
+{
+  "bomFormat" : "CycloneDX",
+  "specVersion" : "1.5",
+  "serialNumber" : "urn:uuid:29e00928-e822-3fec-9b4a-a99658fc28c4",
+  "version" : 1,
+  "metadata" : {
+    "timestamp" : "2026-11-02T14:58:56Z",
+    "lifecycles" : [
+      {
+        "phase" : "build"
+      }
+    ],
+    "tools" : {
+      "components" : [
+        {
+          "author" : "OWASP Foundation",
+          "group" : "org.cyclonedx",
+          "name" : "cyclonedx-maven-plugin",
+          "version" : "2.8.1",
+          "description" : "CycloneDX Maven plugin",
+          "hashes" : [
+            {
+              "alg" : "MD5",
+              "content" : "42c73e70d517b359d40b757c368d68fc"
+            },
+            {
+              "alg" : "SHA-1",
+              "content" : "c66892e13fb7ed7b8105cb5a280fa767d9e0bf12"
+            },
+            {
+              "alg" : "SHA-256",
+              "content" : "566681b9fcb1b0178e101cd899d2ea399e2039255e208a1a477bc079158dbdc5"
+            },
+            {
+              "alg" : "SHA-512",
+              "content" : "93d7b7421ee2d91f84930e75a52864952f26fee96114740dab477ee5f0e62b6448759ad5a160f1749650379f771941100c7fd84ed523b2407d2004b928998ecb"
+            },
+            {
+              "alg" : "SHA-384",
+              "content" : "04b0c71c1b79f77e723e7db96c72705f50172e94df5a7f28edbd96024b886fff65f61f37fc77abb1d12b0809813ae665"
+            },
+            {
+              "alg" : "SHA3-384",
+              "content" : "eafa68c2c25670f0b77c5db3acdfd97cfe97dfc50c47bba2103353327b049b9bbac0d8b621b1168200ddf21719048c73"
+            },
+            {
+              "alg" : "SHA3-256",
+              "content" : "2c07b6997ba0e40ca3b66e39cfcf101fcebdceaa19fce0baf12e013cf392466e"
+            },
+            {
+              "alg" : "SHA3-512",
+              "content" : "636f068843bad92259885cd4d427630619864c0172bd1b41df15c33a7d411767ab09cf2ff339a97fda149ee44c95a162fdf6cb12de19e2dc0250c2fadc80d882"
+            }
+          ],
+          "type" : "library"
+        }
+      ]
+    },
+    "component" : {
+      "group" : "io.github.boyingliu01.nfr",
+      "name" : "l0-consumer",
+      "version" : "1.0.0",
+      "licenses" : [ ],
+      "purl" : "pkg:maven/io.github.boyingliu01.nfr/l0-consumer@1.0.0?type=jar",
+      "type" : "library",
+      "bom-ref" : "pkg:maven/io.github.boyingliu01.nfr/l0-consumer@1.0.0?type=jar"
+    },
+    "properties" : [
+      {
+        "name" : "maven.goal",
+        "value" : "makeAggregateBom"
+      },
+      {
+        "name" : "maven.scopes",
+        "value" : "compile,provided,runtime,system"
+      }
+    ]
+  },
+  "components" : [
+    {
+      "publisher" : "Oracle Corporation",
+      "group" : "com.mysql",
+      "name" : "mysql-connector-j",
+      "version" : "8.4.0",
+      "description" : "JDBC Type 4 driver for MySQL.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "2607d710106276083d26e6a1505948d7"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "b1bc0f47bcad26ad5f9bceefb63fcb920d868fca"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "d77962877d010777cff997015da90ee689f0f4bb76848340e1488f2b83332af5"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "02f4b5a07b9d34106ae85ee6f41b23c4182dab4925a5200e70c75a71d6e9b97369de2904c17a7b77ed3c14db755237848c65f7af0d5c0bc7a2b3e5802e4127f1"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "cd1bfd7a64672a9e176ed0399854c4433842c6889709cd22a7e426ca83fe8aafa43f8a7c9418201ace76068428988a85"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "76fa8fd663a9b3b7fd26cb84b25869bbb530eb1175bc163b569eda47c8587002e52fa2f07b71050ffbfafdd0f85d7b38"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "68ebaa1dfaf19accea866ab37c3105f650b5eb317946101b60229c379963d831"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "ac40bff01025e3defa4ac1e3f1b658bcbb0e7435ab5a474e5f991513c854cdc986c3113b4c1e00b26684cf8cf1e320e5a6f8768fcea8a9b50f47068a7a5f8365"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "name" : "The GNU General Public License, v2 with Universal FOSS Exception, v1.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.mysql/mysql-connector-j@8.4.0?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "http://dev.mysql.com/doc/connector-j/en/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/mysql/mysql-connector-j"
+        }
+      ],
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.mysql/mysql-connector-j@8.4.0?type=jar"
+    },
+    {
+      "group" : "com.google.protobuf",
+      "name" : "protobuf-java",
+      "version" : "3.25.1",
+      "description" : "Core Protocol Buffers library. Protocol Buffers are a way of encoding structured data in an efficient yet extensible format.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "7dc81d3c2187ce5627d134a37df88cc0"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "2933a5c3f022456d8842323fe0d7fb2d25a7e3c7"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "48a8e58a1a8f82eff141a7a388d38dfe77d7a48d5e57c9066ee37f19147e20df"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "d4adb935097c4fee13838ea7c166b41a9c34977e436d2fa5e5e92aac1a95462846463895ad994858a442079627696ca14618ff97a0039abd3fcb8671d7961d3a"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "2fc41e52f529bcbbe4d8938d262153ee7e7a098d51fc84a2720bade27aff0247af47629c3caa630b706001d769714d1c"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "9ff49c91b6ca5e5ebc8005b6179d171f3bb549b9ef667c694ea6cebe842bccbea1bedb2bab69d97e89270900915f125b"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "e3794da30f03c61b916aeb9aa2af625792dc7f236bf2bd16cbfffbf3ef186d59"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "1d3bfb11f6cae1912bd5cd04aef53ae725d705e598fafaa185903d2c534ca2f88ad919321ec4bcdca36c9b1515097c5d47aa6868f5bd3b93732337bd564b3bb7"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "BSD-3-Clause",
+            "url" : "https://opensource.org/licenses/BSD-3-Clause"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.google.protobuf/protobuf-java@3.25.1?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://developers.google.com/protocol-buffers/protobuf-java/"
+        },
+        {
+          "type" : "distribution-intake",
+          "url" : "https://oss.sonatype.org/service/local/staging/deploy/maven2/"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/protocolbuffers/protobuf/protobuf-java"
+        }
+      ],
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.google.protobuf/protobuf-java@3.25.1?type=jar"
+    },
+    {
+      "publisher" : "Alibaba Group",
+      "group" : "com.alibaba",
+      "name" : "druid",
+      "version" : "1.2.28",
+      "description" : "A JDBC datasource implementation.",
+      "scope" : "required",
+      "hashes" : [
+        {
+          "alg" : "MD5",
+          "content" : "26096a381d3920ed4fa105c1456e9ad3"
+        },
+        {
+          "alg" : "SHA-1",
+          "content" : "71e801e347d4d9b34b99bd238d4686f2f49831d5"
+        },
+        {
+          "alg" : "SHA-256",
+          "content" : "c4cec3792390a2bbe6020d59be52160fd38d15de0f00dc52702eb91128c695a5"
+        },
+        {
+          "alg" : "SHA-512",
+          "content" : "9b752b012ae388950baead25fd2258395b1cdc2997a83fee1048b2e3c4d34c1de8045a3b6bfdc5211f56b58012aa77344e1fd6085a3461e740e2fd5b7b0a4636"
+        },
+        {
+          "alg" : "SHA-384",
+          "content" : "a9b236477a50657a6fb1ca39506c945eb82d0bd2db0632aa3e838d8d61818b9f7576540a913a2bfc26aac16ec70d9fc4"
+        },
+        {
+          "alg" : "SHA3-384",
+          "content" : "c7a3601ff9ced5486d2d06a52647e5e3eca15581f3582c69c999a86308cb11c6ebbe3f79fc7cddb75189355648f4b733"
+        },
+        {
+          "alg" : "SHA3-256",
+          "content" : "051d5e893e2fa372d7ca5f6ba7073328d0bf3704f9a0cb6049e8da96e70f2c4d"
+        },
+        {
+          "alg" : "SHA3-512",
+          "content" : "4f147baaf1e05824f84bb97da73d4e5e87fbb1b1ea654c751cf0582fe9f063169b23339055b21a132d2713cbe2d894ab79b633054f904d3f54d3090007a838eb"
+        }
+      ],
+      "licenses" : [
+        {
+          "license" : {
+            "id" : "Apache-2.0"
+          }
+        }
+      ],
+      "purl" : "pkg:maven/com.alibaba/druid@1.2.28?type=jar",
+      "externalReferences" : [
+        {
+          "type" : "website",
+          "url" : "https://github.com/alibaba/druid"
+        },
+        {
+          "type" : "vcs",
+          "url" : "https://github.com/alibaba/druid"
+        }
+      ],
+      "type" : "library",
+      "bom-ref" : "pkg:maven/com.alibaba/druid@1.2.28?type=jar"
+    }
+  ],
+  "dependencies" : [
+    {
+      "ref" : "pkg:maven/io.github.boyingliu01.nfr/l0-consumer@1.0.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/com.mysql/mysql-connector-j@8.4.0?type=jar",
+        "pkg:maven/com.alibaba/druid@1.2.28?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/com.mysql/mysql-connector-j@8.4.0?type=jar",
+      "dependsOn" : [
+        "pkg:maven/com.google.protobuf/protobuf-java@3.25.1?type=jar"
+      ]
+    },
+    {
+      "ref" : "pkg:maven/com.google.protobuf/protobuf-java@3.25.1?type=jar",
+      "dependsOn" : [ ]
+    },
+    {
+      "ref" : "pkg:maven/com.alibaba/druid@1.2.28?type=jar",
+      "dependsOn" : [ ]
+    }
+  ]
+}

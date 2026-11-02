@@ -1,0 +1,10 @@
+"Attach Listener" daemon=true state=RUNNABLE
+"Common-Cleaner" daemon=true state=TIMED_WAITING
+"Druid-ConnectionPool-Create-1675763772" daemon=true state=WAITING
+"Druid-ConnectionPool-Destroy-1675763772" daemon=true state=TIMED_WAITING
+"Finalizer" daemon=true state=WAITING
+"Notification Thread" daemon=true state=RUNNABLE
+"Reference Handler" daemon=true state=RUNNABLE
+"Signal Dispatcher" daemon=true state=RUNNABLE
+"main" daemon=false state=RUNNABLE
+"mysql-cj-abandoned-connection-cleanup" daemon=true state=TIMED_WAITING

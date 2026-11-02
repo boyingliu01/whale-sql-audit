@@ -10,11 +10,11 @@
 #   3. 任何阈值都必须带 unit 与 measure（怎么测、在哪里测），否则视为不可执行。
 
 schema_version: 1
-document_version: "0.5"
+document_version: "0.6"
 frozen_at: "2026-11-02"
 applies_to:
   artifact: "io.github.boyingliu01:whaleaudit-core"
-  versions: "0.8.0.x"
+  versions: "0.8.2.x（Maven 0.8.2 / tag v0.8.2.0）"
   runtime_requirement: "Alibaba Druid >= 1.2.28（低于此版本时 L2-TPS-DROP / L2-P99-DELTA 不适用）"
   excluded: "生产真实阻断（env=prod + shadow=false）；当前代码 fail-fast 拒绝启动"
 
@@ -96,18 +96,18 @@ L2:
       hard_limit: 0.05
       target: 0.02
       unit: "ratio"
-      measure: "同机 A/B，3 轮取中位数，开环恒定速率 + HdrHistogram"
+      measure: "同机 A/B，3 轮取中位数，HdrHistogram；吞吐上限取「无节拍饱和」组（8 线程闭环压满），因为开环恒定速率按定义把 TPS 钉在目标值上，测不出吞吐上限变化"
       invalid_if: "基线轮次间漂移 >5%"
     - id: L2-P99-DELTA
       name: "p99 延迟增量"
       hard_limit_ms: 2.0
       unit: "ms"
-      measure: "同上；按 SQL 类型分层报告"
+      measure: "开环恒定速率组（预热 ≥60s、测量 60s）；同时报告总体与按 SQL 类型分层。分层增量必须与该配置自身的 A/A 轮间极差比较，落在噪声带内的增量不得归因于组件"
     - id: L2-CPU-DELTA
       name: "进程 CPU 使用率增量（同吞吐下）"
       hard_limit: 0.05
       unit: "ratio"
-      measure: "容器/进程 CPU 时间，按稳态窗口统计"
+      measure: "开环同速率组的 avgCoresUsed 差值（绝对百分点），3 轮取中位数；逐语句 CPU 含一次性初始化成本，只作披露不作判据"
     - id: L2-RESIDUAL-RESOURCES
       name: "关闭/兜底态资源残值"
       budget:
@@ -350,3 +350,22 @@ conclusion_levels:
     requires:
       - "不在本轮范围"
       - "需先修改 G1 安全模型（env=prod 强制 shadow）并重新评审"
+
+# ---------------------------------------------------------------------------
+# 变更记录（阈值从未放宽；0.6 只把「怎么测」写清楚）
+# ---------------------------------------------------------------------------
+changelog:
+  - version: "0.5"
+    date: "2026-11-02"
+    change: "冻结 L0/L2/A 预算；Druid 1.2.28 为运行时下限，Phase A 参考基线入库"
+  - version: "0.6"
+    date: "2026-11-02"
+    change: >-
+     适用版本改为 0.8.2.x。在有效跑批启动前澄清 measure（触发于 attempt1 试跑暴露的
+      测量歧义；attempt1 因基准工具并发缺陷整批作废，未参与任何判定）：
+      (1) L2-TPS-DROP 用无节拍饱和组测吞吐上限，开环组只测 p99；
+      (2) L2-P99-DELTA 的分层增量需与 A/A 轮间极差比较后才能归因；
+      (3) L2-CPU-DELTA 用 avgCoresUsed 差值（绝对百分点），逐语句 CPU 只作披露。
+      三条均为测量方法澄清，hard_limit / target 数值未变。
+      跑批前的原文快照：data/phase-b/2026-11-02/budget-v0.6-pre-campaign.yaml
+      （mtime 2026-11-02 19:57 CST，SHA-256 e7bc01b3…a2cd34）。
