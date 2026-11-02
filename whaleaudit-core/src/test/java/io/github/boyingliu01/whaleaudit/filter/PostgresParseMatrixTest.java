@@ -1,9 +1,15 @@
 package io.github.boyingliu01.whaleaudit.filter;
 
 import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.ast.SQLStatement;
+import io.github.boyingliu01.whaleaudit.api.RuleConfig;
+import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
+import io.github.boyingliu01.whaleaudit.rules.Whale002BareSelectStar;
+import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -27,9 +33,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 而 fail-open 的决策点在 {@link SqlParseStage}（包私有）。放在本包才能直接驱动
  * 解析阶段并观察计数，而不是只测 {@code SqlParser} 的抛异常行为。</p>
  *
- * <p><b>矩阵口径</b>（实测 2026-10-31，Druid 1.2.25）：
- * 30 例直接解析成功；1 例经 RETURNING 剥离恢复；6 例解析失败（已知盲区）。
- * 盲区 7 例（含恢复那 1 例）全部 fail-open 放行，不得把异常抛给 Filter 调用方。</p>
+ * <p><b>矩阵口径</b>（实测 2026-11-02，Druid 1.2.28）：
+ * 31 例直接解析成功；1 例经 RETURNING 剥离恢复；5 例解析失败（已知盲区）。
+ * 盲区 6 例（含恢复那 1 例）全部 fail-open 放行，不得把异常抛给 Filter 调用方。</p>
+ *
+ * <p><b>与 1.2.25 的差异</b>：数组切片（{@code arr[1:2]}）在 1.2.25 解析失败，
+ * 1.2.28 已可解析，因此该行从盲区移入成功清单。矩阵中的其余形态在本次升级中
+ * 结论不变；{@code FETCH FIRST} 缺 {@code ONLY}、{@code UPDATE ONLY} 等仍是盲区。</p>
  *
  * <p><b>与需求 §3.1 的一处差异</b>：需求把「FETCH FIRST」列为可解析，实测
  * Druid 1.2.25 要求 {@code FETCH FIRST n ROWS ONLY}——缺 {@code ONLY} 解析失败。
@@ -40,7 +50,7 @@ class PostgresParseMatrixTest {
 
     private static final DbType PG = DbType.postgresql;
 
-    /** 30 例：PG 常见语法，Druid 1.2.25 可直接解析。 */
+    /** 31 例：PG 常见语法，Druid 1.2.28 可直接解析。 */
     private static final List<Row> PARSED_ROWS = Collections.unmodifiableList(Arrays.asList(
             new Row("update-from", "UPDATE t SET a = s.b FROM s WHERE s.id = t.id", Outcome.PARSED),
             new Row("update-from-subquery", "UPDATE t SET a = q.b FROM (SELECT b FROM s) q WHERE q.id = t.id", Outcome.PARSED),
@@ -71,17 +81,17 @@ class PostgresParseMatrixTest {
             new Row("nulls-last", "SELECT id FROM t ORDER BY id DESC NULLS LAST", Outcome.PARSED),
             new Row("limit-all", "SELECT id FROM t LIMIT ALL", Outcome.PARSED),
             new Row("insert-default-values", "INSERT INTO t DEFAULT VALUES", Outcome.PARSED),
-            new Row("values-list", "VALUES (1, 'a'), (2, 'b')", Outcome.PARSED)));
+            new Row("values-list", "VALUES (1, 'a'), (2, 'b')", Outcome.PARSED),
+            new Row("array-slice", "SELECT arr[1:2] FROM t", Outcome.PARSED)));
 
     /**
-     * 7 例已知盲区（需求 §3.1 的失败清单）：解析失败或只能靠 RETURNING 剥离恢复。
+     * 6 例已知盲区（需求 §3.1 的失败清单）：解析失败或只能靠 RETURNING 剥离恢复。
      *
      * <p>这份清单同时是文档「已知盲区」章节的唯一来源——文档必须逐条对应，
      * 因此新增一条盲区必须先改这里。</p>
      */
     private static final List<Row> BLIND_SPOT_ROWS = Collections.unmodifiableList(Arrays.asList(
             new Row("cross-join-lateral-function", "SELECT * FROM a CROSS JOIN LATERAL json_to_recordset('') AS x", Outcome.FAILED),
-            new Row("array-slice", "SELECT arr[1:2] FROM t", Outcome.FAILED),
             new Row("cte-delete-returning", "WITH x AS (DELETE FROM t RETURNING id) SELECT * FROM x", Outcome.FAILED),
             new Row("delete-returning-columns", "DELETE FROM t WHERE id = 1 RETURNING id", Outcome.RECOVERED),
             new Row("at-time-zone", "SELECT ts AT TIME ZONE 'UTC' FROM t", Outcome.FAILED),
@@ -141,15 +151,15 @@ class PostgresParseMatrixTest {
     // ---------- 矩阵规模与边界 ----------
 
     @Test
-    void matrixHasThirtyParsedRowsAndSevenBlindSpots() {
+    void matrixHasThirtyOneParsedRowsAndSixBlindSpots() {
         List<Row> rows = new ArrayList<Row>();
         matrix().forEach(rows::add);
 
         assertThat(rows).as("矩阵规模固定为 37 例").hasSize(37);
-        assertThat(count(rows, Outcome.PARSED)).as("直接解析成功").isEqualTo(30);
+        assertThat(count(rows, Outcome.PARSED)).as("直接解析成功").isEqualTo(31);
         assertThat(count(rows, Outcome.RECOVERED)).as("剥离恢复").isEqualTo(1);
-        assertThat(count(rows, Outcome.FAILED)).as("解析失败").isEqualTo(6);
-        assertThat(BLIND_SPOT_ROWS).as("已知盲区清单（含恢复那 1 例）").hasSize(7);
+        assertThat(count(rows, Outcome.FAILED)).as("解析失败").isEqualTo(5);
+        assertThat(BLIND_SPOT_ROWS).as("已知盲区清单（含恢复那 1 例）").hasSize(6);
     }
 
     /** 盲区清单与矩阵的失败行必须一一对应，防止某行被悄悄移出盲区清单。 */
@@ -168,12 +178,57 @@ class PostgresParseMatrixTest {
         assertThat(nonParsed).as("矩阵中非直接解析的行必须全部登记为盲区").containsExactlyInAnyOrderElementsOf(registry);
     }
 
-    /** 边界：普通下标可解析，失败的只是切片形态。 */
+    /** 边界：普通下标与数组切片在 1.2.28 都可解析（切片在 1.2.25 是盲区）。 */
     @Test
-    void plainArraySubscriptParses() throws Exception {
-        SqlParser.ParseResult pr = SqlParser.parse("SELECT arr[1] FROM t", PG);
-        assertThat(pr.getStatements()).hasSize(1);
-        assertThat(pr.isRecovered()).isFalse();
+    void plainArraySubscriptAndSliceParse() throws Exception {
+        assertThat(SqlParser.parse("SELECT arr[1] FROM t", PG).getStatements()).hasSize(1);
+        SqlParser.ParseResult slice = SqlParser.parse("SELECT arr[1:2] FROM t", PG);
+        assertThat(slice.getStatements()).hasSize(1);
+        assertThat(slice.isRecovered()).isFalse();
+    }
+
+    /**
+     * 1.2.28 新可解析的形态会从「解析失败 fail-open」进入规则评估路径。
+     * 必须证明它们不会带来新的规则命中——否则升级本身就是一次静默的判定口径变化。
+     */
+    @Test
+    void newlyParseableFormsDoNotAddRuleHits() throws Exception {
+        assertRuleHarnessDetectsKnownViolation();
+        List<String> sqls = Arrays.asList(
+                "SELECT arr[1:2] FROM t",
+                "DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = 1");
+        for (String sql : sqls) {
+            List<SQLStatement> statements = SqlParser.parseStatements(sql, PG);
+            assertThat(statements).as("形态必须真的解析出语句: %s", sql).isNotEmpty();
+            for (SQLStatement stmt : statements) {
+                for (WhaleRule rule : WhaleRules.defaults()) {
+                    assertThat(rule.check(stmt, PG, warnCfg(rule.id())))
+                            .as("%s 在 1.2.28 新可解析形态上不应新增命中: %s", rule.id(), sql)
+                            .isEmpty();
+                }
+            }
+        }
+    }
+
+    /**
+     * 对照断言：同一套 warnCfg + 规则集合必须命中 {@code SELECT *} 对应的具体规则，
+     * 否则上面的「无新增命中」可被该规则未进入评估路径的事实掩盖。
+     */
+    private static void assertRuleHarnessDetectsKnownViolation() throws Exception {
+        List<String> hitIds = new ArrayList<String>();
+        for (SQLStatement stmt : SqlParser.parseStatements("SELECT * FROM t", PG)) {
+            for (WhaleRule rule : WhaleRules.defaults()) {
+                if (!rule.check(stmt, PG, warnCfg(rule.id())).isEmpty()) {
+                    hitIds.add(rule.id());
+                }
+            }
+        }
+        assertThat(hitIds).as("对照组 SELECT * 必须命中 WH002").contains(Whale002BareSelectStar.ID);
+    }
+
+    private static RuleConfig warnCfg(String ruleId) {
+        return new RuleConfig(ruleId, ViolationLevel.WARN, false, true,
+                Collections.<String>emptySet(), Collections.<String, String>emptyMap());
     }
 
     /** 边界：CTE 内的 DELETE + RETURNING * 可解析，失败的只是列清单形态。 */
@@ -193,11 +248,11 @@ class PostgresParseMatrixTest {
         assertThat(pr.isRecovered()).isFalse();
     }
 
-    /** 边界：FETCH FIRST 缺 ONLY 是盲区（矩阵 37 例之外补充固化的一形态）。 */
+    /** 边界：FETCH FIRST 缺 ONLY 是盲区（矩阵 37 例之外补充固化的一形态，1.2.28 仍如此）。 */
     @Test
     void fetchFirstWithoutOnlyIsBlindSpot() {
         assertThatThrownBy(() -> SqlParser.parse("SELECT id FROM t FETCH FIRST 5 ROWS", PG))
-                .as("Druid 1.2.25 要求 FETCH FIRST n ROWS ONLY，缺 ONLY 解析失败")
+                .as("Druid 1.2.28 仍要求 FETCH FIRST n ROWS ONLY，缺 ONLY 解析失败")
                 .isInstanceOf(Exception.class);
     }
 

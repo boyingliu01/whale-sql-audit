@@ -15,6 +15,7 @@ import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.cache.TemplateCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.config.AttributionConfig;
+import io.github.boyingliu01.whaleaudit.config.DruidVersionGuard;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.explain.ExplainSidecar;
 import io.github.boyingliu01.whaleaudit.explain.PlanCollectorFactory;
@@ -45,7 +46,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 /**
  * whaleAudit 核心 Filter：在 Druid filter 链中对程序侧 SQL 做 AST 级规范审计。
  *
- * <p><b>回调覆盖（设计 §3.1 矩阵，签名以 druid 1.2.25 真实 API 为准）</b>：
+ * <p><b>回调覆盖（设计 §3.1 矩阵，签名以 druid 1.2.28 真实 API 为准）</b>：
  * ul>
  *   <li>PreparedStatement 创建 → {@code connection_prepareStatement}（全部重载）</li>
  *   <li>CallableStatement 创建 → {@code connection_prepareCall}（全部重载）</li>
@@ -97,6 +98,9 @@ public class WhaleAuditFilter extends FilterAdapter {
     /** RETURNING 剥离恢复 WARN 每实例仅打印一次（issue #12 观测降噪） */
     private final AtomicBoolean returningRecoveryLogged = new AtomicBoolean(false);
 
+    /** Druid 版本下限 WARN 每实例仅打印一次；热加载首次启用审计时补打。 */
+    private final AtomicBoolean druidVersionWarned = new AtomicBoolean(false);
+
     private volatile RuleConfigLoader loader;
     private volatile TemplateCache templateCache;
     private volatile NegativeCache negativeCache;
@@ -141,6 +145,11 @@ public class WhaleAuditFilter extends FilterAdapter {
     /** 计划证据只读查询（供 WH009 取证据）；未装配时为 {@link PlanEvidenceQuery#none()}。 */
     private volatile PlanEvidenceQuery planEvidenceQuery = PlanEvidenceQuery.none();
     private volatile ScheduledExecutorService scheduler;
+    /**
+     * 运行时 Druid 版本；测试通过反射注入低版本以覆盖告警路径。
+     * 字段名/语义与 {@code VERSION.getVersionNumber()} 的绑定被集成测试锁死，
+     * 改名或换来源都会让测试失败，不是可随意重构的实现细节。
+     */
     private volatile String druidVersion = VERSION.getVersionNumber();
     /** 周期汇总日志任务是否已调度（F5 开关观测口） */
     private volatile boolean summaryLogScheduled;
@@ -193,6 +202,7 @@ public class WhaleAuditFilter extends FilterAdapter {
 
             initScheduler(ac);
             initSidecars(ac, dataSource, jdbcParams, dsId);
+            warnIfDruidTooOld(ac);
 
             LOG.info("whaleAudit filter 初始化完成: {}", ac);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：初始化失败也绝不打断连接池
@@ -217,6 +227,24 @@ public class WhaleAuditFilter extends FilterAdapter {
             if (LOG.isInfoEnabled()) {
                 LOG.info("whaleAudit 治理 JMX 注册成功: {}", governanceController.getObjectName());
             }
+        }
+    }
+
+    /**
+     * 版本下限只告警不抛出：审计不可因依赖版本打断连接池。关闭态不提示。
+     *
+     * <p>init 与热加载都会调用：只配在 init 时检查的话，「启动时关闭、运行期
+     * 再打开审计」的部署会绕过下限提示，L2 兜底的 ≤5% 承诺就成了无提示的空头支票。
+     * 每实例只告警一次，避免 30s 周期复查刷屏。WARN 关闭期间不置位去重标记，
+     * 因此重新打开日志级别后的补打时机是下一次 init/reload，而不是级别变化事件本身。</p>
+     */
+    private void warnIfDruidTooOld(AuditConfig ac) {
+        if (!ac.isEnabled() || druidVersionWarned.get() || !LOG.isWarnEnabled()) {
+            return;
+        }
+        String warning = DruidVersionGuard.warning(druidVersion);
+        if (warning != null && druidVersionWarned.compareAndSet(false, true)) {
+            LOG.warn(warning);
         }
     }
 
@@ -454,6 +482,7 @@ public class WhaleAuditFilter extends FilterAdapter {
         }
         String before = configSignature();
         if (loader.reload()) {
+            warnIfDruidTooOld(loader.current().getAuditConfig());
             String after = configSignature();
             if (!after.equals(before)) {
                 templateCache.clear();
@@ -491,7 +520,7 @@ public class WhaleAuditFilter extends FilterAdapter {
     }
 
     // ------------------------------------------------------------------
-    // 回调覆盖（签名 = druid 1.2.25 Filter 接口真实方法）
+    // 回调覆盖（签名 = druid 1.2.28 Filter 接口真实方法）
     // ------------------------------------------------------------------
 
     // ---- 物理建连：首连触发 dbType 探测（设计 §5，每数据源仅一次） ----

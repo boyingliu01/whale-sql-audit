@@ -1,0 +1,1727 @@
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 8 threads, will synchronize iterations
+# Benchmark mode: Throughput, ops/time
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.CacheContentionBenchmark.getHit
+
+# Run progress: 0.00% complete, ETA 00:06:56
+# Fork: 1 of 1
+# Warmup Iteration   1: 12512.209 ops/ms
+# Warmup Iteration   2: 12001.974 ops/ms
+# Warmup Iteration   3: 12881.787 ops/ms
+Iteration   1: 12804.991 ops/ms
+Iteration   2: 12781.534 ops/ms
+Iteration   3: 12762.240 ops/ms
+Iteration   4: 12425.736 ops/ms
+Iteration   5: 13188.556 ops/ms
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.CacheContentionBenchmark.getHit":
+  12792.612 ±(99.9%) 1041.399 ops/ms [Average]
+  (min, avg, max) = (12425.736, 12792.612, 13188.556), stdev = 270.448
+  CI (99.9%): [11751.213, 13834.010] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 8 threads, will synchronize iterations
+# Benchmark mode: Throughput, ops/time
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.CacheContentionBenchmark.getOrLoadHit
+
+# Run progress: 1.92% complete, ETA 00:06:59
+# Fork: 1 of 1
+# Warmup Iteration   1: 11694.403 ops/ms
+# Warmup Iteration   2: 13356.729 ops/ms
+# Warmup Iteration   3: 13748.866 ops/ms
+Iteration   1: 12057.627 ops/ms
+Iteration   2: 9722.187 ops/ms
+Iteration   3: 9428.241 ops/ms
+Iteration   4: 9360.809 ops/ms
+Iteration   5: 11031.420 ops/ms
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.CacheContentionBenchmark.getOrLoadHit":
+  10320.057 ±(99.9%) 4555.381 ops/ms [Average]
+  (min, avg, max) = (9360.809, 10320.057, 12057.627), stdev = 1183.018
+  CI (99.9%): [5764.676, 14875.438] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.CacheBenchmark.getHit
+
+# Run progress: 3.85% complete, ETA 00:06:51
+# Fork: 1 of 1
+# Warmup Iteration   1: 19.252 ns/op
+# Warmup Iteration   2: 18.918 ns/op
+# Warmup Iteration   3: 19.323 ns/op
+Iteration   1: 18.774 ns/op
+Iteration   2: 18.773 ns/op
+Iteration   3: 19.349 ns/op
+Iteration   4: 19.426 ns/op
+Iteration   5: 18.736 ns/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.CacheBenchmark.getHit":
+  19.012 ±(99.9%) 1.326 ns/op [Average]
+  (min, avg, max) = (18.736, 19.012, 19.426), stdev = 0.344
+  CI (99.9%): [17.685, 20.338] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.CacheBenchmark.getOrLoadHit
+
+# Run progress: 5.77% complete, ETA 00:06:42
+# Fork: 1 of 1
+# Warmup Iteration   1: 27.920 ns/op
+# Warmup Iteration   2: 22.347 ns/op
+# Warmup Iteration   3: 19.955 ns/op
+Iteration   1: 19.381 ns/op
+Iteration   2: 19.543 ns/op
+Iteration   3: 19.854 ns/op
+Iteration   4: 20.297 ns/op
+Iteration   5: 21.243 ns/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.CacheBenchmark.getOrLoadHit":
+  20.064 ±(99.9%) 2.872 ns/op [Average]
+  (min, avg, max) = (19.381, 20.064, 21.243), stdev = 0.746
+  CI (99.9%): [17.192, 22.936] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery
+# Parameters: (mode = baseline)
+
+# Run progress: 7.69% complete, ETA 00:06:34
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:44:22.175 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+2.170 us/op
+# Warmup Iteration   2: 0.683 us/op
+# Warmup Iteration   3: 0.676 us/op
+Iteration   1: 0.679 us/op
+Iteration   2: 0.691 us/op
+Iteration   3: 0.678 us/op
+Iteration   4: 0.641 us/op
+Iteration   5: 0.659 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery":
+  0.670 ±(99.9%) 0.076 us/op [Average]
+  (min, avg, max) = (0.641, 0.670, 0.691), stdev = 0.020
+  CI (99.9%): [0.593, 0.746] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery
+# Parameters: (mode = disabled)
+
+# Run progress: 9.62% complete, ETA 00:06:29
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:44:30.690 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.693 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:30.715 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+14:44:30.815 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+1.393 us/op
+# Warmup Iteration   2: 0.778 us/op
+# Warmup Iteration   3: 0.789 us/op
+Iteration   1: 0.783 us/op
+Iteration   2: 0.815 us/op
+Iteration   3: 0.796 us/op
+Iteration   4: 0.776 us/op
+Iteration   5: 0.753 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery":
+  0.785 ±(99.9%) 0.089 us/op [Average]
+  (min, avg, max) = (0.753, 0.785, 0.815), stdev = 0.023
+  CI (99.9%): [0.696, 0.874] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery
+# Parameters: (mode = prod-shadow)
+
+# Run progress: 11.54% complete, ETA 00:06:22
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:44:39.251 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.255 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:44:39.270 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+14:44:39.367 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+302.431 us/op
+# Warmup Iteration   2: 194.070 us/op
+# Warmup Iteration   3: 114.032 us/op
+Iteration   1: 107.990 us/op
+Iteration   2: 106.022 us/op
+Iteration   3: 105.021 us/op
+Iteration   4: 109.619 us/op
+Iteration   5: 105.206 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery":
+  106.772 ±(99.9%) 7.620 us/op [Average]
+  (min, avg, max) = (105.021, 106.772, 109.619), stdev = 1.979
+  CI (99.9%): [99.151, 114.392] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery
+# Parameters: (mode = dev)
+
+# Run progress: 13.46% complete, ETA 00:06:17
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:44:47.988 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+14:44:48.089 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+279.392 us/op
+# Warmup Iteration   2: 161.625 us/op
+# Warmup Iteration   3: 112.903 us/op
+Iteration   1: 104.243 us/op
+Iteration   2: 106.676 us/op
+Iteration   3: 101.350 us/op
+Iteration   4: 106.215 us/op
+Iteration   5: 121.471 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.executeQuery":
+  107.991 ±(99.9%) 30.120 us/op [Average]
+  (min, avg, max) = (101.350, 107.991, 121.471), stdev = 7.822
+  CI (99.9%): [77.871, 138.112] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement
+# Parameters: (mode = baseline)
+
+# Run progress: 15.38% complete, ETA 00:06:10
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:44:56.878 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+0.202 us/op
+# Warmup Iteration   2: 0.147 us/op
+# Warmup Iteration   3: 0.174 us/op
+Iteration   1: 0.134 us/op
+Iteration   2: 0.133 us/op
+Iteration   3: 0.135 us/op
+Iteration   4: 0.139 us/op
+Iteration   5: 0.142 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement":
+  0.137 ±(99.9%) 0.014 us/op [Average]
+  (min, avg, max) = (0.133, 0.137, 0.142), stdev = 0.004
+  CI (99.9%): [0.123, 0.150] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement
+# Parameters: (mode = disabled)
+
+# Run progress: 17.31% complete, ETA 00:06:03
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:45:05.572 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.578 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.578 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.578 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.578 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.578 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.579 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.579 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.579 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:05.598 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+14:45:05.730 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+0.395 us/op
+# Warmup Iteration   2: 0.191 us/op
+# Warmup Iteration   3: 0.180 us/op
+Iteration   1: 0.176 us/op
+Iteration   2: 0.177 us/op
+Iteration   3: 0.176 us/op
+Iteration   4: 0.186 us/op
+Iteration   5: 0.175 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement":
+  0.178 ±(99.9%) 0.017 us/op [Average]
+  (min, avg, max) = (0.175, 0.178, 0.186), stdev = 0.004
+  CI (99.9%): [0.161, 0.195] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement
+# Parameters: (mode = prod-shadow)
+
+# Run progress: 19.23% complete, ETA 00:05:56
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:45:14.178 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.181 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.182 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+14:45:14.197 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+14:45:14.305 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+291.432 us/op
+# Warmup Iteration   2: 184.652 us/op
+# Warmup Iteration   3: 127.797 us/op
+Iteration   1: 113.778 us/op
+Iteration   2: 112.607 us/op
+Iteration   3: 113.483 us/op
+Iteration   4: 112.372 us/op
+Iteration   5: 111.071 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement":
+  112.662 ±(99.9%) 4.101 us/op [Average]
+  (min, avg, max) = (111.071, 112.662, 113.778), stdev = 1.065
+  CI (99.9%): [108.561, 116.763] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement
+# Parameters: (mode = dev)
+
+# Run progress: 21.15% complete, ETA 00:05:49
+# Fork: 1 of 1
+# Warmup Iteration   1: 14:45:22.990 ERROR c.alibaba.druid.pool.DruidDataSource - testWhileIdle is true, validationQuery not set
+14:45:23.109 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+275.449 us/op
+# Warmup Iteration   2: 164.704 us/op
+# Warmup Iteration   3: 110.811 us/op
+Iteration   1: 116.600 us/op
+Iteration   2: 124.261 us/op
+Iteration   3: 109.833 us/op
+Iteration   4: 112.180 us/op
+Iteration   5: 106.791 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FilterOverheadBenchmark.prepareStatement":
+  113.933 ±(99.9%) 26.165 us/op [Average]
+  (min, avg, max) = (106.791, 113.933, 124.261), stdev = 6.795
+  CI (99.9%): [87.768, 140.098] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = mysql, shape = simple)
+
+# Run progress: 23.08% complete, ETA 00:05:41
+# Fork: 1 of 1
+# Warmup Iteration   1: 126.586 us/op
+# Warmup Iteration   2: 83.012 us/op
+# Warmup Iteration   3: 85.178 us/op
+Iteration   1: 84.482 us/op
+Iteration   2: 83.971 us/op
+Iteration   3: 87.452 us/op
+Iteration   4: 85.593 us/op
+Iteration   5: 84.095 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  85.119 ±(99.9%) 5.594 us/op [Average]
+  (min, avg, max) = (83.971, 85.119, 87.452), stdev = 1.453
+  CI (99.9%): [79.525, 90.713] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = mysql, shape = join)
+
+# Run progress: 25.00% complete, ETA 00:05:32
+# Fork: 1 of 1
+# Warmup Iteration   1: 148.874 us/op
+# Warmup Iteration   2: 83.025 us/op
+# Warmup Iteration   3: 84.685 us/op
+Iteration   1: 87.720 us/op
+Iteration   2: 87.632 us/op
+Iteration   3: 84.783 us/op
+Iteration   4: 83.868 us/op
+Iteration   5: 85.934 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  85.987 ±(99.9%) 6.572 us/op [Average]
+  (min, avg, max) = (83.868, 85.987, 87.720), stdev = 1.707
+  CI (99.9%): [79.415, 92.560] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = mysql, shape = insert)
+
+# Run progress: 26.92% complete, ETA 00:05:22
+# Fork: 1 of 1
+# Warmup Iteration   1: 128.296 us/op
+# Warmup Iteration   2: 87.146 us/op
+# Warmup Iteration   3: 84.035 us/op
+Iteration   1: 83.811 us/op
+Iteration   2: 83.480 us/op
+Iteration   3: 84.911 us/op
+Iteration   4: 83.405 us/op
+Iteration   5: 85.457 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  84.213 ±(99.9%) 3.543 us/op [Average]
+  (min, avg, max) = (83.405, 84.213, 85.457), stdev = 0.920
+  CI (99.9%): [80.670, 87.756] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = mysql, shape = subquery)
+
+# Run progress: 28.85% complete, ETA 00:05:13
+# Fork: 1 of 1
+# Warmup Iteration   1: 136.532 us/op
+# Warmup Iteration   2: 83.124 us/op
+# Warmup Iteration   3: 83.154 us/op
+Iteration   1: 84.022 us/op
+Iteration   2: 84.925 us/op
+Iteration   3: 95.141 us/op
+Iteration   4: 99.079 us/op
+Iteration   5: 82.567 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  89.147 ±(99.9%) 28.685 us/op [Average]
+  (min, avg, max) = (82.567, 89.147, 99.079), stdev = 7.449
+  CI (99.9%): [60.462, 117.832] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = postgresql, shape = simple)
+
+# Run progress: 30.77% complete, ETA 00:05:04
+# Fork: 1 of 1
+# Warmup Iteration   1: 60.269 us/op
+# Warmup Iteration   2: 28.284 us/op
+# Warmup Iteration   3: 28.139 us/op
+Iteration   1: 27.733 us/op
+Iteration   2: 28.259 us/op
+Iteration   3: 27.708 us/op
+Iteration   4: 28.192 us/op
+Iteration   5: 28.378 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  28.054 ±(99.9%) 1.201 us/op [Average]
+  (min, avg, max) = (27.708, 28.054, 28.378), stdev = 0.312
+  CI (99.9%): [26.853, 29.255] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = postgresql, shape = join)
+
+# Run progress: 32.69% complete, ETA 00:04:55
+# Fork: 1 of 1
+# Warmup Iteration   1: 42.545 us/op
+# Warmup Iteration   2: 28.675 us/op
+# Warmup Iteration   3: 28.284 us/op
+Iteration   1: 27.989 us/op
+Iteration   2: 28.236 us/op
+Iteration   3: 27.906 us/op
+Iteration   4: 27.861 us/op
+Iteration   5: 27.730 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  27.944 ±(99.9%) 0.724 us/op [Average]
+  (min, avg, max) = (27.730, 27.944, 28.236), stdev = 0.188
+  CI (99.9%): [27.221, 28.668] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = postgresql, shape = insert)
+
+# Run progress: 34.62% complete, ETA 00:04:46
+# Fork: 1 of 1
+# Warmup Iteration   1: 42.813 us/op
+# Warmup Iteration   2: 28.083 us/op
+# Warmup Iteration   3: 27.269 us/op
+Iteration   1: 26.956 us/op
+Iteration   2: 27.562 us/op
+Iteration   3: 27.746 us/op
+Iteration   4: 27.829 us/op
+Iteration   5: 27.095 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  27.438 ±(99.9%) 1.507 us/op [Average]
+  (min, avg, max) = (26.956, 27.438, 27.829), stdev = 0.391
+  CI (99.9%): [25.931, 28.945] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf
+# Parameters: (dialect = postgresql, shape = subquery)
+
+# Run progress: 36.54% complete, ETA 00:04:37
+# Fork: 1 of 1
+# Warmup Iteration   1: 45.360 us/op
+# Warmup Iteration   2: 27.485 us/op
+# Warmup Iteration   3: 27.960 us/op
+Iteration   1: 28.118 us/op
+Iteration   2: 27.797 us/op
+Iteration   3: 27.444 us/op
+Iteration   4: 27.368 us/op
+Iteration   5: 28.220 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.dialectOf":
+  27.789 ±(99.9%) 1.479 us/op [Average]
+  (min, avg, max) = (27.368, 27.789, 28.220), stdev = 0.384
+  CI (99.9%): [26.310, 29.268] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = mysql, shape = simple)
+
+# Run progress: 38.46% complete, ETA 00:04:28
+# Fork: 1 of 1
+# Warmup Iteration   1: 245.054 us/op
+# Warmup Iteration   2: 114.328 us/op
+# Warmup Iteration   3: 102.829 us/op
+Iteration   1: 102.428 us/op
+Iteration   2: 100.339 us/op
+Iteration   3: 102.457 us/op
+Iteration   4: 102.170 us/op
+Iteration   5: 103.004 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  102.080 ±(99.9%) 3.925 us/op [Average]
+  (min, avg, max) = (100.339, 102.080, 103.004), stdev = 1.019
+  CI (99.9%): [98.155, 106.005] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = mysql, shape = join)
+
+# Run progress: 40.38% complete, ETA 00:04:20
+# Fork: 1 of 1
+# Warmup Iteration   1: 334.322 us/op
+# Warmup Iteration   2: 144.255 us/op
+# Warmup Iteration   3: 107.080 us/op
+Iteration   1: 105.251 us/op
+Iteration   2: 106.810 us/op
+Iteration   3: 106.051 us/op
+Iteration   4: 105.411 us/op
+Iteration   5: 106.460 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  105.996 ±(99.9%) 2.567 us/op [Average]
+  (min, avg, max) = (105.251, 105.996, 106.810), stdev = 0.667
+  CI (99.9%): [103.430, 108.563] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = mysql, shape = insert)
+
+# Run progress: 42.31% complete, ETA 00:04:11
+# Fork: 1 of 1
+# Warmup Iteration   1: 246.392 us/op
+# Warmup Iteration   2: 109.280 us/op
+# Warmup Iteration   3: 95.105 us/op
+Iteration   1: 97.992 us/op
+Iteration   2: 96.924 us/op
+Iteration   3: 99.300 us/op
+Iteration   4: 102.065 us/op
+Iteration   5: 96.025 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  98.461 ±(99.9%) 9.074 us/op [Average]
+  (min, avg, max) = (96.025, 98.461, 102.065), stdev = 2.357
+  CI (99.9%): [89.387, 107.536] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = mysql, shape = subquery)
+
+# Run progress: 44.23% complete, ETA 00:04:03
+# Fork: 1 of 1
+# Warmup Iteration   1: 255.392 us/op
+# Warmup Iteration   2: 116.895 us/op
+# Warmup Iteration   3: 112.289 us/op
+Iteration   1: 105.320 us/op
+Iteration   2: 108.934 us/op
+Iteration   3: 103.598 us/op
+Iteration   4: 111.951 us/op
+Iteration   5: 107.583 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  107.477 ±(99.9%) 12.456 us/op [Average]
+  (min, avg, max) = (103.598, 107.477, 111.951), stdev = 3.235
+  CI (99.9%): [95.022, 119.933] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = postgresql, shape = simple)
+
+# Run progress: 46.15% complete, ETA 00:03:54
+# Fork: 1 of 1
+# Warmup Iteration   1: 131.934 us/op
+# Warmup Iteration   2: 39.317 us/op
+# Warmup Iteration   3: 37.989 us/op
+Iteration   1: 36.151 us/op
+Iteration   2: 37.662 us/op
+Iteration   3: 36.623 us/op
+Iteration   4: 37.070 us/op
+Iteration   5: 36.625 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  36.826 ±(99.9%) 2.192 us/op [Average]
+  (min, avg, max) = (36.151, 36.826, 37.662), stdev = 0.569
+  CI (99.9%): [34.634, 39.018] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = postgresql, shape = join)
+
+# Run progress: 48.08% complete, ETA 00:03:45
+# Fork: 1 of 1
+# Warmup Iteration   1: 151.569 us/op
+# Warmup Iteration   2: 48.939 us/op
+# Warmup Iteration   3: 41.675 us/op
+Iteration   1: 41.610 us/op
+Iteration   2: 42.122 us/op
+Iteration   3: 41.896 us/op
+Iteration   4: 41.250 us/op
+Iteration   5: 41.112 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  41.598 ±(99.9%) 1.634 us/op [Average]
+  (min, avg, max) = (41.112, 41.598, 42.122), stdev = 0.424
+  CI (99.9%): [39.964, 43.232] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = postgresql, shape = insert)
+
+# Run progress: 50.00% complete, ETA 00:03:37
+# Fork: 1 of 1
+# Warmup Iteration   1: 109.831 us/op
+# Warmup Iteration   2: 37.755 us/op
+# Warmup Iteration   3: 37.443 us/op
+Iteration   1: 37.997 us/op
+Iteration   2: 37.638 us/op
+Iteration   3: 37.508 us/op
+Iteration   4: 37.766 us/op
+Iteration   5: 37.351 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  37.652 ±(99.9%) 0.951 us/op [Average]
+  (min, avg, max) = (37.351, 37.652, 37.997), stdev = 0.247
+  CI (99.9%): [36.701, 38.603] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString
+# Parameters: (dialect = postgresql, shape = subquery)
+
+# Run progress: 51.92% complete, ETA 00:03:28
+# Fork: 1 of 1
+# Warmup Iteration   1: 145.538 us/op
+# Warmup Iteration   2: 49.445 us/op
+# Warmup Iteration   3: 42.993 us/op
+Iteration   1: 42.950 us/op
+Iteration   2: 42.588 us/op
+Iteration   3: 42.245 us/op
+Iteration   4: 42.451 us/op
+Iteration   5: 42.909 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parameterizeString":
+  42.629 ±(99.9%) 1.160 us/op [Average]
+  (min, avg, max) = (42.245, 42.629, 42.950), stdev = 0.301
+  CI (99.9%): [41.469, 43.788] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = mysql, shape = simple)
+
+# Run progress: 53.85% complete, ETA 00:03:20
+# Fork: 1 of 1
+# Warmup Iteration   1: 328.190 us/op
+# Warmup Iteration   2: 118.733 us/op
+# Warmup Iteration   3: 99.421 us/op
+Iteration   1: 97.889 us/op
+Iteration   2: 99.518 us/op
+Iteration   3: 99.784 us/op
+Iteration   4: 101.604 us/op
+Iteration   5: 99.387 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  99.636 ±(99.9%) 5.104 us/op [Average]
+  (min, avg, max) = (97.889, 99.636, 101.604), stdev = 1.325
+  CI (99.9%): [94.533, 104.740] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = mysql, shape = join)
+
+# Run progress: 55.77% complete, ETA 00:03:11
+# Fork: 1 of 1
+# Warmup Iteration   1: 342.735 us/op
+# Warmup Iteration   2: 125.829 us/op
+# Warmup Iteration   3: 105.728 us/op
+Iteration   1: 106.298 us/op
+Iteration   2: 102.615 us/op
+Iteration   3: 105.187 us/op
+Iteration   4: 103.623 us/op
+Iteration   5: 105.124 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  104.569 ±(99.9%) 5.578 us/op [Average]
+  (min, avg, max) = (102.615, 104.569, 106.298), stdev = 1.449
+  CI (99.9%): [98.992, 110.147] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = mysql, shape = insert)
+
+# Run progress: 57.69% complete, ETA 00:03:03
+# Fork: 1 of 1
+# Warmup Iteration   1: 275.673 us/op
+# Warmup Iteration   2: 111.887 us/op
+# Warmup Iteration   3: 102.960 us/op
+Iteration   1: 101.448 us/op
+Iteration   2: 104.239 us/op
+Iteration   3: 103.613 us/op
+Iteration   4: 103.173 us/op
+Iteration   5: 102.123 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  102.919 ±(99.9%) 4.343 us/op [Average]
+  (min, avg, max) = (101.448, 102.919, 104.239), stdev = 1.128
+  CI (99.9%): [98.577, 107.262] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = mysql, shape = subquery)
+
+# Run progress: 59.62% complete, ETA 00:02:55
+# Fork: 1 of 1
+# Warmup Iteration   1: 351.059 us/op
+# Warmup Iteration   2: 125.310 us/op
+# Warmup Iteration   3: 107.108 us/op
+Iteration   1: 105.054 us/op
+Iteration   2: 105.636 us/op
+Iteration   3: 108.856 us/op
+Iteration   4: 105.955 us/op
+Iteration   5: 107.447 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  106.590 ±(99.9%) 5.948 us/op [Average]
+  (min, avg, max) = (105.054, 106.590, 108.856), stdev = 1.545
+  CI (99.9%): [100.642, 112.538] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = postgresql, shape = simple)
+
+# Run progress: 61.54% complete, ETA 00:02:46
+# Fork: 1 of 1
+# Warmup Iteration   1: 159.776 us/op
+# Warmup Iteration   2: 47.313 us/op
+# Warmup Iteration   3: 37.855 us/op
+Iteration   1: 39.075 us/op
+Iteration   2: 37.677 us/op
+Iteration   3: 37.418 us/op
+Iteration   4: 37.518 us/op
+Iteration   5: 37.764 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  37.890 ±(99.9%) 2.602 us/op [Average]
+  (min, avg, max) = (37.418, 37.890, 39.075), stdev = 0.676
+  CI (99.9%): [35.289, 40.492] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = postgresql, shape = join)
+
+# Run progress: 63.46% complete, ETA 00:02:38
+# Fork: 1 of 1
+# Warmup Iteration   1: 186.703 us/op
+# Warmup Iteration   2: 49.311 us/op
+# Warmup Iteration   3: 41.529 us/op
+Iteration   1: 41.829 us/op
+Iteration   2: 41.837 us/op
+Iteration   3: 42.558 us/op
+Iteration   4: 41.542 us/op
+Iteration   5: 41.005 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  41.754 ±(99.9%) 2.165 us/op [Average]
+  (min, avg, max) = (41.005, 41.754, 42.558), stdev = 0.562
+  CI (99.9%): [39.590, 43.919] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = postgresql, shape = insert)
+
+# Run progress: 65.38% complete, ETA 00:02:29
+# Fork: 1 of 1
+# Warmup Iteration   1: 127.825 us/op
+# Warmup Iteration   2: 39.088 us/op
+# Warmup Iteration   3: 37.849 us/op
+Iteration   1: 36.841 us/op
+Iteration   2: 37.512 us/op
+Iteration   3: 37.693 us/op
+Iteration   4: 38.367 us/op
+Iteration   5: 37.427 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  37.568 ±(99.9%) 2.114 us/op [Average]
+  (min, avg, max) = (36.841, 37.568, 38.367), stdev = 0.549
+  CI (99.9%): [35.454, 39.682] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize
+# Parameters: (dialect = postgresql, shape = subquery)
+
+# Run progress: 67.31% complete, ETA 00:02:21
+# Fork: 1 of 1
+# Warmup Iteration   1: 217.957 us/op
+# Warmup Iteration   2: 59.308 us/op
+# Warmup Iteration   3: 44.255 us/op
+Iteration   1: 45.335 us/op
+Iteration   2: 45.154 us/op
+Iteration   3: 44.328 us/op
+Iteration   4: 44.257 us/op
+Iteration   5: 45.276 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.parseAndParameterize":
+  44.870 ±(99.9%) 2.048 us/op [Average]
+  (min, avg, max) = (44.257, 44.870, 45.335), stdev = 0.532
+  CI (99.9%): [42.822, 46.918] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = mysql, shape = simple)
+
+# Run progress: 69.23% complete, ETA 00:02:13
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.496 us/op
+# Warmup Iteration   2: 0.379 us/op
+# Warmup Iteration   3: 0.377 us/op
+Iteration   1: 0.378 us/op
+Iteration   2: 0.372 us/op
+Iteration   3: 0.372 us/op
+Iteration   4: 0.373 us/op
+Iteration   5: 0.373 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.374 ±(99.9%) 0.009 us/op [Average]
+  (min, avg, max) = (0.372, 0.374, 0.378), stdev = 0.002
+  CI (99.9%): [0.364, 0.383] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = mysql, shape = join)
+
+# Run progress: 71.15% complete, ETA 00:02:04
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.547 us/op
+# Warmup Iteration   2: 0.409 us/op
+# Warmup Iteration   3: 0.409 us/op
+Iteration   1: 0.404 us/op
+Iteration   2: 0.407 us/op
+Iteration   3: 0.409 us/op
+Iteration   4: 0.405 us/op
+Iteration   5: 0.408 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.406 ±(99.9%) 0.009 us/op [Average]
+  (min, avg, max) = (0.404, 0.406, 0.409), stdev = 0.002
+  CI (99.9%): [0.398, 0.415] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = mysql, shape = insert)
+
+# Run progress: 73.08% complete, ETA 00:01:56
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.515 us/op
+# Warmup Iteration   2: 0.403 us/op
+# Warmup Iteration   3: 0.405 us/op
+Iteration   1: 0.396 us/op
+Iteration   2: 0.396 us/op
+Iteration   3: 0.406 us/op
+Iteration   4: 0.400 us/op
+Iteration   5: 0.399 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.400 ±(99.9%) 0.016 us/op [Average]
+  (min, avg, max) = (0.396, 0.400, 0.406), stdev = 0.004
+  CI (99.9%): [0.384, 0.415] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = mysql, shape = subquery)
+
+# Run progress: 75.00% complete, ETA 00:01:47
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.603 us/op
+# Warmup Iteration   2: 0.446 us/op
+# Warmup Iteration   3: 0.465 us/op
+Iteration   1: 0.438 us/op
+Iteration   2: 0.432 us/op
+Iteration   3: 0.430 us/op
+Iteration   4: 0.430 us/op
+Iteration   5: 0.425 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.431 ±(99.9%) 0.017 us/op [Average]
+  (min, avg, max) = (0.425, 0.431, 0.438), stdev = 0.005
+  CI (99.9%): [0.414, 0.448] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = postgresql, shape = simple)
+
+# Run progress: 76.92% complete, ETA 00:01:39
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.474 us/op
+# Warmup Iteration   2: 0.367 us/op
+# Warmup Iteration   3: 0.372 us/op
+Iteration   1: 0.373 us/op
+Iteration   2: 0.369 us/op
+Iteration   3: 0.369 us/op
+Iteration   4: 0.367 us/op
+Iteration   5: 0.370 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.369 ±(99.9%) 0.009 us/op [Average]
+  (min, avg, max) = (0.367, 0.369, 0.373), stdev = 0.002
+  CI (99.9%): [0.360, 0.379] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = postgresql, shape = join)
+
+# Run progress: 78.85% complete, ETA 00:01:31
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.571 us/op
+# Warmup Iteration   2: 0.421 us/op
+# Warmup Iteration   3: 0.408 us/op
+Iteration   1: 0.404 us/op
+Iteration   2: 0.406 us/op
+Iteration   3: 0.402 us/op
+Iteration   4: 0.404 us/op
+Iteration   5: 0.407 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.405 ±(99.9%) 0.007 us/op [Average]
+  (min, avg, max) = (0.402, 0.405, 0.407), stdev = 0.002
+  CI (99.9%): [0.398, 0.411] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = postgresql, shape = insert)
+
+# Run progress: 80.77% complete, ETA 00:01:22
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.513 us/op
+# Warmup Iteration   2: 0.405 us/op
+# Warmup Iteration   3: 0.404 us/op
+Iteration   1: 0.415 us/op
+Iteration   2: 0.405 us/op
+Iteration   3: 0.407 us/op
+Iteration   4: 0.402 us/op
+Iteration   5: 0.404 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.407 ±(99.9%) 0.019 us/op [Average]
+  (min, avg, max) = (0.402, 0.407, 0.415), stdev = 0.005
+  CI (99.9%): [0.387, 0.426] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex
+# Parameters: (dialect = postgresql, shape = subquery)
+
+# Run progress: 82.69% complete, ETA 00:01:14
+# Fork: 1 of 1
+# Warmup Iteration   1: 0.557 us/op
+# Warmup Iteration   2: 0.435 us/op
+# Warmup Iteration   3: 0.426 us/op
+Iteration   1: 0.435 us/op
+Iteration   2: 0.431 us/op
+Iteration   3: 0.428 us/op
+Iteration   4: 0.431 us/op
+Iteration   5: 0.429 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.FingerprintBenchmark.sha256Hex":
+  0.431 ±(99.9%) 0.011 us/op [Average]
+  (min, avg, max) = (0.428, 0.431, 0.435), stdev = 0.003
+  CI (99.9%): [0.420, 0.442] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = mysql, shape = simple)
+
+# Run progress: 84.62% complete, ETA 00:01:06
+# Fork: 1 of 1
+# Warmup Iteration   1: 16.704 us/op
+# Warmup Iteration   2: 7.037 us/op
+# Warmup Iteration   3: 6.899 us/op
+Iteration   1: 6.774 us/op
+Iteration   2: 6.802 us/op
+Iteration   3: 6.801 us/op
+Iteration   4: 6.799 us/op
+Iteration   5: 6.787 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  6.793 ±(99.9%) 0.046 us/op [Average]
+  (min, avg, max) = (6.774, 6.793, 6.802), stdev = 0.012
+  CI (99.9%): [6.746, 6.839] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = mysql, shape = join)
+
+# Run progress: 86.54% complete, ETA 00:00:58
+# Fork: 1 of 1
+# Warmup Iteration   1: 21.097 us/op
+# Warmup Iteration   2: 8.702 us/op
+# Warmup Iteration   3: 8.313 us/op
+Iteration   1: 8.129 us/op
+Iteration   2: 8.201 us/op
+Iteration   3: 8.014 us/op
+Iteration   4: 8.241 us/op
+Iteration   5: 8.037 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  8.124 ±(99.9%) 0.381 us/op [Average]
+  (min, avg, max) = (8.014, 8.124, 8.241), stdev = 0.099
+  CI (99.9%): [7.743, 8.506] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = mysql, shape = insert)
+
+# Run progress: 88.46% complete, ETA 00:00:49
+# Fork: 1 of 1
+# Warmup Iteration   1: 13.301 us/op
+# Warmup Iteration   2: 6.341 us/op
+# Warmup Iteration   3: 5.891 us/op
+Iteration   1: 6.027 us/op
+Iteration   2: 6.131 us/op
+Iteration   3: 6.008 us/op
+Iteration   4: 6.029 us/op
+Iteration   5: 6.168 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  6.072 ±(99.9%) 0.277 us/op [Average]
+  (min, avg, max) = (6.008, 6.072, 6.168), stdev = 0.072
+  CI (99.9%): [5.795, 6.350] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = mysql, shape = subquery)
+
+# Run progress: 90.38% complete, ETA 00:00:41
+# Fork: 1 of 1
+# Warmup Iteration   1: 21.614 us/op
+# Warmup Iteration   2: 8.833 us/op
+# Warmup Iteration   3: 8.405 us/op
+Iteration   1: 8.291 us/op
+Iteration   2: 8.510 us/op
+Iteration   3: 8.463 us/op
+Iteration   4: 8.548 us/op
+Iteration   5: 8.604 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  8.483 ±(99.9%) 0.459 us/op [Average]
+  (min, avg, max) = (8.291, 8.483, 8.604), stdev = 0.119
+  CI (99.9%): [8.024, 8.942] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = postgresql, shape = simple)
+
+# Run progress: 92.31% complete, ETA 00:00:33
+# Fork: 1 of 1
+# Warmup Iteration   1: 17.634 us/op
+# Warmup Iteration   2: 7.533 us/op
+# Warmup Iteration   3: 7.484 us/op
+Iteration   1: 7.586 us/op
+Iteration   2: 7.333 us/op
+Iteration   3: 7.091 us/op
+Iteration   4: 7.061 us/op
+Iteration   5: 7.168 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  7.248 ±(99.9%) 0.833 us/op [Average]
+  (min, avg, max) = (7.061, 7.248, 7.586), stdev = 0.216
+  CI (99.9%): [6.415, 8.081] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = postgresql, shape = join)
+
+# Run progress: 94.23% complete, ETA 00:00:24
+# Fork: 1 of 1
+# Warmup Iteration   1: 22.400 us/op
+# Warmup Iteration   2: 9.267 us/op
+# Warmup Iteration   3: 8.801 us/op
+Iteration   1: 8.810 us/op
+Iteration   2: 8.792 us/op
+Iteration   3: 8.747 us/op
+Iteration   4: 8.756 us/op
+Iteration   5: 8.805 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  8.782 ±(99.9%) 0.112 us/op [Average]
+  (min, avg, max) = (8.747, 8.782, 8.810), stdev = 0.029
+  CI (99.9%): [8.670, 8.894] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = postgresql, shape = insert)
+
+# Run progress: 96.15% complete, ETA 00:00:16
+# Fork: 1 of 1
+# Warmup Iteration   1: 14.894 us/op
+# Warmup Iteration   2: 7.478 us/op
+# Warmup Iteration   3: 7.177 us/op
+Iteration   1: 7.244 us/op
+Iteration   2: 7.303 us/op
+Iteration   3: 7.300 us/op
+Iteration   4: 7.399 us/op
+Iteration   5: 7.089 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  7.267 ±(99.9%) 0.439 us/op [Average]
+  (min, avg, max) = (7.089, 7.267, 7.399), stdev = 0.114
+  CI (99.9%): [6.828, 7.706] (assumes normal distribution)
+
+
+# JMH version: 1.37
+# VM version: JDK 21.0.12.1, OpenJDK 64-Bit Server VM, 21.0.12.1+1-1-22.04.4-Ubuntu
+# VM invoker: /home/bull/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64/bin/java
+# VM options: -Xms1g -Xmx1g
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 3 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse
+# Parameters: (dialect = postgresql, shape = subquery)
+
+# Run progress: 98.08% complete, ETA 00:00:08
+# Fork: 1 of 1
+# Warmup Iteration   1: 23.102 us/op
+# Warmup Iteration   2: 9.239 us/op
+# Warmup Iteration   3: 8.871 us/op
+Iteration   1: 8.854 us/op
+Iteration   2: 8.810 us/op
+Iteration   3: 8.942 us/op
+Iteration   4: 8.747 us/op
+Iteration   5: 8.833 us/op
+
+
+Result "io.github.boyingliu01.whaleaudit.bench.ParseBenchmark.parse":
+  8.837 ±(99.9%) 0.273 us/op [Average]
+  (min, avg, max) = (8.747, 8.837, 8.942), stdev = 0.071
+  CI (99.9%): [8.564, 9.111] (assumes normal distribution)
+
+
+# Run complete. Total time: 00:07:10
+
+REMEMBER: The numbers below are just data. To gain reusable insights, you need to follow up on
+why the numbers are the way they are. Use profilers (see -prof, -lprof), design factorial
+experiments, perform baseline and negative tests that provide experimental control, make sure
+the benchmarking environment is safe on JVM/OS/HW level, ask for reviews from the domain experts.
+Do not assume the numbers tell you what you want them to tell.
+
+NOTE: Current JVM experimentally supports Compiler Blackholes, and they are in use. Please exercise
+extra caution when trusting the results, look into the generated code to check the benchmark still
+works, and factor in a small probability of new VM bugs. Additionally, while comparisons between
+different JVMs are already problematic, the performance difference caused by different Blackhole
+modes can be very significant. Please make sure you use the consistent Blackhole mode for comparisons.
+
+Benchmark                                   (dialect)       (mode)   (shape)   Mode  Cnt      Score      Error   Units
+CacheContentionBenchmark.getHit                   N/A          N/A       N/A  thrpt    5  12792.612 ± 1041.399  ops/ms
+CacheContentionBenchmark.getOrLoadHit             N/A          N/A       N/A  thrpt    5  10320.057 ± 4555.381  ops/ms
+CacheBenchmark.getHit                             N/A          N/A       N/A   avgt    5     19.012 ±    1.326   ns/op
+CacheBenchmark.getOrLoadHit                       N/A          N/A       N/A   avgt    5     20.064 ±    2.872   ns/op
+FilterOverheadBenchmark.executeQuery              N/A     baseline       N/A   avgt    5      0.670 ±    0.076   us/op
+FilterOverheadBenchmark.executeQuery              N/A     disabled       N/A   avgt    5      0.785 ±    0.089   us/op
+FilterOverheadBenchmark.executeQuery              N/A  prod-shadow       N/A   avgt    5    106.772 ±    7.620   us/op
+FilterOverheadBenchmark.executeQuery              N/A          dev       N/A   avgt    5    107.991 ±   30.120   us/op
+FilterOverheadBenchmark.prepareStatement          N/A     baseline       N/A   avgt    5      0.137 ±    0.014   us/op
+FilterOverheadBenchmark.prepareStatement          N/A     disabled       N/A   avgt    5      0.178 ±    0.017   us/op
+FilterOverheadBenchmark.prepareStatement          N/A  prod-shadow       N/A   avgt    5    112.662 ±    4.101   us/op
+FilterOverheadBenchmark.prepareStatement          N/A          dev       N/A   avgt    5    113.933 ±   26.165   us/op
+FingerprintBenchmark.dialectOf                  mysql          N/A    simple   avgt    5     85.119 ±    5.594   us/op
+FingerprintBenchmark.dialectOf                  mysql          N/A      join   avgt    5     85.987 ±    6.572   us/op
+FingerprintBenchmark.dialectOf                  mysql          N/A    insert   avgt    5     84.213 ±    3.543   us/op
+FingerprintBenchmark.dialectOf                  mysql          N/A  subquery   avgt    5     89.147 ±   28.685   us/op
+FingerprintBenchmark.dialectOf             postgresql          N/A    simple   avgt    5     28.054 ±    1.201   us/op
+FingerprintBenchmark.dialectOf             postgresql          N/A      join   avgt    5     27.944 ±    0.724   us/op
+FingerprintBenchmark.dialectOf             postgresql          N/A    insert   avgt    5     27.438 ±    1.507   us/op
+FingerprintBenchmark.dialectOf             postgresql          N/A  subquery   avgt    5     27.789 ±    1.479   us/op
+FingerprintBenchmark.parameterizeString         mysql          N/A    simple   avgt    5    102.080 ±    3.925   us/op
+FingerprintBenchmark.parameterizeString         mysql          N/A      join   avgt    5    105.996 ±    2.567   us/op
+FingerprintBenchmark.parameterizeString         mysql          N/A    insert   avgt    5     98.461 ±    9.074   us/op
+FingerprintBenchmark.parameterizeString         mysql          N/A  subquery   avgt    5    107.477 ±   12.456   us/op
+FingerprintBenchmark.parameterizeString    postgresql          N/A    simple   avgt    5     36.826 ±    2.192   us/op
+FingerprintBenchmark.parameterizeString    postgresql          N/A      join   avgt    5     41.598 ±    1.634   us/op
+FingerprintBenchmark.parameterizeString    postgresql          N/A    insert   avgt    5     37.652 ±    0.951   us/op
+FingerprintBenchmark.parameterizeString    postgresql          N/A  subquery   avgt    5     42.629 ±    1.160   us/op
+FingerprintBenchmark.parseAndParameterize       mysql          N/A    simple   avgt    5     99.636 ±    5.104   us/op
+FingerprintBenchmark.parseAndParameterize       mysql          N/A      join   avgt    5    104.569 ±    5.578   us/op
+FingerprintBenchmark.parseAndParameterize       mysql          N/A    insert   avgt    5    102.919 ±    4.343   us/op
+FingerprintBenchmark.parseAndParameterize       mysql          N/A  subquery   avgt    5    106.590 ±    5.948   us/op
+FingerprintBenchmark.parseAndParameterize  postgresql          N/A    simple   avgt    5     37.890 ±    2.602   us/op
+FingerprintBenchmark.parseAndParameterize  postgresql          N/A      join   avgt    5     41.754 ±    2.165   us/op
+FingerprintBenchmark.parseAndParameterize  postgresql          N/A    insert   avgt    5     37.568 ±    2.114   us/op
+FingerprintBenchmark.parseAndParameterize  postgresql          N/A  subquery   avgt    5     44.870 ±    2.048   us/op
+FingerprintBenchmark.sha256Hex                  mysql          N/A    simple   avgt    5      0.374 ±    0.009   us/op
+FingerprintBenchmark.sha256Hex                  mysql          N/A      join   avgt    5      0.406 ±    0.009   us/op
+FingerprintBenchmark.sha256Hex                  mysql          N/A    insert   avgt    5      0.400 ±    0.016   us/op
+FingerprintBenchmark.sha256Hex                  mysql          N/A  subquery   avgt    5      0.431 ±    0.017   us/op
+FingerprintBenchmark.sha256Hex             postgresql          N/A    simple   avgt    5      0.369 ±    0.009   us/op
+FingerprintBenchmark.sha256Hex             postgresql          N/A      join   avgt    5      0.405 ±    0.007   us/op
+FingerprintBenchmark.sha256Hex             postgresql          N/A    insert   avgt    5      0.407 ±    0.019   us/op
+FingerprintBenchmark.sha256Hex             postgresql          N/A  subquery   avgt    5      0.431 ±    0.011   us/op
+ParseBenchmark.parse                            mysql          N/A    simple   avgt    5      6.793 ±    0.046   us/op
+ParseBenchmark.parse                            mysql          N/A      join   avgt    5      8.124 ±    0.381   us/op
+ParseBenchmark.parse                            mysql          N/A    insert   avgt    5      6.072 ±    0.277   us/op
+ParseBenchmark.parse                            mysql          N/A  subquery   avgt    5      8.483 ±    0.459   us/op
+ParseBenchmark.parse                       postgresql          N/A    simple   avgt    5      7.248 ±    0.833   us/op
+ParseBenchmark.parse                       postgresql          N/A      join   avgt    5      8.782 ±    0.112   us/op
+ParseBenchmark.parse                       postgresql          N/A    insert   avgt    5      7.267 ±    0.439   us/op
+ParseBenchmark.parse                       postgresql          N/A  subquery   avgt    5      8.837 ±    0.273   us/op
+
+Benchmark result is saved to /home/bull/wa-tools/jmh-wsl-1.2.25.json
