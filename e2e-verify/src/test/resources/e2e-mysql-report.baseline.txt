@@ -1,0 +1,131 @@
+
+=================================================================
+  whaleAudit 真实场景验证 · 被测版本 <VERSION>
+=================================================================
+
+=================================================================
+  一、规则命中验证（治理模式 baseline：只告警，不阻断）
+=================================================================
+HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+  [数据源] H2 in-memory（MODE=MySQL）· filters=whaleAudit · mode=baseline
+  [表结构] users(200 行) / orders(500 行)
+
+  （预期：违规被记录，但 SQL 照常执行成功）
+
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="UPDATE orders
+SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
+  [放行]     WH001 无 WHERE 的 UPDATE           SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="DELETE FROM orders" | dbType=mysql | tables=[orders] | desc="DELETE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#purgeAllOrders" | suppressedBefore=0
+  [放行]     WH001 无 WHERE 的 DELETE           SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH002 | level=WARN | fingerprint="SELECT *
+FROM orders" | dbType=mysql | tables=[] | desc="SELECT 列表存在裸 *（未指定列清单），建议改为显式列" | attribution="demo.OrderDao#listAllOrders" | suppressedBefore=0
+  [放行]     WH002 裸 SELECT *                 SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH003 | level=WARN | fingerprint="SELECT COUNT(*)
+FROM orders o
+	JOIN users u
+WHERE o.user_id = u.id" | dbType=mysql | tables=[] | desc="JOIN 缺少显式 ON 连接条件（joinType=JOIN）" | attribution="demo.OrderDao#countCrossJoin" | suppressedBefore=0
+  [放行]     WH003 JOIN 缺 ON                  SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH004 | level=WARN | fingerprint="SELECT order_no
+FROM orders
+WHERE order_no LIKE ?" | dbType=mysql | tables=[] | desc="LIKE 模式串以前置通配符 '%' 开头，无法命中索引" | attribution="demo.OrderDao#searchByKeyword" | suppressedBefore=0
+  [放行]     WH004 LIKE 前置通配符                 SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH005 | level=WARN | fingerprint="SELECT order_no
+FROM orders
+ORDER BY id
+LIMIT ?, ?" | dbType=mysql | tables=[] | desc="深分页: LIMIT offset=10001 超过阈值 10000" | attribution="demo.OrderDao#deepPagination" | suppressedBefore=0
+  [放行]     WH005 深分页(offset=10001)          SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | level=WARN | fingerprint="SELECT order_no
+FROM orders
+WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效" | attribution="demo.OrderDao#findByDateIgnoringIndex" | suppressedBefore=0
+  [放行]     WH006 函数包裹 WHERE 列               SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH007 | level=WARN | fingerprint="SELECT order_no
+FROM orders
+WHERE user_id IN (
+	SELECT id
+	FROM users
+	WHERE vip = ?
+)" | dbType=mysql | tables=[] | desc="IN 子查询" | attribution="demo.OrderDao#findBySubQuery" | suppressedBefore=0
+  [放行]     WH007 IN 子查询                     SQL 正常执行
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH008 | level=WARN | fingerprint="SELECT order_no
+FROM orders
+WHERE user_id = ?
+	OR status = ?" | dbType=mysql | tables=[] | desc="WHERE 条件使用 OR 连接，可能无法命中索引" | attribution="demo.OrderDao#findByOrCondition" | suppressedBefore=0
+  [放行]     WH008 OR 连接条件                    SQL 正常执行
+
+  [通过]     每条规则都命中                          已观测到 8 条规则：WH001 WH002 WH003 WH004 WH005 WH006 WH007 WH008
+
+=================================================================
+  二、阻断能力验证（治理模式 enforced：WH001 应真拦住）
+=================================================================
+HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+  [数据源] H2 in-memory（MODE=MySQL）· filters=whaleAudit · mode=enforced
+  [表结构] users(200 行) / orders(500 行)
+
+  （预期：WH001 为 enforced，无 WHERE 的 UPDATE/DELETE 应被真正阻断）
+
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE orders
+SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
+  [阻断]     WH001 无 WHERE UPDATE（enforced）   被 whaleAudit 拦截（vendorCode=93001）
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="DELETE FROM orders" | dbType=mysql | tables=[orders] | desc="DELETE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#purgeAllOrders" | suppressedBefore=0
+  [阻断]     WH001 无 WHERE DELETE（enforced）   被 whaleAudit 拦截（vendorCode=93001）
+  [放行]     合规 UPDATE（enforced 下应放行）         SQL 正常执行
+
+=================================================================
+  三、合规写法对照（必须不产生任何告警）
+=================================================================
+HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+  [数据源] H2 in-memory（MODE=MySQL）· filters=whaleAudit · mode=baseline
+  [表结构] users(200 行) / orders(500 行)
+
+  （预期：以下写法完全合规，不得产生任何告警）
+
+  [放行]     按主键查询                            SQL 正常执行
+  [放行]     按主键更新                            SQL 正常执行
+
+=================================================================
+  四、执行计划采集验证（同一 SQL 重复执行以越过采样阈值）
+=================================================================
+HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+  [数据源] H2 in-memory（MODE=MySQL）· filters=whaleAudit · mode=baseline
+  [表结构] users(200 行) / orders(500 行)
+
+  （预期：同一 SQL 累计执行 15 次 > 采样阈值 10，ExplainSidecar 应发生采样）
+
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | level=WARN | fingerprint="SELECT order_no
+FROM orders
+WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效" | attribution="demo.OrderDao#findByDateIgnoringIndex" | suppressedBefore=0
+  已重复执行函数包裹查询 15 次
+
+  [JMX 指标]
+    （漏斗口径：Submitted=提交入队的请求数；Eligible=同一指纹累计达到采样阈值、进入待采样队列的请求数；
+      Sampled=通过限流、真正下发给采集器的请求数；Succeeded=采集成功的请求数。
+      Submitted 与 Eligible 不可相减——两者之间是指纹阈值过滤与尚未处理的在途请求；
+      Eligible 与 Sampled 之间是限流；缓存命中记在 CacheHits，且不会执行 EXPLAIN。）
+    type=PlanMetrics,ds="verify-app"
+      Submitted            717
+      Eligible             6
+      Sampled              6
+      Succeeded            1
+      CacheHits            5
+      CacheMisses          1
+      Failed               0
+      Dropped              0
+      RateLimited          0
+      UnsupportedDialect   0
+      SqlUnavailable       0
+  [通过]     执行计划采集链路                         Submitted=717, Eligible=6, Sampled=6, Succeeded=1
+
+=================================================================
+  汇总
+=================================================================
+  用例总数 16：放行 14 / 阻断 2 / 意外异常 0
+
+  结果：全部用例符合期望 ✅
+    - 8 条规则全部命中（baseline 阶段均放行且产出告警；WH009 需真机执行计划，见下方局限）
+    - WH001 在 enforced 阶段真实阻断（vendorCode=93001）
+    - 合规写法零告警、零阻断（无误报）
+    - 执行计划采集链路跑通（Sampled > 0）
+
+  局限：本程序跑在 H2(MODE=MySQL) 上，不验证「真实 MySQL 的
+  执行计划判定」。WH009 的判定与 WH006 的计划侧佐证需要真机数据，见
+  docs/验证清单-真实MySQL-2026-10-22.md。

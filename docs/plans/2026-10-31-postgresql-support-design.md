@@ -247,8 +247,9 @@ ExplainSidecar 采样线程
   - 任何非法字符、截断、非法转义返回 null；
   - **不抛异常**（内部可抛包私有 `ParseException`，入口 catch）。
 - `PostgresExplainPlanParser implements PlanParser`：
-  - `rs.next()` 为 false → `PlanResult.unknown()`；
-  - 读取第一列（`rs.getString(1)`），null/空 → unknown；
+  - **行定位由采集层负责**：本类**只读当前行**，不再调用 `rs.next()`。采集层（`PlanCollector#readPlan`）负责那一次 `next()` 与「无行 → `PlanResult.unknown()`」的判定；可观测行为与本节原描述一致（没有行时同样是 unknown）。
+    - 为什么不能由本类再调一次：采集层已经先行做过一次 `next()`，本类再调就会**跳过第一行**——PG 的 `EXPLAIN (FORMAT JSON)` 结果集**只有一行**（整棵计划树放在第一列），跳过它意味着永远读到「无行」→ 恒定 unknown，PG 佐证能力整体失效。
+    - 因此实现方只读**当前行**（`rs.getString(1)`），null/空 → unknown；
   - `PgPlanJsonParser.parse` 返回 null → unknown；
   - 根必须是数组且非空，取 `[0]` 对象，取 `Plan` 对象；缺任意一层 → unknown；
   - 交给 `PostgresPlanNormalizer.normalize(Plan)`；映射过程中类型不符 → unknown。

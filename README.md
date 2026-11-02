@@ -122,8 +122,16 @@ druid.validation-query=SELECT 1
   → WH006 佐证降级。方言**按 `whale.audit.dbtype` 自动推导**，未显式配置 `explain.dialect`
   时不需要多配一行；显式配置与 `dbtype` 冲突会计 `DialectMismatch`（与「方言不可采集」的
   `UnsupportedDialect` 是两回事）。**真实 PG 14.24 上的 P0 九项实测记录见
-  [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)**。PG 13–16 声明支持，
-  跨版本逐版验证尚未执行。PG 上尚未覆盖的语法见下文「语法覆盖边界」。
+  [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)**。PG 13–16 声明支持：
+  跨大版本矩阵已于 2026-11-02 在 PG 13.23 / 14.24 / 15.19 / 16.15 上实测，
+  四版本的观测一致（同一清单 §2.2）。
+  **PG 13 的 1,856 B 差已查实**（2026-11-02 补测）：成因是 PG 13 的计划 JSON
+  **每个节点少一个 `Async Capable` 字段**（PG 14 起引入），34 节点 × 含缩进行文本
+  恰为 1,856 B，删掉该字段后 PG 13 与 PG 14 **逐字节相同**；该字段**不参与解析**
+  （解析器只读 `Node Type` / `Plan Rows` / `Index Name` / `Index Cond` / `Plans`）。
+  源库与容器之间的 1 字节差也**已定位为末尾换行**——按统一口径归一化后
+  源库 ≡ PG 14 ≡ PG 15 ≡ PG 16 **逐字节相同**（21,419 B）。
+  PG 上尚未覆盖的语法见下文「语法覆盖边界」。
 
 ## 诚实的边界
 
@@ -136,6 +144,14 @@ druid.validation-query=SELECT 1
   与 **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**（Druid 解析失败，
   fail-open 放行））明确列在 README 下方，并给出观测信号。
 - 「零告警」**不等于**「SQL 完全合规」——盲区部分的 SQL 没有被检查过。
+- **反斜杠的词法口径按「反斜杠开启转义」处理**，且该口径不随会话参数切换：
+  - PG 侧：普通字面量 `'...'` 里 `\` 是否是转义，取决于会话参数
+    `standard_conforming_strings`（PG 9.1 起默认 `on`，即 `\` 只是普通字符）；
+    本工具的词法扫描一律按「`\` 是转义」处理，只对 `E'...'` 与 PG 的默认值一致。
+  - MySQL 侧：默认 sql_mode 下 `\` 是转义；若业务库开了 `NO_BACKSLASH_ESCAPES`，
+    则 `\` 只是普通字符。
+  - 命中该边界时的表现是**漏检而非误报**：含这类字面量的语句可能解析失败并
+    fail-open 放行，该 SQL 没被检查，但不会因此拦住业务 SQL。
 
 > 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
 > 所以本项目把「没检查到什么」也做成了一等公民指标。
@@ -182,6 +198,16 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
 - 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
   - commons-lang3 说明：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（本地以 JDK 21 验证）。
+  **构建**用的 JDK 需 ≥9（推荐 21）：编译走 `maven.compiler.release=8`，
+  而 `--release` 参数自 JDK 9 起才提供——用 JDK 8 的 `javac` 构建会报
+  `无效的标记: --release`（该报错只提标记不提 JDK，与「代码用了新语法」无关）。
+  `JAVA_HOME` 指向 JDK 8 时，pre-commit 门禁同样会在这一步失败。
+  > **构建期编码**：`.mvn/jvm.config` 固定 `-Dfile.encoding` / `-Dstdout.encoding` /
+  > `-Dstderr.encoding` / `-Dsun.stdout.encoding` / `-Dsun.stderr.encoding` 五个属性为 UTF-8。
+  > 实测（JDK 8 与 JDK 21 各跑一遍）：JDK 8 认 `sun.*`（忽略 `stdout.encoding`，
+  > 但 `file.encoding` 同时决定其 `System.out/err`），JDK 19+ 认 `stdout/stderr.encoding`；
+  > 五个并列，哪个代际都至少有一条生效。该清单**只作用于构建 JVM**——
+  > 接入方应用自己的控制台编码仍由其运行环境决定。
 - 质量保障：**本地 XP-Gate 门禁**驱动（静态分析 / 重复代码 / 复杂度 / 覆盖率 / 架构分层），
   不依赖托管 CI。详见 [§7 测试与构建](#7-测试与构建)。
 
@@ -302,8 +328,11 @@ try {
   只接受裸 `RETURNING *`，带列清单的形态直接解析失败 → 走剥离恢复，RETURNING
   **不参与规则判定**（观测信号：`ParseRecoveredCount` +1，不是 `ParseFailCount`）；
 - **PG 的执行计划侧**（WH006 佐证 / WH009 全表扫描）自 **0.7 M2** 起已接入，
-  但**真机验证只覆盖 PG 14.24**（见 [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)）；
-  PG 13 / 15 / 16 声明支持但未逐版实测。
+  **真机验证已覆盖 PG 13.23 / 14.24 / 15.19 / 16.15**（2026-11-02 的跨大版本矩阵，
+  见 [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md) §2.2）；其中
+  PG 13 的计划 JSON 比其余版本少 1,856 B 的成因**已于 2026-11-02 查实**
+  （每个节点少一个 `Async Capable` 字段，该字段不参与解析；补测后 PG 13 与
+  PG 14 去掉该字段即逐字节相同）。
 
 **在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
@@ -474,6 +503,20 @@ mvn install -DskipTests
 mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
+
+> **覆盖率数据目录（工程路径含非 ASCII 字符时必读）**
+>
+> JaCoCo agent（0.8.12）在执行数据文件路径含非 ASCII 字符时**静默不写任何数据**：
+> 进程退出码仍是 0，stderr 一行都不打，文件也不存在。于是 `mvn verify` 会打印
+> `Skipping JaCoCo execution due to missing execution data file` 后**跳过覆盖率检查并保持绿色**——
+> 「绿」是「没测」而不是「达标」，`jacoco-check` 的棘轮形同虚设。
+>
+> 因此本仓把执行数据统一落到 ASCII 目录
+> （`${java.io.tmpdir}/whaleaudit-jacoco/<模块名>.exec`，每模块一个文件），
+> 报告输出仍在 `target/site/jacoco/`（报告由 Maven 插件写，非 ASCII 输出路径没有问题）。
+> 若你的系统临时目录本身含非 ASCII 字符（如中文用户名），用
+> `-Djacoco.data.dir=C:/some/ascii/dir` 指向一个纯 ASCII 目录。
+> 根因与可复现证据见 [xp-gate#703](https://github.com/boyingliu01/xp-gate/issues/703)。
 
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
