@@ -148,7 +148,10 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     void submitNeverBlocksWhenQueueFull() throws Exception {
         // 容量 2：前 2 条入队，其后全部丢弃
         sidecar = newSidecar(ExplainConfig.builder().enabled(true).queueSize(2).sampleThreshold(1).build());
-        sidecar.start();
+        // 不拉起消费者：start() 下采样线程会与 flood 抢队列，消费够快时队列永不填满，
+        // Dropped 可能是 0（CI 2026-11-02 实测）。无消费者时容量才是确定上界，
+        // 而「offer 若被换成 put 就会卡死」这一点不依赖消费者，断言强度不变。
+        sidecar.startWithoutSamplingLoopForTest();
 
         Runnable flood = () -> {
             for (int i = 0; i < 50; i++) {
