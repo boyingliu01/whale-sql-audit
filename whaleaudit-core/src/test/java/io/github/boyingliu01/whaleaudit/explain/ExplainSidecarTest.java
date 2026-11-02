@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -144,6 +145,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     // ------------------------------------------------------------------
 
     @Test
+    @Timeout(10)
     @DisplayName("队列满后 submit 立即返回并计 dropped（绝不阻塞业务线程）")
     void submitNeverBlocksWhenQueueFull() throws Exception {
         // 容量 2：前 2 条入队，其后全部丢弃
@@ -167,7 +169,10 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
             caller.shutdownNow();
         }
 
-        assertThat(sidecar.getDroppedCount()).as("超容量部分应被丢弃").isPositive();
+        // 无消费者时容量是确定上界：50 条里恰好 2 条入队、48 条被丢弃。
+        // 断言精确值而不是 isPositive()，是为了让「offer 被换成 put」之外的
+        // 另一种退化（例如误在丢弃路径上放行）也能被发现。
+        assertThat(sidecar.getDroppedCount()).as("容量 2、提交 50、无消费者 → 丢弃恒为 48").isEqualTo(48L);
     }
 
     // ------------------------------------------------------------------
