@@ -34,6 +34,12 @@ import java.util.regex.Pattern;
  * 不会改动字符串字面量或引号标识符等参与语义的文本。需要精确支持的方言应扩展
  * {@code Syntax}，不要放宽匹配规则。</p>
  *
+ * <p><b>与 PG dollar-quote 改写的边界</b>：{@code PgDollarQuoteRewriter} 会把
+ * dollar-quote 内容包进单引号字面量并双写内嵌单引号；内容含反斜杠时（如
+ * {@code $q$a\'$q$}），改写结果在按反斜杠转义的解析器下可能提前闭合。该形态
+ * 染色前后走同一条 fail-open 路径（都解析失败、都不产出指纹），不会让同一模板
+ * 在染色前后分裂成两个指纹；本类只保证不把字面量内的标记误判成注释。</p>
+ *
  * <p><b>无标记时零拷贝</b>：文本里没有 {@code whaleAudit} 时直接返回原对象，
  * 这是所有正常审计语句的路径。</p>
  */
@@ -50,6 +56,10 @@ public final class OwnMarkerStripper {
 
     /**
      * 按指定方言的词法剥离自有标记；方言为 {@code null} 时按标准 SQL 处理。
+     *
+     * <p>生产路径必须传入真实方言（{@code SqlParser.normalizeForDialect} 的
+     * {@code dbType} 本就来自调用方）。{@code null} 只用于按标准 SQL 词法验证
+     * 剥离器本身的单元测试与内部工具，不要在生产代码里传。</p>
      *
      * @return 剥离后的文本；没有可剥离内容时返回原对象
      */
