@@ -1,13 +1,13 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-02 ｜ 基线 `release/0.8.1.0-release-pipeline-fix`（0.8.1.0）
+> 最后核实：2026-11-02 ｜ 基线 `release/0.8.2.0-release-pipeline-fix`（0.8.2.0）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.8.1.0` | `VERSION` ↔ pom `0.8.1` |
+| 版本 | `0.8.2.0` | `VERSION` ↔ pom `0.8.2` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
 | 测试 | ✅ **1648 例全绿** | core 1578（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 53 |
 | 覆盖率 | ✅ **行 93.56% / 分支 84.86%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
@@ -32,7 +32,8 @@
 | 0.7.0.0 | PostgreSQL 一等方言 | M1 静态（规则/解析/指纹/染色）+ M2 计划侧（EXPLAIN JSON 采集 / WH006 佐证 / WH009 Seq Scan）+ demo/e2e/文档；core 1491 例；真机只覆盖 PG 14.24 |
 | 0.7.1.0 | 合入后走查加固（无产品行为变更） | Delphi 三席走查 5 轮收敛（3/3 APPROVED、consensus 100%）；AC-018 三处 stdout 口径修正；新增 `JvmConfigGuardTest` / MySQL 染色金样矩阵 / 方言门反向断言；JaCoCo 执行数据改落 ASCII 目录使覆盖率棘轮真正生效；新开单 #38–#43 |
 | 0.8.0.0 | Druid 1.2.28 依赖升级 + NFR 证据链 | 运行时下限提至 Druid 1.2.28（低版本启动 WARN）；`OwnMarkerStripper` 剥离自有染色标记使指纹跨版本稳定；PG 矩阵重基线 31/1/5/6；新增 `DruidVersionGuardTest`/`OwnMarkerStripperTest`；Phase A 基准/门禁/决策卡归档。tag 已推送但 Release 工作流失败，无 GitHub Release |
-| 0.8.1.0（本次） | 发布流水线修复（无产品行为变更） | e2e 基线对四个采样计数（`Eligible/Sampled/CacheHits/CacheMisses`）改为等价比较 + 漏斗不变量断言（含单块结构、汇总行一致）；其余行与计数仍逐字比较；e2e 48 → 53 例 |
+| 0.8.1.0 | 发布流水线修复（未产出 Release） | e2e 基线对四个采样计数（`Eligible/Sampled/CacheHits/CacheMisses`）改为等价比较 + 漏斗不变量断言（含单块结构、汇总行一致）；其余行与计数仍逐字比较；e2e 48 → 53 例；v0.8.1.0 的 Release 因 ExplainSidecarTest 偶发失败，未产出 |
+| 0.8.2.0（本次） | 发布流水线修复续（无产品行为变更） | `submitNeverBlocksWhenQueueFull` 改用无消费者启动，`Dropped` 恒为 48，不再依赖采样线程速度；版本与活文档同步 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -120,6 +121,14 @@
 - **CCN ratchet**：`.ccn-baseline.json` 存在即 ratchet 模式，recorded 函数不得变差。
   超标要靠拆方法解决，**不要改基线**。
 - **`.java` 改动必须先 `git add`** 才能跑 `mvn verify`（`ExemptionReviewTest` 检查工作树与索引一致）。
+- **异步组件测试用确定性钩子，不断言实时线程的即时计数**：`ExplainSidecar` 的采样线程
+  会与测试线程抢队列，`Thread.sleep` 或「提交后立刻读计数」在 CI 上会漂移——2026-11-02
+  两次发布就因此失败（e2e 漏斗计数 CI 8/8/7 vs 本机 6/6/5；`submitNeverBlocksWhenQueueFull`
+  的 Dropped 偶发 0）。规则：能 `drainForTest()`（测试线程同步执行）或
+  `startWithoutSamplingLoopForTest()`（不拉起消费者）就用它们；确需验证线程行为时用
+  `PlanTestFixtures.awaitTrue` 等条件，不要固定 sleep。查同类用例要**按类型**搜
+  （`ExplainSidecar` 的引用文件、`Executors.`/`CountDownLatch` 的出现点），只按变量名
+  `sidecar` 过滤会漏检。
 - PowerShell 陷阱：`grep` 不可用（用 grep 工具）；`$c.Replace(a,b)` 不匹配时**静默无操作**，
   必须用后续检查验证。
 - **`git commit` 之后同一条 pwsh 命令里的 `git log` 可能返回陈旧结果**（本轮踩了两次，
