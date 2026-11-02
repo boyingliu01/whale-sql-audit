@@ -17,6 +17,8 @@
         <module>whaleaudit-demo</module>
         <!-- 端到端验证程序：真实 Druid 连接池 + 真实 SQL，不是单元测试的替代品，而是补充 -->
         <module>e2e-verify</module>
+        <!-- JMH 基准：只用于产出 NFR 性能基线，不进入任何发布产物 -->
+        <module>whaleaudit-bench</module>
     </modules>
 
     <properties>
@@ -33,6 +35,8 @@
         <mockito.version>4.11.0</mockito.version>
         <h2.version>2.2.224</h2.version>
         <logback.version>1.2.13</logback.version>
+        <!-- JMH：仅 whaleaudit-bench 使用，不进入核心库运行时依赖 -->
+        <jmh.version>1.37</jmh.version>
         <!--
           PostgreSQL JDBC 驱动：仅 test scope，且只在 whaleaudit-core 的 pg-real profile 内声明。
           默认构建不激活该 profile，因此默认 mvn verify 既不解析驱动、也不依赖任何外部 PG 实例。
@@ -163,6 +167,19 @@
                 <artifactId>postgresql</artifactId>
                 <version>${postgresql.version}</version>
                 <scope>test</scope>
+            </dependency>
+
+            <!-- JMH：只在 whaleaudit-bench 声明；annprocess 为 provided，不进 shaded jar -->
+            <dependency>
+                <groupId>org.openjdk.jmh</groupId>
+                <artifactId>jmh-core</artifactId>
+                <version>${jmh.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.openjdk.jmh</groupId>
+                <artifactId>jmh-generator-annprocess</artifactId>
+                <version>${jmh.version}</version>
+                <scope>provided</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>

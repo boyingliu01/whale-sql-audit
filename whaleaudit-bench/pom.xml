@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.boyingliu01</groupId>
+        <artifactId>whaleaudit-parent</artifactId>
+        <version>0.7.1</version>
+    </parent>
+
+    <artifactId>whaleaudit-bench</artifactId>
+    <packaging>jar</packaging>
+
+    <name>whaleAudit 基准</name>
+    <description>
+        JMH 基准模块：产出 NFR 性能基线，不进入任何发布产物。
+
+        与单元测试/端到端验证的分工：
+        - 单元测试断言「行为是否正确」；
+        - e2e-verify 断言「装进真实应用后还对不对」；
+        - 本模块只回答「代价是多少」：解析、指纹、缓存命中、以及真实
+          Druid + H2 链路上 L2/A 状态的每语句开销。
+
+        基准结果必须与环境指纹一起归档（见 docs/nfr/README 与
+        docs/nfr/nfr-budgets.yaml 的 methodology 节）；脱离环境的单点数字
+        不作为生产结论。
+    </description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.boyingliu01</groupId>
+            <artifactId>whaleaudit-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>com.alibaba</groupId>
+            <artifactId>druid</artifactId>
+        </dependency>
+
+        <!-- 基准内嵌 H2（MODE=MySQL），不依赖外部数据库；parent 管理为 test scope，这里需要主代码运行 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- 日志实现：基准默认 WARN，避免 INFO 初始化日志干扰测量；见 src/main/resources/logback.xml -->
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.openjdk.jmh</groupId>
+            <artifactId>jmh-generator-annprocess</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- 显式声明注解处理器：JDK 23+ 默认不再从 classpath 自动发现 -->
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.openjdk.jmh</groupId>
+                            <artifactId>jmh-generator-annprocess</artifactId>
+                            <version>${jmh.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+
+            <!-- 打成可执行 jar：java -jar target/whaleaudit-bench.jar <JMH 参数> -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.1</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <finalName>whaleaudit-bench</finalName>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>org.openjdk.jmh.Main</mainClass>
+                                </transformer>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,6 +1,6 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-02 ｜ 基线 `main`（0.7.1.0，HEAD `647cc95` 之后的发版提交）
+> 最后核实：2026-11-02 ｜ 基线 `main`（0.7.1.0，HEAD `9d9f980`）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
@@ -9,11 +9,11 @@
 |---|---|---|
 | 版本 | `0.7.1.0` | `VERSION` ↔ pom `0.7.1` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
-| 测试 | ✅ **1491 例全绿** | core 1491（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 9 |
-| 覆盖率 | ✅ **行 93.24% / 分支 84.19%** | 棘轮水位 0.91 / 0.81（demo 92.01% / 63.92%，水位 0.80 / 0.60） |
+| 测试 | ✅ **1612 例全绿** | core 1547（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 48 |
+| 覆盖率 | ✅ **行 93.45% / 分支 84.71%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
 | 静态分析 | ✅ **0 problem** | `wc-java-lint check`（info 为忽略项） |
-| 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 6 项 + 解析器 13 例 |
-| 工作区 | ✅ 干净 | `git status` 空 |
+| 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 9 项 + 解析器 14 例 |
+| 工作区 | ⏳ Phase A NFR 产物待提交 | `docs/nfr/`、`scripts/nfr/`、`scripts/release-gate/`、`whaleaudit-bench/`、`pom.xml` |
 | 远端 | origin ✅ / rdc ✅ **均已同步** | 以 `git ls-remote` 为准，不看推送退出码 |
 
 ## 二、版本演进（0.4.x → 0.6.x）
@@ -151,7 +151,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1491 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1612 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
@@ -173,3 +173,21 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 
 覆盖率水位在 `pom.xml` 的 `coverage.line.minimum` / `coverage.branch.minimum`
 （当前 0.91 / 0.81）。**上调水位时先在下方留余量**，语义是「不许明显倒退」。`java` 改动必须先 `git add`。
+
+## 九、NFR 证据链（Phase A，2026-11-02）
+
+| 产物 | 位置 |
+|---|---|
+| 范围、预算、风险登记册 | `docs/nfr/00-总纲与风险登记册.md`、`docs/nfr/nfr-budgets.yaml` |
+| L0 发布门禁（构建期排除组件） | `scripts/release-gate/check-l0.sh`；反向自测 30/30 |
+| JMH 基准模块 | `whaleaudit-bench/`（H2，仅参考值，不进入发布产物） |
+| Phase A 报告与原始数据 | `docs/nfr/reports/Phase-A-基准与预算冻结-2026-11-02.md`、`docs/nfr/data/phase-a/2026-11-02/`（含 `jmh-wsl2-*` 与 `env-wsl.txt`） |
+| 可移植压测包 | `scripts/nfr/bench-kit/`（MySQL 8.4 / PG 16 / Toxiproxy） |
+| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.1.md` |
+
+**关键未决（不得对外承诺 L2 ≤5%）**：
+
+- R16：Druid 1.2.25 的 `SQLDialect.of` 每语句重读资源，L2 固定开销约 129.6µs
+  （Windows）/ 106.8µs（WSL2 Linux）；5% 阈值要求 DB RTT ≥2.46ms / 2.03ms。
+- 1.2.28 修复该问题（约 2.1–2.7µs），但全量回归有 5 例差异：
+  3 例 PG 盲区被修复（需重基线），2 例 PG/Oracle 参数化保留染色注释（指纹契约需评审）。
