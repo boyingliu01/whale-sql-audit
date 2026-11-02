@@ -191,6 +191,31 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
+    /** 启动时审计关闭、运行期通过热加载打开：下限告警必须补打且只打一次。 */
+    @Test
+    void druidVersionWarningAppearsWhenReloadEnablesAudit() throws Exception {
+        Harness h = harness("ver-enable", null,
+                "whale.audit.enabled=false", "whale.audit.rule.WH001.level=error");
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            setDruidVersion(h.filter, "1.2.25");
+            h.filter.reload();
+            assertThat(versionWarns(appender)).as("关闭态不告警").isZero();
+
+            writeConfig(h.configFile, "whale.audit.enabled=true", "whale.audit.rule.WH001.level=error");
+            h.filter.reload();
+            assertThat(versionWarns(appender)).as("热加载打开审计后补打").isEqualTo(1);
+
+            h.filter.reload();
+            assertThat(versionWarns(appender)).as("后续热加载不重复").isEqualTo(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
     /** 字段默认值来源必须锁死为运行时 Druid 版本，来源被换掉时立刻失败。 */
     @Test
     void druidVersionDefaultsToRuntimeDruidVersion() throws Exception {

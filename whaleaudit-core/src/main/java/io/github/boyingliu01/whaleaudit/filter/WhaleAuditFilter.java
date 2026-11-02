@@ -145,6 +145,11 @@ public class WhaleAuditFilter extends FilterAdapter {
     /** 计划证据只读查询（供 WH009 取证据）；未装配时为 {@link PlanEvidenceQuery#none()}。 */
     private volatile PlanEvidenceQuery planEvidenceQuery = PlanEvidenceQuery.none();
     private volatile ScheduledExecutorService scheduler;
+    /**
+     * 运行时 Druid 版本；测试通过反射注入低版本以覆盖告警路径。
+     * 字段名/语义与 {@code VERSION.getVersionNumber()} 的绑定被集成测试锁死，
+     * 改名或换来源都会让测试失败，不是可随意重构的实现细节。
+     */
     private volatile String druidVersion = VERSION.getVersionNumber();
     /** 周期汇总日志任务是否已调度（F5 开关观测口） */
     private volatile boolean summaryLogScheduled;
@@ -230,7 +235,8 @@ public class WhaleAuditFilter extends FilterAdapter {
      *
      * <p>init 与热加载都会调用：只配在 init 时检查的话，「启动时关闭、运行期
      * 再打开审计」的部署会绕过下限提示，L2 兜底的 ≤5% 承诺就成了无提示的空头支票。
-     * 每实例只告警一次，避免 30s 周期复查刷屏。</p>
+     * 每实例只告警一次，避免 30s 周期复查刷屏。WARN 关闭期间不置位去重标记，
+     * 因此重新打开日志级别后的补打时机是下一次 init/reload，而不是级别变化事件本身。</p>
      */
     private void warnIfDruidTooOld(AuditConfig ac) {
         if (!ac.isEnabled() || druidVersionWarned.get() || !LOG.isWarnEnabled()) {

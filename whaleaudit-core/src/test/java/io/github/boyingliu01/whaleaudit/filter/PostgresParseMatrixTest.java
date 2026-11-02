@@ -8,6 +8,7 @@ import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
+import io.github.boyingliu01.whaleaudit.rules.Whale002BareSelectStar;
 import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.junit.jupiter.api.Test;
@@ -197,7 +198,9 @@ class PostgresParseMatrixTest {
                 "SELECT arr[1:2] FROM t",
                 "DELETE FROM t /* outer /* inner */ RETURNING x */ WHERE id = 1");
         for (String sql : sqls) {
-            for (SQLStatement stmt : SqlParser.parseStatements(sql, PG)) {
+            List<SQLStatement> statements = SqlParser.parseStatements(sql, PG);
+            assertThat(statements).as("形态必须真的解析出语句: %s", sql).isNotEmpty();
+            for (SQLStatement stmt : statements) {
                 for (WhaleRule rule : WhaleRules.defaults()) {
                     assertThat(rule.check(stmt, PG, warnCfg(rule.id())))
                             .as("%s 在 1.2.28 新可解析形态上不应新增命中: %s", rule.id(), sql)
@@ -208,19 +211,19 @@ class PostgresParseMatrixTest {
     }
 
     /**
-     * 对照断言：同一套 warnCfg + 规则集合必须能命中一个已知违规，否则上面的
-     * 「无新增命中」可被恒真（规则未启用/短路）掩盖。
+     * 对照断言：同一套 warnCfg + 规则集合必须命中 {@code SELECT *} 对应的具体规则，
+     * 否则上面的「无新增命中」可被该规则未进入评估路径的事实掩盖。
      */
     private static void assertRuleHarnessDetectsKnownViolation() throws Exception {
-        int hits = 0;
+        List<String> hitIds = new ArrayList<String>();
         for (SQLStatement stmt : SqlParser.parseStatements("SELECT * FROM t", PG)) {
             for (WhaleRule rule : WhaleRules.defaults()) {
                 if (!rule.check(stmt, PG, warnCfg(rule.id())).isEmpty()) {
-                    hits++;
+                    hitIds.add(rule.id());
                 }
             }
         }
-        assertThat(hits).as("对照组 SELECT * 必须真实命中规则").isGreaterThan(0);
+        assertThat(hitIds).as("对照组 SELECT * 必须命中 WH002").contains(Whale002BareSelectStar.ID);
     }
 
     private static RuleConfig warnCfg(String ruleId) {

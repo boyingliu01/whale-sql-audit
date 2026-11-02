@@ -25,14 +25,15 @@ All notable changes to whaleAudit will be documented in this file.
   失败 6→5，盲区 7→6）；嵌套块注释形态也可直接解析。其余盲区（`UPDATE ONLY`、
   `AT TIME ZONE`、`BETWEEN SYMMETRIC`、CROSS JOIN LATERAL 函数、CTE 内 DELETE
   RETURNING、DELETE RETURNING 列清单）结论不变。
-- **测试**：新增 `OwnMarkerStripperTest`（19 例）与 `DruidVersionGuardTest`（4 例，
+- **测试**：新增 `OwnMarkerStripperTest`（21 例）与 `DruidVersionGuardTest`（4 例，
   含「实际解析到的 Druid 版本必须 ≥1.2.28」）；更新 `PostgresParseMatrixTest` 与
   `WhaleAuditFilterIntegrationTest` 的期望值。
 - **走查加固（Delphi 第 2 轮）**：标记剥离改为按方言判定词法——MySQL 的
   `#` 行注释与反斜杠转义、PG 的嵌套块注释与 `E''` 字符串；`--` 在 MySQL 中须跟空白
   才算注释；新增「染色前后指纹一致」契约测试（MySQL/PG/Oracle）、嵌套 dollar tag
-  用例、规则命中对照断言，以及版本告警在 init 与热重载两条路径上的幂等测试。
-  全量 1639 例全绿，core 覆盖率 93.51% / 84.82%。
+  用例、Druid 参数化保注释的三方言断言、规则命中对照断言，以及版本告警在
+  init、热重载、「启动关闭→热加载开启」三条路径上的幂等测试。
+  全量 1642 例全绿，core 覆盖率 93.56% / 84.86%。
 - **非功能测试证据链**：Phase A 的 JMH 基准、WSL2 参考值、L0 发布门禁与可移植压测包
   一并归档到 `docs/nfr/`；L0 门禁 `scripts/release-gate/check-l0.sh` 附 30 项反向自测。
 

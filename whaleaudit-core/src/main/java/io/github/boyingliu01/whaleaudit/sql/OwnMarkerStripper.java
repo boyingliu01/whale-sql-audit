@@ -26,7 +26,9 @@ import java.util.regex.Pattern;
  * <p><b>方言覆盖范围</b>：MySQL/MariaDB 与 PostgreSQL 的词法按各自规则精确实现；
  * 其它方言（Oracle、SQL Server 等）按标准 SQL 近似处理——块注释不嵌套、无反斜杠
  * 转义。已知近似点：T-SQL 的块注释可嵌套、Oracle 的 {@code q'[...]'} 字符串、
- * MySQL 的 {@code NO_BACKSLASH_ESCAPES}/{@code ANSI_QUOTES} sql_mode 均未建模。
+ * MySQL 的 {@code NO_BACKSLASH_ESCAPES}/{@code ANSI_QUOTES} sql_mode、MySQL 可执行
+ * 注释 {@code /*!50000 ... *}{@code /} 与优化器提示 {@code /*+ ... *}{@code /}、
+ * 以及 {@code --} 后跟不换行空格等 Unicode 空白时的边界判定，均未建模。
  * 这些形态里若出现本工具标记的同名文本，最坏结果是剥离位置与真实注释边界不一致：
  * 要么漏剥（同一模板多出一个指纹），要么多剥一段注释内文本（注释不参与 SQL 语义）；
  * 不会改动字符串字面量或引号标识符等参与语义的文本。需要精确支持的方言应扩展
@@ -44,17 +46,6 @@ public final class OwnMarkerStripper {
     private static final String LABEL = "whaleAudit";
 
     private OwnMarkerStripper() {
-    }
-
-    /**
-     * 按标准 SQL 词法剥离（块注释不嵌套、无 {@code #} 注释、无反斜杠转义）。
-     *
-     * <p>仅供测试与内部工具使用。生产路径必须调用 {@link #strip(String, DbType)}：
-     * 本重载不知道方言，会把 MySQL 的 {@code #} 注释、反斜杠转义和 PostgreSQL 的
-     * 嵌套块注释当成标准 SQL 处理。</p>
-     */
-    static String strip(String sql) {
-        return strip(sql, null);
     }
 
     /**
