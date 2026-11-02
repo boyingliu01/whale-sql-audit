@@ -3,8 +3,8 @@ package io.github.boyingliu01.whaleaudit.sql;
 /**
  * 顶层 {@code RETURNING} 子句剥离器（issue #12 恢复路径专用）。
  *
- * <p><b>背景</b>：Druid 1.2.25 PG 方言不支持 {@code DELETE ... RETURNING}
- * （INSERT/UPDATE 的 RETURNING 均正常，唯 DELETE 报 ParserException）。
+ * <p><b>背景</b>：Druid 1.2.28 PG 方言对 {@code DELETE ... RETURNING} 仍只接受裸
+ * {@code RETURNING *}，列清单直接报 ParserException（INSERT/UPDATE 的 RETURNING 正常）。
  * Prisma/Hibernate 的 delete 路径恒生成此形态，导致解析失败走 fail-open，
  * WH001 等规则对 ORM delete 全量失效（漏报盲区）。</p>
  *

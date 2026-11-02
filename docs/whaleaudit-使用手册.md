@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.7.1.0（PostgreSQL 一等公民方言支持 · 走查加固版）· 更新日期：2026-11-02
+> 版本：0.8.0.0（Druid 1.2.28 依赖升级版）· 更新日期：2026-11-02
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -29,7 +29,7 @@
 | 项 | 要求 |
 |---|---|
 | Java | 编译 target 1.8，**任意 ≥ 8 的运行时均可**（CI 以 JDK 21 验证） |
-| 连接池 | **Alibaba Druid ≥ 1.2.25**（以 1.2.25 验证）——必须使用 Druid 才能接入 |
+| 连接池 | **Alibaba Druid ≥ 1.2.28**（以 1.2.28 构建/验证）——必须使用 Druid 才能接入；低版本启动时告警，且 L2 兜底的 ≤5% 性能承诺不成立 |
 | 日志 | SLF4J 1.7.36（应用里通常已有；1.7.x 系列均可） |
 
 ### 2.2 获取 jar
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.7.1/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.8.0/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.7.1.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.8.0.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,13 +51,13 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.7.1</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
-运行时传递依赖为 **Druid 1.2.25 + SLF4J 1.7.36 + commons-lang3 3.12.0**。
+运行时传递依赖为 **Druid ≥1.2.28 + SLF4J 1.7.36 + commons-lang3 3.12.0**。
 
-> commons-lang3 并非多余依赖：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 方法体内
+> commons-lang3 并非多余依赖：Druid 1.2.28 的 `SQLExprParser.parseSelectItemIdentifier` 方法体内
 > 使用了 `org.apache.commons.lang3.tuple.Pair`，但 Druid 把这个依赖声明为 `optional`。缺少它时，
 > 特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）会抛
 > `NoClassDefFoundError`。**做依赖收敛/mvn dependency:analyze 时请勿剔除 commons-lang3。**
@@ -69,7 +69,7 @@ mvn install -DskipTests
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.7.1），而 VERSION 是四段式（0.7.1.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.8.0），而 VERSION 是四段式（0.8.0.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 6 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -409,7 +409,7 @@ whaleAudit 一共只注册 **3 个 ObjectName**（`ds` 值带双引号，见下�
 > 所以两者不会同时增长。
 >
 > 该值**稳定非 0 不是故障**：说明业务里确实存在 `DELETE ... RETURNING` 形态
-> （PG 生态里 Prisma / Hibernate 的 delete 常用，Druid 1.2.25 的 PG 方言不支持）。
+> （PG 生态里 Prisma / Hibernate 的 delete 常用，Druid 1.2.28 的 PG 方言仍只接受裸 `RETURNING *`）。
 > 但要知道审计此时**在依赖恢复路径**：若某天升级 Druid 后该值不降反升，
 > 说明恢复逻辑没跟上新语法，需复核。
 
@@ -1003,7 +1003,7 @@ WH001–WH008 在 PG 语法下按 PG 的语义判定，不是「按 MySQL 语法
 | 项 | 状态 | 处置 |
 |---|---|---|
 | 表值函数 / `VALUES` 表源（`FROM generate_series(...)`） | ❌ 不下降 | 计入 `UnknownNodeCounts` |
-| `WITH x AS (DELETE ... RETURNING id) SELECT ...` | ❌ RETURNING 不参与判定 | Druid 1.2.25 只接受裸 `RETURNING *`，该形态走剥离恢复；观测信号是 `ParseRecoveredCount` +1（**不是** `ParseFailCount`） |
+| `WITH x AS (DELETE ... RETURNING id) SELECT ...` | ❌ RETURNING 不参与判定 | Druid 1.2.28 仍只接受裸 `RETURNING *`，该形态走剥离恢复；观测信号是 `ParseRecoveredCount` +1（**不是** `ParseFailCount`） |
 | Oracle / SQLServer 的执行计划侧 | ❌ 不支持 | 计 `UnsupportedDialect`（与 `DialectMismatch` 是两回事，见 §8.5） |
 | PG 13 / 15 / 16 的真机验证 | ⚠️ 未执行 | 本轮实测仅覆盖 **PG 14.24**；README 声明支持 **PG 13–16**，跨版本差异未在验证清单中逐版执行 |
 

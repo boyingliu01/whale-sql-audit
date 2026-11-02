@@ -115,8 +115,8 @@ public class Whale002BareSelectStar implements WhaleRule {
      * {@code RETURNING *, id} 一律直接解析失败（走 RETURNING 剥离恢复，RETURNING 不参与规则）。
      * 因此 {@code isReturning()} 为 true ⟺ 源码里是裸 {@code *}。</p>
      *
-     * <p><b>版本兼容性</b>：该推断只对 Druid 1.2.25（本仓 {@code druid.version} 锁定的版本）
-     * 成立——即「Druid &lt; 1.2.26 的 DELETE RETURNING 只接受裸 {@code *}」。
+     * <p><b>版本兼容性</b>：该推断对 Druid 1.2.25–1.2.28（本仓 {@code druid.version} 所在区间）
+     * 成立——即「DELETE RETURNING 只接受裸 {@code *}」。
      * Druid 一旦支持了 DELETE 的 RETURNING 列清单，{@code isReturning()} 仍为 true 但
      * 源码未必是裸 {@code *}，本方法会<b>误报</b>（方向是误报，不是漏报）。</p>
      *

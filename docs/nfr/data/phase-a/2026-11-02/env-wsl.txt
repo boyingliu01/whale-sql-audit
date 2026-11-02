@@ -1,0 +1,47 @@
+
+# identity
+timestamp=2026-11-02T14:52:22+08:00
+commit=9d9f9806780c80a95045e5200ff289c0581e6491
+warning: untracked cache is disabled on this system or location
+dirty_paths=15
+
+# os
+kernel=Linux 6.18.33.1-microsoft-standard-WSL2 x86_64
+os=Ubuntu 22.04.5 LTS
+environment_label=Reference (WSL2)
+
+# cpu_memory
+cpu_model=12th Gen Intel(R) Core(TM) i5-12400
+cpu_logical=8
+memory_total=12248692 kB
+nproc=8
+
+# toolchain
+java_version=openjdk version "21.0.12.1" 2026-08-18
+java_home=/workspace/wa-tools/jdk21/usr/lib/jvm/java-21-openjdk-amd64
+maven_version=unavailable
+
+# container
+docker_client=29.9.1
+docker_server=29.9.1
+docker_compose=5.6.0
+
+# database_versions
+mysql_version=unavailable
+postgres_version=unavailable
+
+# load_parameters
+WHALE_BENCH_DB=unset
+WHALE_BENCH_RTT_MS=unset
+WHALE_BENCH_DURATION=unset
+WHALE_BENCH_RATE=unset
+WHALE_BENCH_THREADS=unset
+WHALE_BENCH_SEED=unset
+
+# bench_run_metadata
+bench_jar=cb7b08b99ec89a21a8f7b2ce88f39fd05a6d144119d58b9484a3f12540b69053
+bench_jar_note=rebuilt on Windows from the same source and copied into WSL; embedded META-INF/maven shows druid=1.2.25, whaleaudit-core=0.7.1
+jmh_options=-wi 3 -i 5 -f 1 -w 1s -r 1s -jvmArgs -Xms1g -Xmx1g
+result_json=jmh-wsl2-druid-1.2.25.json
+result_log=jmh-wsl2-druid-1.2.25.log
+classification=Reference Environment (WSL2 on the same desktop), not a production conclusion
