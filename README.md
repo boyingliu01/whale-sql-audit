@@ -180,10 +180,10 @@ druid.validation-query=SELECT 1
 |---|---|---|
 | 构建 | BUILD SUCCESS | `mvn -B -ntp verify` |
 | 测试 | 1654 例（core 1584，其中 3 例 PG 真库 profile 跳过；demo 17；e2e 53），无失败 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md)、surefire 报告 |
-| 覆盖率 | core 行 93.57% / 分支 84.78%；demo 行 91.38% / 分支 63.07% | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
+| 覆盖率 | core 行 93.55% / 分支 84.78%；demo 行 91.38% / 分支 63.07% | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
 | 覆盖率棘轮 | core / demo 均高于 `pom.xml` 约定水位，不达标构建失败 | `pom.xml`、`DocNumericConsistencyTest` |
 | 静态分析 | `wc-java-lint check` 0 error；Semgrep blocking 0 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md) |
-| 证据可复算 | `pytest docs` 13 例通过（Phase B 4 + Phase C 9），覆盖 ≥95% | `pyproject.toml`、`docs/nfr/data/phase-b/`、`docs/nfr/data/phase-c/` |
+| 证据可复算 | `pytest docs` 13 例通过（Phase B 4 + Phase C 9），覆盖 94.48%（Phase B 95% / Phase C 92%；干净证据不再走补丁分支） | `pyproject.toml`、`docs/nfr/data/phase-b/`、`docs/nfr/data/phase-c/` |
 | 真实库 NFR | 2ms RTT 饱和吞吐 MySQL −0.66% / PostgreSQL −0.71%；Filter 固定成本 19–31µs/句 | [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md) + 原始数据 |
 | 安全与容量 | 安全日志 12/12、DoS 8/8、多数据源 8/8、EXPLAIN 池 2/2、高基数缓存 2/2 | [Phase C 报告](docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md) + 原始数据 |
 | 端到端 | demo 7 场景 + e2e-verify 53 例，退出码即结论 | `whaleaudit-demo`、[e2e-verify](e2e-verify/README.md) |
@@ -235,7 +235,7 @@ Phase B 在 0.8.2 的产品代码上测量、随 0.8.3.0 归档（两者主代�
 | 资源生命周期 | 10 次 init/destroy + 30s 稳态观察 | 线程 / MBean 回到基线，`destroy()` 未观察到残留 |
 | 性能 | 2ms RTT 饱和吞吐 −0.66% / −0.71% | Filter 固定成本 19–31µs/句；5% 盈亏平衡 RTT 约 0.4–0.6ms |
 
-Phase C 在同类真库上补齐了安全与容量边界（0.8.3.0 + D-06/D-08 修复，即 0.8.4.0，**`PASS_WITH_DEFECT`**：
+Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 发布提交 `538b824` 上以干净工作区重跑，**`PASS_WITH_DEFECT`**：
 32/32 断言通过，30 例 clean / 2 例 degraded）：
 
 | 验证 | 结果 | 说明 |
@@ -252,7 +252,7 @@ Phase C 在同类真库上补齐了安全与容量边界（0.8.3.0 + D-06/D-08 �
 - p99 有一项按预登记首轮判 FAIL（PostgreSQL 写路径 +22.4ms），复测不可复现、
   基线自身出现同量级尖峰，登记为 D-04 未关闭；
 - 同机部署（RTT≈0）两组因基线漂移判废，没有吞吐结论；
-- 运行期只测 JDK 17（字节码目标仍是 Java 8）；
+- 运行期测过 JDK 17（Phase B）与 JDK 21（Phase C），字节码目标仍是 Java 8；JDK 8 运行期未测；
 - Phase C 只完成了本地六项：**72 小时浸泡 / 并发扫描 / K8s/CFS / 止血演练 / 目标环境 p99 复测仍未执行**，
   生产灰度条件不变；
 - 真实 MySQL 的 35 项验证清单仍未执行——Phase B 跑的是性能/故障/契约，

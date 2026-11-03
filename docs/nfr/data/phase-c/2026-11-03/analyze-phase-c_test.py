@@ -72,6 +72,8 @@ def test_summary_md_is_reproducible_from_raw_data(tmp_path):
     ]
 
     assert regenerated == archived
+    # 干净工作区没有补丁；源码行不能把缺失的 patch 渲染成字面量 None。
+    assert all("None" not in line for line in regenerated)
 
 
 def test_all_evidence_files_came_from_one_artifact():
@@ -124,16 +126,16 @@ def test_degraded_cases_are_not_clean_passes():
     ]
 
 
-def test_dirty_artifact_is_bound_by_archived_source_patch():
+def test_clean_artifact_needs_no_source_patch():
     archived = read_json(os.path.join(HERE, "summary.json"))
     source = archived["source"]
 
-    assert source["gitDirty"] is True
-    assert source["sourceBound"] is True
-    assert source["patch"] == "source-snapshot.patch"
-    assert source["patchSha256"] == sha256_file(os.path.join(HERE, source["patch"]))
-    assert source["reproducibleScope"].startswith("source-patch-applies-to-commit")
-    assert "not a bit-for-bit rebuild" in source["reproducibleScope"]
+    assert source["gitDirty"] is False
+    assert source["sourceBound"] is False
+    assert source["patch"] is None
+    assert source["patchSha256"] is None
+    assert source["reproducibleScope"] == "none"
+    assert not os.path.exists(os.path.join(HERE, "source-snapshot.patch"))
 
 
 def test_cve_remediation_keeps_the_pre_fix_finding():

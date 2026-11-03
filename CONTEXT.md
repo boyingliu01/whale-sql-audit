@@ -10,7 +10,7 @@
 | 版本 | `0.8.4.0` | `VERSION` ↔ pom `0.8.4` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
 | 测试 | ✅ **1654 例全绿** | core 1584（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 53 |
-| 覆盖率 | ✅ **行 93.57% / 分支 84.78%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
+| 覆盖率 | ✅ **行 93.55% / 分支 84.78%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
 | 静态分析 | ✅ **0 error / 4 既有 warning** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 9 项 + 解析器 14 例 |
 | Druid | ✅ **1.2.28（运行时下限）** | `pom.xml` + `DruidVersionGuard` 启动告警 + 构建期测试 |
@@ -178,7 +178,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1648 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1654 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
@@ -211,9 +211,9 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 | Phase A 报告与原始数据 | `docs/nfr/reports/Phase-A-基准与预算冻结-2026-11-02.md`、`docs/nfr/data/phase-a/2026-11-02/`（含 `jmh-wsl2-*` 与 `env-wsl.txt`） |
 | Druid 升级性能说明（面向研发） | `docs/nfr/reports/Druid-1.2.28-升级性能说明-2026-11-02.md` |
 | 可移植压测包 | `scripts/nfr/bench-kit/`（MySQL 8.4 / PG 16 / Toxiproxy） |
-| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.5.md`（v0.1–v0.4 为历史） |
+| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.6.md`（v0.1–v0.5 为历史） |
 | Phase B 报告与原始数据 | `docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md`、`docs/nfr/data/phase-b/2026-11-02/` |
-| Phase C 报告与原始数据 | `docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`、`docs/nfr/data/phase-c/2026-11-03/`（`summary.json` 可复算；`source-snapshot.patch` 绑定脏工作区，`d06-probe/` 为 D-06 A/B，`verification-tests.log` 为全量回归） |
+| Phase C 报告与原始数据 | `docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`、`docs/nfr/data/phase-c/2026-11-03/`（`summary.json` 可复算；证据在干净提交 `538b824` 上采集，`gitDirty=false`、无需源码补丁；`d06-probe/` 为 D-06 A/B，`verification-tests.log` 为全量回归） |
 
 **R16 已关闭（0.8.0.0）**：Druid 1.2.28 起 `SQLDialect.of` 改为静态缓存，L2 固定开销由
 约 129.6µs（Windows）/ 106.8µs（WSL2 Linux）降到约 2.1–2.7µs/条；
