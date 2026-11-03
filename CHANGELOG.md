@@ -37,14 +37,14 @@ All notable changes to whaleAudit will be documented in this file.
 
 - 在真实 MySQL 8.4.13 / PostgreSQL 16.15 上完成安全日志、病态 SQL、多数据源、
   EXPLAIN 池、高基数缓存、依赖 CVE 六项：**32/32 断言通过**，10 个证据文件同一制品
-  SHA-256（`e27b1e2e…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
+  SHA-256（`844afab7…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
   （两库的 `SEC-DOS/long-or`），`summary.json` 的 `cases.cleanPassed=30`、
   `cases.allClean=false`、`openDefects=[D-07]` 是机器可读口径。
-- 证据在发布提交 `538b824` 的干净工作区上采集（`gitDirty=false`），制品 SHA-256 直接
-  对应该提交，无需源码补丁（`sourceBound=false`）。
+- 证据在代码提交 `0cf51b9` 的干净工作区上采集（`gitDirty=false`），制品 SHA-256 直接
+  对应该提交，无需源码补丁（`sourceBound=false`）；`0cf51b9` 包含在 `v0.8.4.0` 标签内。
 - 补 D-06 修复前/后同探针 A/B 日志（`d06-probe/`）与全量回归日志
-  （`verification-tests.log`：core 1,584 / demo 17 / e2e 53，0 失败）。
-- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.4，Delphi Round 3 3/3
+  （`verification-tests.log`：core 1,590 / demo 17 / e2e 53，0 失败）。
+- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.5，Delphi Round 3 3/3
   APPROVED，待签署；Round 1 的 5 类阻断项已逐项回应）；原始数据与 `summary.json` / `summary.md`
   归档在 `docs/nfr/data/phase-c/2026-11-03/`；复现步骤写临时目录并与归档比对，不覆盖归档。
 - 新增 `analyze-phase-c.py` 与 `analyze-phase-c_test.py`：汇总可由原始数据重算，
