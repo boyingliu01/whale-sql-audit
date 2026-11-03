@@ -1,5 +1,6 @@
 package io.github.boyingliu01.whaleaudit.bench.nfr;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
@@ -40,13 +41,14 @@ final class NfrSecurityCommand {
         NfrDb db = null;
         String dbVersion = "unknown";
         ListAppender<ILoggingEvent> appender = null;
+        Level[] previousLevels = null;
         try {
             Properties extra = new Properties();
             extra.setProperty("whale.audit.rule.WH004.level", "error");
             db = NfrDb.open(options, NfrDb.Mode.L2, extra);
             dbVersion = db.databaseVersion();
             db.ensureSchema(SCHEMA_ROWS, false);
-            NfrLogs.enableWarn(LOG_VIOLATION, LOG_PARSE);
+            previousLevels = NfrLogs.enableWarn(LOG_VIOLATION, LOG_PARSE);
             appender = NfrLogs.attach(LOG_VIOLATION, LOG_PARSE);
             cases.add(literalOnViolation(db, appender));
             cases.add(literalOnParseFail(db, appender));
@@ -57,6 +59,9 @@ final class NfrSecurityCommand {
         } finally {
             if (appender != null) {
                 NfrLogs.detach(appender, LOG_VIOLATION, LOG_PARSE);
+            }
+            if (previousLevels != null) {
+                NfrLogs.restore(new String[]{LOG_VIOLATION, LOG_PARSE}, previousLevels);
             }
             close(db);
         }
@@ -150,16 +155,20 @@ final class NfrSecurityCommand {
             }
             NfrJson matched = new NfrJson().arrayStart();
             for (int i = 0; i < offenders.size() && i < 5; i++) {
-                matched.value(offenders.get(i));
+                // 值本身可能正是敏感内容，证据里只留属性位置
+                matched.value(NfrJmx.redact(offenders.get(i)));
             }
+            boolean redacted = !NfrJmx.redact("whale.audit:type=Probe/Url=" + CANARY).contains(CANARY);
             NfrJson obs = new NfrJson().beginObject()
                     .field("beans", NfrJmx.beans().size())
                     .field("attributes", dump.size())
+                    .field("redactionVerified", redacted)
                     .raw("offenders", matched.endArray().toString())
                     .endObject();
             boolean leaked = !offenders.isEmpty();
             return new NfrOut.Case("SEC-JMX", "JMX 属性不得含原始 SQL/字面量",
-                    !leaked, leaked ? "JMX 属性中出现敏感内容" : "属性仅含计数与标识", obs);
+                    !leaked && redacted, leaked ? "JMX 属性中出现敏感内容" : "属性仅含计数与标识",
+                    obs);
         } catch (Exception e) {
             return NfrOut.Case.failed("SEC-JMX", "JMX 属性不得含原始 SQL/字面量", e);
         }

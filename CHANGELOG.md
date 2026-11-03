@@ -15,10 +15,13 @@ All notable changes to whaleAudit will be documented in this file.
 - **解析失败日志**不再原样打印 SQL：`sample` 保留结构、把字符串/数字字面量掩码为 `?`、
   压平 `\r`/`\n` 并截断到 200 字符。此前 `reportParseFailure` 直接输出整条 SQL，
   会把手机号、证件号等字面量写进日志。
-- **违规日志**的指纹、表名与 `attribution` 统一压平控制字符，封堵通过引号标识符注入
-  伪造日志行（`\r\nwhaleAudit violation | ...`）的路径。
-- 新增 6 个回归单测（字面量掩码、CRLF 压平、长 SQL 截断、指纹/归因压平），
-  e2e 基线因指纹压平同步刷新。
+- **违规日志**的指纹、表名、描述、计划证据与 `attribution` 统一压平控制字符，封堵通过
+  引号标识符注入伪造日志行（`\r\nwhaleAudit violation | ...`）的路径；解析失败日志的
+  `reason` 同样压平。控制字符口径补齐 C1（含 NEL）与 Unicode 行/段分隔符 U+2028/U+2029。
+- **样本扫描有界**：解析失败样本只扫描前 4096 字符（输出仍截断到 200），避免超长残缺
+  SQL 在持锁路径上被全量扫描；数字掩码补上指数与十六进制形态。
+- 新增 12 个回归单测（字面量掩码、CRLF/Unicode 分隔符压平、长 SQL 截断与扫描上界、
+  指纹/描述/计划证据/归因/解析原因压平），e2e 基线因指纹压平同步刷新。
 - e2e 报告横幅分隔线前移一格：基线要入版本库，而行首连续等号会被仓库文件卫生检查
   误判为未解决的合并冲突标记；报告内容与判定不变。
 
@@ -26,6 +29,8 @@ All notable changes to whaleAudit will be documented in this file.
 
 - OSV 扫描（`GHSA-j288-q9x7-2f5v` / `CVE-2025-48924`，MODERATE）在 3.12.0 命中，
   `ClassUtils.getClass` 可被超长输入触发 `StackOverflowError`；升级后复扫 0 条。
+- 兼容性：3.18.0 的 OSGi `Require-Capability` 仍为 `JavaSE 1.8`，运行期 Java 下限与
+  Java 8 字节码目标都不变；本仓库只使用 `Pair` 等稳定 API，无 API 迁移。
 - 运行时依赖仍只有 Druid 1.2.28、commons-lang3 3.18.0、slf4j-api 1.7.36。
 
 ### 新增：Phase C 本地六项证据与报告
