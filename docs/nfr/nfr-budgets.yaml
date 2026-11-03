@@ -1,4 +1,4 @@
-# whaleAudit NFR 预算（Phase A 冻结版）
+# whaleAudit NFR 预算（Phase A 冻结，Phase C 修订测量口径）
 #
 # 本文件是「判定标准」的唯一机器可读来源。报告里的通过/不通过必须引用这里的
 # 预算编号（如 L2-TPS-DROP），不允许在报告正文另写一套数字。
@@ -10,11 +10,12 @@
 #   3. 任何阈值都必须带 unit 与 measure（怎么测、在哪里测），否则视为不可执行。
 
 schema_version: 1
-document_version: "0.6"
+document_version: "0.7"
 frozen_at: "2026-11-02"
+revised_at: "2026-11-03"
 applies_to:
   artifact: "io.github.boyingliu01:whaleaudit-core"
-  versions: "0.8.2.x（Maven 0.8.2 / tag v0.8.2.0）"
+  versions: "0.8.3.x（Maven 0.8.3 / tag v0.8.3.0）+ Phase C 未发布修复（D-06/D-08）"
   runtime_requirement: "Alibaba Druid >= 1.2.28（低于此版本时 L2-TPS-DROP / L2-P99-DELTA 不适用）"
   excluded: "生产真实阻断（env=prod + shadow=false）；当前代码 fail-fast 拒绝启动"
 
@@ -171,7 +172,12 @@ A:
       name: "EXPLAIN 旁路占用的连接比例"
       target_max: 0.10
       unit: "ratio"
-      measure: "开启 EXPLAIN 时的池活跃连接采样；超限需说明限流是否生效"
+      measure: >-
+        开启 EXPLAIN 时的池活跃连接采样：占比 = (峰值活跃 - 业务线程数) / 池容量上限，
+        不得用峰值活跃作分母（旁路自身会抬高分母、系统性低估占比）。测量窗口内必须让旁路
+        持续产生 EXPLAIN（不同 SQL 形状 + 足够 explain-rate），避免计划缓存把占用压成一次；
+        负载停止后连接必须回落到 0，归零判据为轮询等待（上限 30s）并记录 idleWaitMillis，
+        不得用固定 sleep 直接断言。
 
 # ---------------------------------------------------------------------------
 # 浸泡（所有状态的资源稳定性）
@@ -248,17 +254,24 @@ security:
       name: "违规/解析失败日志中的 SQL 字面量泄漏"
       budget: 0
       unit: "count"
-      measure: "注入金丝雀字面量，扫描全部日志输出"
+      measure: >-
+        注入金丝雀字面量，扫描全部日志输出。解析失败日志的 sample 必须先保留结构、掩码
+        字符串/数字字面量、压平控制字符并截断，不得原样打印 SQL；违规日志只允许输出指纹。
     - id: SEC-CRLF
       name: "CRLF / 日志注入"
       budget: 0
       unit: "count"
-      measure: "注入 \\r\\n 与伪造日志行，检查是否出现未转义换行"
+      measure: >-
+        注入 \r\n 与伪造日志行，检查是否出现未转义换行。覆盖范围必须包含违规日志的
+        指纹/表名/归因、解析失败 sample、以及引号标识符——只测其中一处视为未覆盖。
     - id: SEC-CVE
       name: "可利用的 Critical/High CVE"
       budget: 0
       unit: "count"
-      measure: "OWASP Dependency-Check / Trivy；有争议项须登记豁免理由与期限"
+      measure: >-
+        对 whaleaudit-core 的 runtime scope 依赖做 OSV/等价数据库扫描，Critical/High 必须为 0；
+        有争议项须登记豁免理由与期限。只扫 runtime 依赖不覆盖构建/测试依赖、镜像层与接入方
+        传递依赖，因此本行 PASS 不得用于关闭 R15。
     - id: SEC-JMX
       name: "JMX 未授权暴露敏感信息"
       budget: 0
@@ -268,7 +281,11 @@ security:
       name: "病态 SQL 导致业务线程 CPU/内存失控"
       budget: "bounded"
       unit: "qualitative"
-      measure: "超长/深嵌套/巨大 IN 用例，记录耗时上界与内存增量；超出需给出限制或披露"
+      measure: >-
+        超长/深嵌套/巨大 IN/宽列用例，记录业务耗时上界与内存增量；超出需给出限制或披露。
+        必须同时记录审计器自身的内部异常（fail-open 次数）——只看业务是否抛异常会把审计器
+        的 StackOverflowError 藏起来。PASS 只表示 fail-open 与上界量化成立，不表示病态 SQL
+        已被完整防护；内部异常非 0 时不得关闭 R14。
 
 # ---------------------------------------------------------------------------
 # 止血（可运维性）
@@ -369,3 +386,15 @@ changelog:
       三条均为测量方法澄清，hard_limit / target 数值未变。
       跑批前的原文快照：data/phase-b/2026-11-02/budget-v0.6-pre-campaign.yaml
       （mtime 2026-11-02 19:57 CST，SHA-256 e7bc01b3…a2cd34）。
+  - version: "0.7"
+    date: "2026-11-03"
+    change: >-
+      按 Phase C 本地六项实跑结果澄清 measure，并明确「PASS 不覆盖什么」。
+      阈值（target_max / budget / hard_limit）全部未变：
+      (1) A-EXPLAIN-POOL 分母改为池容量、要求旁路在窗口内持续产生 EXPLAIN、
+          归零用轮询且记录 idleWaitMillis；
+      (2) SEC-DOS 必须同时记录审计器内部异常（fail-open），内部异常非 0 不得关闭 R14；
+      (3) SEC-LITERAL-LEAK 明确解析失败 sample 的掩码/截断要求；
+      (4) SEC-CRLF 覆盖范围扩到指纹/表名/归因与引号标识符；
+      (5) SEC-CVE 明确只扫 runtime scope，PASS 不得用于关闭 R15。
+      适用版本改为 0.8.3.x + Phase C 未发布修复（D-06/D-08）。

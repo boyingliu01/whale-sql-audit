@@ -5,6 +5,56 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.8.4.0] - 2026-11-03
+
+> **本版本包含两处安全修复（D-06 / D-08）与 Phase C 本地六项证据**。产品行为只在
+> 日志输出与依赖版本上变化，不改变 SQL 判定与阻断语义。
+
+### 安全：日志不再输出原始 SQL 字面量，统一压平控制字符（D-06，P1）
+
+- **解析失败日志**不再原样打印 SQL：`sample` 保留结构、把字符串/数字字面量掩码为 `?`、
+  压平 `\r`/`\n` 并截断到 200 字符。此前 `reportParseFailure` 直接输出整条 SQL，
+  会把手机号、证件号等字面量写进日志。
+- **违规日志**的指纹、表名与 `attribution` 统一压平控制字符，封堵通过引号标识符注入
+  伪造日志行（`\r\nwhaleAudit violation | ...`）的路径。
+- 新增 6 个回归单测（字面量掩码、CRLF 压平、长 SQL 截断、指纹/归因压平），
+  e2e 基线因指纹压平同步刷新。
+- e2e 报告横幅分隔线前移一格：基线要入版本库，而行首连续等号会被仓库文件卫生检查
+  误判为未解决的合并冲突标记；报告内容与判定不变。
+
+### 安全：升级 commons-lang3 3.12.0 → 3.18.0（D-08，P2）
+
+- OSV 扫描（`GHSA-j288-q9x7-2f5v` / `CVE-2025-48924`，MODERATE）在 3.12.0 命中，
+  `ClassUtils.getClass` 可被超长输入触发 `StackOverflowError`；升级后复扫 0 条。
+- 运行时依赖仍只有 Druid 1.2.28、commons-lang3 3.18.0、slf4j-api 1.7.36。
+
+### 新增：Phase C 本地六项证据与报告
+
+- 在真实 MySQL 8.4.13 / PostgreSQL 16.15 上完成安全日志、病态 SQL、多数据源、
+  EXPLAIN 池、高基数缓存、依赖 CVE 六项：**32/32 断言通过**，10 个证据文件同一制品
+  SHA-256（`36c874e8…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
+  （两库的 `SEC-DOS/long-or`），`summary.json` 的 `cases.cleanPassed=30`、
+  `cases.allClean=false`、`openDefects=[D-07]` 是机器可读口径。
+- 证据来自 `gitDirty=true` 的工作区，由 `source-snapshot.patch`（SHA-256 `b91a2124…7055dd`）
+  绑定到制品；`git apply --check` 可在 HEAD 上干净应用。发布前需在干净 commit 上重跑。
+- 补 D-06 修复前/后同探针 A/B 日志（`d06-probe/`）与全量回归日志
+  （`verification-tests.log`：core 1,584 / demo 17 / e2e 53，0 失败）。
+- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.3，Delphi Round 3 3/3
+  APPROVED，待签署；Round 1 的 5 类阻断项已逐项回应）；原始数据与 `summary.json` / `summary.md`
+  归档在 `docs/nfr/data/phase-c/2026-11-03/`；复现步骤写临时目录并用 `diff -r` 比对，不覆盖归档。
+- 新增 `analyze-phase-c.py` 与 `analyze-phase-c_test.py`：汇总可由原始数据重算，
+  pytest 逐字比对归档版本（`pytest docs` 现为 13 项）。
+- 基准工具修正：EXPLAIN 池占比分母改为池容量、避免计划缓存压成一次 EXPLAIN、
+  归零改为轮询；DoS 探针挂 logback appender 记录审计器内部异常；多数据源计数改为增量。
+
+### 已知缺口（未做即不宣称）
+
+- **D-07（P1，未关闭）**：20,000 个 `OR` 项（268,931 字节）使审计解析每次执行都抛
+  `StackOverflowError`；fail-open 保住业务，但该 SQL 进入审计盲区并按次写 WARN，
+  代码中无显式长度/深度上限。
+- 72h 浸泡、并发扫描、K8s/CFS、止血演练、目标环境 p99 复测（D-04）仍未执行；
+  生产灰度条件不变。
+
 ## [0.8.3.0] - 2026-11-03
 
 > **本版本无产品行为变更**：`whaleaudit-core` 的主代码与 0.8.2.0 逐字相同（只随版本号文件改

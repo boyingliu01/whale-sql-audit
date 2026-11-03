@@ -7,14 +7,14 @@
     <parent>
         <groupId>io.github.boyingliu01</groupId>
         <artifactId>whaleaudit-parent</artifactId>
-        <version>0.8.3</version>
+        <version>0.8.4</version>
     </parent>
 
     <artifactId>whaleaudit-demo</artifactId>
     <packaging>jar</packaging>
 
     <name>whaleaudit-demo</name>
-    <description>whaleAudit Spring Boot 2.7 演示工程（6 场景可重放 harness，CI 断言可跑）</description>
+    <description>whaleAudit Spring Boot 2.7 演示工程（7 场景可重放 harness，CI 断言可跑）</description>
 
     <properties>
         <spring-boot.version>2.7.18</spring-boot.version>

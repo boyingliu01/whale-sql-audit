@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.boyingliu01</groupId>
         <artifactId>whaleaudit-parent</artifactId>
-        <version>0.8.3</version>
+        <version>0.8.4</version>
     </parent>
 
     <artifactId>whaleaudit-bench</artifactId>
@@ -47,11 +47,13 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- 日志实现：基准默认 WARN，避免 INFO 初始化日志干扰测量；见 src/main/resources/logback.xml -->
+        <!-- 日志实现：基准默认 WARN，避免 INFO 初始化日志干扰测量；见 src/main/resources/logback.xml。
+             Phase C 的安全预算要在运行期挂 ListAppender 抓审计日志再逐行扫描，
+             所以这里不能是 runtime scope（运行期可见、编译期不可见）。 -->
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
-            <scope>runtime</scope>
+            <scope>compile</scope>
         </dependency>
 
         <dependency>

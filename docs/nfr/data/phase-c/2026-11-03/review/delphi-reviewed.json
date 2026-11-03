@@ -1,0 +1,346 @@
+{
+  "mode": "design",
+  "subject": "docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md",
+  "timestamp": "2026-11-03T08:16:52Z",
+  "verdict": "APPROVED",
+  "consensus_ratio": 1.0,
+  "threshold_percent": 90,
+  "rounds_used": 3,
+  "channel": "external",
+  "fallback_reason": "Qoder native subagent dispatch does not preserve per-seat model binding; external provider path used to satisfy the distinct-model contract",
+  "profile": "whalecloud-mixed",
+  "config_path": ".delphi-config.json",
+  "provider": "whalecloud (https://lab.iwhalecloud.com/gpt-proxy)",
+  "expert_verdicts": [
+    {
+      "role": "architecture",
+      "verdict": "APPROVED",
+      "confidence": 8,
+      "result_type": "delphi_expert_result",
+      "requested_model": "local-deepseek-v4-flash",
+      "resolved_model": "deepseek-v4-1-flash-261017",
+      "channel": "external",
+      "critical_count": 0,
+      "major_count": 2,
+      "minor_count": 3
+    },
+    {
+      "role": "technical",
+      "verdict": "APPROVED",
+      "confidence": 9,
+      "result_type": "delphi_expert_result",
+      "requested_model": "local-qwen3.8-flash",
+      "resolved_model": "Qwen3_8-flash-next",
+      "channel": "external",
+      "critical_count": 0,
+      "major_count": 0,
+      "minor_count": 1
+    },
+    {
+      "role": "feasibility",
+      "verdict": "APPROVED",
+      "confidence": 9,
+      "result_type": "delphi_expert_result",
+      "requested_model": "local-qwen3.8-27b",
+      "resolved_model": "qwen3.8-flash",
+      "channel": "external",
+      "critical_count": 0,
+      "major_count": 0,
+      "minor_count": 4
+    }
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "consensus_ratio": 0.0,
+      "verdict_status": "diverging",
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 2,
+          "major_count": 6,
+          "minor_count": 4
+        },
+        {
+          "role": "technical",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 1,
+          "major_count": 2,
+          "minor_count": 3
+        },
+        {
+          "role": "feasibility",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 7,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 2,
+          "major_count": 4,
+          "minor_count": 3
+        }
+      ],
+      "summary_by_role": {
+        "architecture": "报告整体透明，报告数字与 summary.json 在主要判定项上基本自洽，且明确没有越权关闭 R14/R15，L0/研发测试试用边界也写得清楚。但证据可复现性和修复证据链仍不足以批准：证据制品来自 gitDirty 工作区且未归档 patch，D-06 修复前失败态未留档，预算源文件与原始探针未随评审包提供，summary 的 allPassed=true 还会掩盖 long-or 的审计内部异常。建议补齐证据链、明确 degraded 状态并完成 D-07 的安全影响评审后再审。",
+        "technical": "报告结构清晰，数据自洽性高，正确识别了 D-07 (StackOverflowError) 这一关键缺陷并明确了 fail-open 的边界。然而，存在严重的可复现性风险：证据基于未提交的脏工作区（gitDirty=true），且修复代码未归档至 commit，导致外部无法通过标准 Git 流程复现“修复后”的状态。此外，D-06 的失败态原始证据缺失，削弱了安全修复的审计完整性。建议补充补丁文件或明确标记为“不可复现的内部快照”，并在签署前解决版本控制问题。",
+        "feasibility": "报告数字与 summary.json 基本自洽，32/32 用例可分解核对，SEC-DOS 与 SEC-CVE 未越权关闭 R14/R15，L0/研发测试试用边界也较清楚。但证据来自未提交工作区，D-07 缺少可执行的试用准入、缓解和回退路径，依赖修复与复现流程仍有可复现性缺口，建议修订后再签署。"
+      },
+      "critical_issues_by_role": {
+        "architecture": [
+          "CI-01: 证据制品来自 gitDirty 工作区（commit 17eb376 加未提交改动），报告未归档 diff/patch 或源码快照，仅凭 commit 与构建命令无法重建 SHA-256 36c874e82eae82fc7376fb2a4a287d8fcc20f015d585ccf99e8c6a69464baf5a，因此 10 个探针的同源性和结论不可独立复算。",
+          "CI-02: D-06 的修复前失败态未归档（报告自述中间 JSON 已被最终同源制品覆盖），当前只有修复后探针与单测描述，无法形成“修复前可复现漏洞→修复后 0 命中”的完整安全证据链；作为安全日志修复结论，证据不足。"
+        ],
+        "technical": [
+          "CRITICAL: 证据不可复现。报告声称结果来自制品 SHA `36c874e8...`，但该制品由 commit `17eb376` 加上未提交的工作区改动构建而成。由于缺少包含 D-06 修复和探针修正的完整 Commit 或 Patch 文件，第三方无法从源码仓库重建出具有相同 SHA 的 JAR 包，违反了 NFR 测试的可复现性原则。"
+        ],
+        "feasibility": [
+          "FC-01: 证据绑定的是未提交工作区二进制 SHA，commit 17eb376 且 gitDirty=true，无法证明可复现源码或可发布制品；签署前必须提交/归档补丁并重新生成证据，或明确标记为不可发布。",
+          "FC-02: D-07 未关闭且 long-or 每次触发 StackOverflowError 与 WARN 放大，报告虽不关闭 R14，但作为试用依据缺少可执行准入限制、日志限流/告警抑制、禁用/回退路径和风险告知模板。"
+        ]
+      },
+      "major_concerns_by_role": {
+        "architecture": [
+          "MC-01: nfr-budgets.yaml v0.7 未随评审包提供，SEC-DOS 的 bounded 语义、A-EXPLAIN-POOL ≤10%、SEC-CVE 0 条等阈值与判定口径无法独立核验。",
+          "MC-02: 评审包只含报告与 summary.json，未附 10 个原始探针 JSON 和 analyze-phase-c.py；per-case 数字（日志样本、JMX 属性、DoS 内部异常次数）只能做报告-汇总对照，不能做原始证据复算。",
+          "MC-03: summary.json 的 cases.allPassed=true 与 SEC-DOS.auditInternalErrors=12 并存，long-or 在每次执行都触发审计内部异常却仍计入“32/32 通过”；自动消费方可能误读为干净通过，应增加 degraded/defect 状态或单独 gate。",
+          "MC-04: D-07 的严重性论证只强调业务 fail-open 与日志放大，未充分建模“攻击者用超长 OR 链使审计解析稳定失败，从而规避审计覆盖”的安全影响；在任何生产审计开启前应作为审计规避风险单独评审，而不只是 R14 容量项。",
+          "MC-05: D-06 声称补了 6 个回归单测，但报告给出的构建命令使用 -DskipTests，且未附 Java 单测执行命令/日志；单测通过无法从报告复算。",
+          "MC-06: commons-lang3 从 3.12.0 升级到 3.18.0 属于运行时依赖变更，报告只展示 CVE 复扫与局部探针，未附全量回归/兼容性验证记录，SEC-CVE 的 PASS 不能代表升级无行为回归。"
+        ],
+        "technical": [
+          "MAJOR: D-06 安全修复缺乏“失败态”原始证据。报告指出修复前的日志存在 SQL 字面量泄漏和 CRLF 注入，但仅提供了修复后的 PASS 证据和单测。在安全审计中，必须保留漏洞触发时的原始日志片段作为基线对比，以证明修复确实针对了真实存在的攻击向量，而非仅仅通过了新的测试用例。",
+          "MAJOR: SEC-DOS 判定逻辑存在误导风险。虽然 `SEC-DOS` 预算定义为 `bounded` 且判为 PASS，但 `auditInternalErrors=12` 表明审计组件在特定输入下完全失效（Fail-open）。对于“安全与容量”报告，将“审计功能崩溃”归类为 PASS 需要极强的上下文约束。建议在结论摘要中更显著地警示：当前版本对超长 OR 链无防护能力，任何依赖审计进行合规检查的场景在此类 SQL 上均无效。"
+        ],
+        "feasibility": [
+          "FC-03: summary.json 将 SEC-DOS 记为 PASS 且 allPassed=true，同时 auditInternalErrors=12，机器可读字段缺少风险开放标记，易被自动化误读为病态 SQL 防护完成。",
+          "FC-04: commons-lang3 升级到 3.18.0 与 logback scope 变更影响运行时依赖，但报告未提供 Java 单测/集成回归、依赖锁定或 SBOM 更新，修复兼容性证据不足。",
+          "FC-05: 复现命令直接覆盖 docs/nfr/data/phase-c/2026-11-03 原始证据，存在破坏归档证据的风险；应改为临时目录输出并比对，或提供只读复算流程。",
+          "FC-06: 环境指纹未包含 Docker 镜像 digest、JDBC 驱动版本、Maven 依赖锁/构建镜像，且构建命令使用 -DskipTests，完整可复现性不足。"
+        ]
+      },
+      "minor_concerns_by_role": {
+        "architecture": [
+          "MI-01: summary.json 的 artifacts.sha256 只保留唯一哈希，未列出 10 个证据文件的文件名-哈希清单，建议补 manifest 以便逐文件核验同源性。",
+          "MI-02: 报告标题与摘要中的“32/32 用例通过”容易压过 D-07 的缺陷披露，建议改为“32/32 断言通过，其中 long-or 伴审计内部异常”或分列 clean pass / degraded。",
+          "MI-03: 报告已声明不覆盖生产日志管道、多副本、并发、72h 浸泡、K8s、p99，但应把“不适用”与“已覆盖”在判定表中做成机器可读字段，避免下游误用。",
+          "MI-04: SEC-JMX 仅给 beans/attributes/offenders 汇总，未给每库每 MBean 的断言明细；对安全属性建议保留可审计的逐项证据。"
+        ],
+        "technical": [
+          "MINOR: EXPLAIN 池占用率计算的分母定义需澄清。报告使用 `(峰值活跃 - 业务线程) / 池容量` 计算旁路占比。如果业务线程因等待锁等原因阻塞，峰值活跃连接数可能不包含正在执行 EXPLAIN 的连接，或者反之。建议确认该公式是否在所有并发场景下都能准确反映“额外占用”，目前 6.25% 的结果依赖于特定的采样时机。",
+          "MINOR: CVE 扫描范围声明不足。报告仅扫描了 `whaleaudit-core` 的 runtime 依赖。作为 Druid Filter，其最终运行环境通常包含宿主应用的大量依赖。建议明确标注此结果仅代表“组件自身引入的直接依赖”，并强烈建议接入方自行扫描其完整 SBOM，以免产生“整体系统无高危 CVE”的误解。",
+          "MINOR: 堆内存增量测量方法学偏差。使用 `System.gc()` 获取净增量在高基数缓存测试中是合理的，但在 JVM 实现差异较大时（如不同 GC 算法），`System.gc()` 的行为不一致可能导致跨环境对比困难。建议记录具体的 JVM GC 类型（如 G1/ZGC）以增加数据的可比性。"
+        ],
+        "feasibility": [
+          "FC-07: A-EXPLAIN-POOL 6.25% 基于 2ms 采样峰值，报告已声明非平均，但缺少采样误差或置信区间说明。",
+          "FC-08: D-06 修复前原始失败证据未归档，报告已披露；若评审要求失败态证据，需回放旧版本并补充归档。",
+          "FC-09: 多数据源只验证 3 个数据源和降级告警，未验证 Spring 上下文销毁顺序及 dsId 冲突后审计业务可用性，可作为后续补测项。"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "consensus_ratio": 1.0,
+      "verdict_status": "stable",
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "APPROVED",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 5
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 1,
+          "minor_count": 2
+        },
+        {
+          "role": "feasibility",
+          "verdict": "APPROVED",
+          "confidence": 7,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 5,
+          "minor_count": 5
+        }
+      ],
+      "summary_by_role": {
+        "architecture": "以内部评审且不对外引用为前提，v0.2 可批准。Round 1 五主题：1) 脏工作区→commit+patch 绑定并 git apply --check、SHA 回归锁定，resolved（建议补充无 untracked 的显式证据）；2) D-06 同源探针 A/B 已证明修复前后泄漏面差异，resolved（生产日志管道端到端仍为边界，已披露）；3) PASS_WITH_DEFECT + openDefects + cleanPassed/degraded/allClean 已机器可读地消除“32/32=全干净”误导，resolved；4) D-07 试用准入、告警、合规证据禁用已明确，但运行期回退仍只有修复方向，partially，不阻断因 D-07 明示开放且不请求豁免；5) --out 临时目录 + diff -r 避免覆盖归档，resolved。仍开放 D-04/D-07、未执行项与未发布状态均已披露，不作为本轮阻断。",
+        "technical": "v0.2 版本针对 Round 1 提出的五个阻断性问题进行了实质性的技术修复与文档澄清。通过引入 `source-snapshot.patch` 解决了脏工作区不可复现问题；通过 A/B 探针测试证实了 D-06 修复的有效性；通过机器可读的 `PASS_WITH_DEFECT` 状态和 `degraded` 字段消除了统计口径歧义；明确了 D-07 的风险边界与准入条件；并通过临时目录机制保护了归档证据的只读性。代码实现逻辑严密，边界处理得当，符合内部评审标准。",
+        "feasibility": "Round 2 评审结论：在“内部评审用、不对外引用”的前提下，v0.2 可以 APPROVED，置信度 7。Round 1 五个阻断主题逐项判断为：脏工作区不可复现 partially resolved（commit + source-snapshot.patch 已绑定被测源码，但尚缺从补丁干净构建并复现制品 SHA 的完整可重复性证明）；D-06 只有修复后证据 resolved（未打补丁 / 已打补丁同源 A/B 证明修复针对真实泄漏面）；allPassed 掩盖 D-07 resolved（PASS_WITH_DEFECT、cleanPassed / degraded 与回归测试已消除“32/32 = 全部干净”的误读）；D-07 缺少试用准入与回退 partially resolved（已给出试用准入、告警和修复方向，但回退仍是流程性 / 接入方约束，缺少可执行硬开关或演练）；复现覆盖归档 resolved（--out 临时目录 + diff -r 保护只读证据）。主要残余风险集中在发布或试点准入，而非内部评审本身；若将本报告作为对外发布、合规引用或生产试点准入依据，应升级为 REQUEST_CHANGES，要求干净 commit 重跑、构建可重复性验证、D-07 回退与告警的可操作验收。"
+      },
+      "critical_issues_by_role": {
+        "architecture": [],
+        "technical": [],
+        "feasibility": []
+      },
+      "major_concerns_by_role": {
+        "architecture": [],
+        "technical": [
+          "MC-01: 虽然引入了补丁绑定，但需确保 CI/CD 流水线或自动化脚本在生成 `source-snapshot.patch` 时能正确处理二进制文件差异及 Git 配置（如 autocrlf），否则可能导致哈希校验失败或应用补丁时的行尾符警告，建议在报告附录中补充关于 Git 环境配置的显式约束说明。"
+        ],
+        "feasibility": [
+          "FC-M01: source-snapshot.patch 已绑定被测源码，但报告尚未证明在干净 commit 上应用补丁并重新构建可稳定复现同一制品 SHA，存在构建非确定性与依赖漂移风险。",
+          "FC-M02: D-07 的试用准入依赖告警、限频和接入方 SQL 改造，缺少可执行的硬回退、禁用开关、fail-closed 策略或演练证据，若试点中出现审计盲区，退路不够操作化。",
+          "FC-M03: 复现步骤依赖 Docker、MySQL、PostgreSQL、JDK、Maven 依赖和外部镜像，当前环境指纹未给出镜像 digest、依赖锁或可重复构建证明，第三方重跑可能产生不可预期差异。",
+          "FC-M04: PASS_WITH_DEFECT 口径已在 summary.json 和报告中明确，但下游消费者若只读取 budget PASS 或 allPassed 字段，仍可能误读为全部干净，需要强制消费机器可读状态并阻断错误引用。",
+          "FC-M05: D-06 A/B 证明的是代码级泄漏修复，不证明生产日志管道端到端已验证；在对外或合规引用前必须补充日志管道采集、脱敏、告警和保留策略验证。"
+        ]
+      },
+      "minor_concerns_by_role": {
+        "architecture": [
+          "MC-01: source-snapshot.patch 由 git diff HEAD 生成，默认不覆盖未跟踪源码文件；建议在 summary.json 或报告归档中补充 git status --porcelain 证据，确认无未跟踪源码，否则脏工作区绑定仍可能不完整。",
+          "MC-02: summary.json 同时保留 allPassed=true 与 status=PASS_WITH_DEFECT，旧消费者若只读 allPassed 仍可能误读；建议在 schema 文档中标注 allPassed 为兼容字段并推荐消费 status/openDefects/allClean。",
+          "MC-03: D-07 的“回退”目前主要是修复方向，缺少可执行的触发条件与止损动作；建议在决策卡中明确出现 fail-open WARN 后是升级、限流、禁用相关 SQL 还是回退接入版本。",
+          "MC-04: PASS_WITH_DEFECT 是 status 枚举扩展，报告未说明 schema 版本与下游消费者兼容策略；建议在 summary.json 增加 schemaVersion 或在报告 §4 列出消费方检查清单。",
+          "MC-05: 复现步骤要求重建制品并核对 SHA-256，但未证明 Maven 构建可 bit-for-bit 复现；建议注明该 SHA 仅标识归档制品，或补充可复现构建配置/时间戳固定说明。"
+        ],
+        "technical": [
+          "MN-01: `analyze-phase-c.py` 中的 `--out` 参数虽解决了覆盖问题，但建议增加对输出目录权限的预检查，防止因权限不足导致脚本中途失败而留下部分写入的不一致状态。",
+          "MN-02: D-06 探针测试依赖特定的日志框架实现（Logback ListAppender），若未来项目迁移日志框架，该测试可能失效，建议在测试注释中标记此耦合点以便后续维护。"
+        ],
+        "feasibility": [
+          "FC-m01: diff -r 排除了 source-snapshot.patch、d06-probe 和 verification-tests.log，建议进一步确认不会遗漏时间戳、临时日志或元数据文件导致复现差异误判。",
+          "FC-m02: 补丁生成排除 docs/**、README.md、CONTEXT.md、CHANGELOG.md，建议明确说明这些路径是否包含会影响测试、构建或证据复算的可执行配置。",
+          "FC-m03: summary.json 的 source.reproducible 字段应限定为“源码绑定可复现”，避免被理解为“构建产物可复现”。",
+          "FC-m04: D-07 fail-open WARN 的告警阈值、限频策略、责任方和升级路径未量化，建议在决策卡中补充可验收指标。",
+          "FC-m05: 环境指纹建议补充 MySQL / PostgreSQL / JDK / Maven 镜像或发行版的 SHA-256 或精确版本哈希，以增强内部评审证据的可追溯性。"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "consensus_ratio": 1.0,
+      "verdict_status": "stable",
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "APPROVED",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 2,
+          "minor_count": 3
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 1
+        },
+        {
+          "role": "feasibility",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 4
+        }
+      ],
+      "summary_by_role": {
+        "architecture": "本轮变更精准命中了 FC-m03 / MC-05 的核心异议：删除含义过宽的 source.reproducible，替换为语义更窄的 source.sourceBound 加显式限定范围的 reproducibleScope，后者在字段值中直接写明 “artifact SHA identifies the exact jar, not a bit-for-bit rebuild”，使读者不会再从该字段推断出构建可逐位复现。该变更未触碰任何测量数字、预算判定、证据 SHA 与 D-07 结论，范围可控且可回归验证（pytest 13 passed）。以“内部评审用、不对外引用”为前提，Round 2 的 APPROVED 继续成立，无新的阻断性问题。残留意见集中在字段可机读性与断言脆弱性两方面，属演进性改进，不构成本轮阻断。",
+        "technical": "本次变更精准回应了 Round 2 中关于 'reproducible' 字段语义歧义的核心关切（FC-m03/MC-05）。通过将布尔值 `reproducible` 替换为更精确的 `sourceBound` 和描述性的 `reproducibleScope`，消除了将“源码补丁可应用”误读为“构建位级复现”的风险。代码逻辑清晰，测试断言同步更新以验证新语义，且未引入任何性能或正确性风险。鉴于该变更仅涉及元数据字段的语义澄清且不改变底层测量结果，Round 2 的 APPROVED 结论依然成立。",
+        "feasibility": "本次仅将 summary.json 中过宽的 source.reproducible 字段替换为 source.sourceBound 与 source.reproducibleScope，并同步更新 summary.md 与回归测试，未改变任何测量数字、预算判定、制品 SHA、补丁 SHA 或证据文件；该变更实质回应了 FC-m03 / MC-05 关于“制品 SHA 标识同一 jar 不等于 Maven 构建 bit-for-bit 可复现”的语义误导风险。在“内部评审用、不对外引用”的前提下，Round 2 的 APPROVED 结论仍然成立，不存在新的阻断性问题。"
+      },
+      "critical_issues_by_role": {
+        "architecture": [],
+        "technical": [],
+        "feasibility": []
+      },
+      "major_concerns_by_role": {
+        "architecture": [
+          "MC-01: reproducibleScope 是自由文本英文句子，summary.json 的下游消费者（若未来出现门禁脚本、聚合报表或 CI 断言）必须解析自然语言才能判断“是否 bit-for-bit 可复现”，建议补一个结构化布尔字段（如 source.rebuildReproducible=false）与文本并列，把否定性保证变成机器可判定的事实，而非依赖散文描述。",
+          "MC-02: 回归测试 test_dirty_artifact_is_bound_by_archived_source_patch 对 reproducibleScope 做子串断言（含 'not a bit-for-bit rebuild'），把测试语义绑死在措辞上；一旦为可读性改写该句子而不改语义，测试即假失败，反之改写措辞也可能掩盖真实语义漂移。建议断言改为结构化字段值（sourceBound 布尔 + rebuildReproducible 布尔），文本仅做存在性校验。"
+        ],
+        "technical": [],
+        "feasibility": []
+      },
+      "minor_concerns_by_role": {
+        "architecture": [
+          "MN-01: 字段命名族不一致——外层键叫 sourceBound 而同级描述字段仍叫 reproducibleScope（仍含 reproducible 词根），读者需要多一步推理才知道二者描述的是同一件事；若后续再演进，建议统一为 binding/source 词族（如 source.bindingScope）。",
+          "MN-02: 本次仅变更字段语义而 gitDirty=true 保持不变，sourceBound 与 gitDirty 的语义关系（脏工作区制品凭归档补丁完成绑定）目前只体现在测试名与报告散文里，schema 层缺少一句话说明二者不矛盾，新读者仍可能误读为“脏工作区却声称源码可复现”。",
+          "MN-03: summary.md 打印“源码绑定”行与 summary.json 的字段是两份需手工同步的真值来源，本次虽已同步，但缺少一条自动校验（如 golden 样例或 schema 校验）来防止后续单边修改导致文档与数据再次漂移。"
+        ],
+        "technical": [
+          "MC-01: 建议在文档或代码注释中明确记录 `sourceBound` 与 `reproducibleScope` 的具体定义映射关系，以便未来维护者快速理解为何弃用通用的 `reproducible` 标志，防止后续重构时再次引入歧义。"
+        ],
+        "feasibility": [
+          "FC-m01: 删除 source.reproducible 可能影响已读取该字段的内部脚本、仪表盘或归档校验流程，建议在 schema 变更日志或 summary.md 中补充迁移说明，以避免下游消费者误认为字段缺失是数据异常。",
+          "FC-m02: sourceBound=true 仍可能被只看布尔值的读者理解为“源码完全可追溯且可构建”，因此需要确保 source.reproducibleScope 始终与 sourceBound 同时出现，并在文档模板或校验规则中禁止省略 scope 文本。",
+          "FC-m03: 本次变更以文本 scope 澄清复现边界，但未新增机器可读的 bit-for-bit 复现状态字段；如果未来需要对外发布、审计或自动化判断构建复现等级，建议增加独立布尔字段，例如 rebuildBitForBit=false 或 rebuildBitForBit=unknown。",
+          "FC-m04: D-07 缺少硬控制仍是 Round 2 中 partially resolved 的背景风险，但本次 schema 语义修正未改变该状态，在内部评审且不对外引用的前提下不构成阻断。"
+        ]
+      }
+    }
+  ],
+  "context_sources": {
+    "round1": [
+      "docs/nfr/data/phase-c/2026-11-03/review/round1-input.md (report v0.1 full text + summary.json full text)"
+    ],
+    "round2": [
+      "docs/nfr/data/phase-c/2026-11-03/review/round2-input.md (Round 1 aggregate + v0.2 change map + key evidence excerpts)"
+    ],
+    "round3": [
+      "docs/nfr/data/phase-c/2026-11-03/review/round3-input.md (Round 2 aggregate + single schema change)"
+    ]
+  },
+  "secret_scan": {
+    "engine": "local regex equivalent (.sprint-history/sprint-20261030-72/spike/scan-model-input.sh; official scanner absent on this machine)",
+    "result": "clean",
+    "findings": 0,
+    "scanned_files": [
+      "review/round1-input.md",
+      "review/round2-input.md",
+      "review/round3-input.md"
+    ]
+  },
+  "addressed": [
+    "dirty worktree bound by source-snapshot.patch (sha256 b91a2124...7055dd)",
+    "D-06 pre-fix/post-fix same-probe A/B archived under d06-probe/",
+    "summary.json status=PASS_WITH_DEFECT with cleanPassed=30/degraded/allClean=false/openDefects",
+    "D-07 trial admission controls and audit-evasion framing added",
+    "reproduction writes to temp dir and diffs against archive (never overwrites)",
+    "full regression log archived (core 1584 / demo 17 / e2e 53)",
+    "source.reproducible replaced by sourceBound + reproducibleScope (round 3)"
+  ]
+}

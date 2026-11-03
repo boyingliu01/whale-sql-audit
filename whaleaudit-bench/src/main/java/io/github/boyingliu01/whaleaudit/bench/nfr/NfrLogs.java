@@ -1,0 +1,62 @@
+package io.github.boyingliu01.whaleaudit.bench.nfr;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 运行期抓取指定 logger 的实际输出，供安全预算逐行扫描。
+ *
+ * <p>抓的是 logback 格式化前的 {@code getFormattedMessage()}：消息里若带原始换行，
+ * 它在 appender 看来就是一条「多行消息」，终端展示时才被拆成两行——扫描这一步
+ * 必须能看到同样的字节，否则日志注入类问题会被编码层抹掉。</p>
+ */
+final class NfrLogs {
+
+    private NfrLogs() {
+    }
+
+    static ListAppender<ILoggingEvent> attach(String... loggerNames) {
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        for (String name : loggerNames) {
+            logger(name).addAppender(appender);
+        }
+        return appender;
+    }
+
+    static void detach(ListAppender<ILoggingEvent> appender, String... loggerNames) {
+        for (String name : loggerNames) {
+            logger(name).detachAppender(appender);
+        }
+        appender.stop();
+    }
+
+    static List<String> messages(ListAppender<ILoggingEvent> appender) {
+        List<String> out = new ArrayList<String>();
+        for (ILoggingEvent event : appender.list) {
+            out.add(event.getFormattedMessage());
+        }
+        return out;
+    }
+
+    static void clear(ListAppender<ILoggingEvent> appender) {
+        appender.list.clear();
+    }
+
+    private static Logger logger(String name) {
+        return (Logger) LoggerFactory.getLogger(name);
+    }
+
+    /** 安全扫描需要 WARN 级审计日志真的被输出；测试进程里把它显式打开。 */
+    static void enableWarn(String... loggerNames) {
+        for (String name : loggerNames) {
+            logger(name).setLevel(Level.WARN);
+        }
+    }
+}

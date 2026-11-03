@@ -1,0 +1,26 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "confidence": 9,
+  "critical_issues": [
+    "CRITICAL: 证据不可复现。报告声称结果来自制品 SHA `36c874e8...`，但该制品由 commit `17eb376` 加上未提交的工作区改动构建而成。由于缺少包含 D-06 修复和探针修正的完整 Commit 或 Patch 文件，第三方无法从源码仓库重建出具有相同 SHA 的 JAR 包，违反了 NFR 测试的可复现性原则。"
+  ],
+  "major_concerns": [
+    "MAJOR: D-06 安全修复缺乏“失败态”原始证据。报告指出修复前的日志存在 SQL 字面量泄漏和 CRLF 注入，但仅提供了修复后的 PASS 证据和单测。在安全审计中，必须保留漏洞触发时的原始日志片段作为基线对比，以证明修复确实针对了真实存在的攻击向量，而非仅仅通过了新的测试用例。",
+    "MAJOR: SEC-DOS 判定逻辑存在误导风险。虽然 `SEC-DOS` 预算定义为 `bounded` 且判为 PASS，但 `auditInternalErrors=12` 表明审计组件在特定输入下完全失效（Fail-open）。对于“安全与容量”报告，将“审计功能崩溃”归类为 PASS 需要极强的上下文约束。建议在结论摘要中更显著地警示：当前版本对超长 OR 链无防护能力，任何依赖审计进行合规检查的场景在此类 SQL 上均无效。"
+  ],
+  "minor_concerns": [
+    "MINOR: EXPLAIN 池占用率计算的分母定义需澄清。报告使用 `(峰值活跃 - 业务线程) / 池容量` 计算旁路占比。如果业务线程因等待锁等原因阻塞，峰值活跃连接数可能不包含正在执行 EXPLAIN 的连接，或者反之。建议确认该公式是否在所有并发场景下都能准确反映“额外占用”，目前 6.25% 的结果依赖于特定的采样时机。",
+    "MINOR: CVE 扫描范围声明不足。报告仅扫描了 `whaleaudit-core` 的 runtime 依赖。作为 Druid Filter，其最终运行环境通常包含宿主应用的大量依赖。建议明确标注此结果仅代表“组件自身引入的直接依赖”，并强烈建议接入方自行扫描其完整 SBOM，以免产生“整体系统无高危 CVE”的误解。",
+    "MINOR: 堆内存增量测量方法学偏差。使用 `System.gc()` 获取净增量在高基数缓存测试中是合理的，但在 JVM 实现差异较大时（如不同 GC 算法），`System.gc()` 的行为不一致可能导致跨环境对比困难。建议记录具体的 JVM GC 类型（如 G1/ZGC）以增加数据的可比性。"
+  ],
+  "summary": "报告结构清晰，数据自洽性高，正确识别了 D-07 (StackOverflowError) 这一关键缺陷并明确了 fail-open 的边界。然而，存在严重的可复现性风险：证据基于未提交的脏工作区（gitDirty=true），且修复代码未归档至 commit，导致外部无法通过标准 Git 流程复现“修复后”的状态。此外，D-06 的失败态原始证据缺失，削弱了安全修复的审计完整性。建议补充补丁文件或明确标记为“不可复现的内部快照”，并在签署前解决版本控制问题。",
+  "expert_id": "B",
+  "expert_role": "technical",
+  "model_used": "whalecloud/local-qwen3.8-flash",
+  "requested_model": "local-qwen3.8-flash",
+  "resolved_model": "Qwen3_8-flash-next",
+  "channel": "external",
+  "round": 1,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}
