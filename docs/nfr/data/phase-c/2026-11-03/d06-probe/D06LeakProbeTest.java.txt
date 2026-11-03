@@ -1,0 +1,44 @@
+package io.github.boyingliu01.whaleaudit.filter;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * D-06 修复前/后的同一探针：解析失败日志不得出现字面量，也不得保留 CR/LF。
+ *
+ * <p>在修复前的工作区（commit 17eb376）运行本测试应失败，失败信息即泄漏证据；
+ * 在修复后的工作区运行应通过。两侧使用同一份测试源码，避免「新写一个只对
+ * 新实现成立的测试」。</p>
+ */
+class D06LeakProbeTest {
+
+    @Test
+    void parseFailureLogMustNotLeakLiteralOrControlChars() {
+        Logger logger = (Logger) LoggerFactory.getLogger("whale.audit.parse");
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            new ViolationReporter().reportParseFailure(
+                    "SELEC 'CANARY_LEAK_7f3a' FORM nfr_orders\r\n"
+                            + "WEHRE phone = 13800138000 ((((", "ProbeException");
+
+            assertThat(appender.list).isNotEmpty();
+            String message = appender.list.get(0).getFormattedMessage();
+            System.out.println("D06_PROBE_LOG="
+                    + message.replace("\r", "\\r").replace("\n", "\\n"));
+
+            assertThat(message).doesNotContain("CANARY_LEAK_7f3a");
+            assertThat(message).doesNotContain("13800138000");
+            assertThat(message).doesNotContain("\r");
+            assertThat(message).doesNotContain("\n");
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+}

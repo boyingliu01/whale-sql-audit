@@ -1760,3 +1760,38 @@
   rule: "UNENCRYPTED_SOCKET"
   reason: "本机回环压测链路，明文是刻意的测量条件；库侧连接串本身就是 useSSL=false"
   reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java"
+  rule: "DM_GC"
+  reason: "堆增量基线必须显式回收后再采样，属基准测量的刻意行为；只影响压测进程"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java"
+  rule: "DoNotCallGarbageCollectionExplicitly"
+  reason: "同上：System.gc 仅用于建立可比较的堆基线，不进入产品代码"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "SEC-DOS 判据就是不得逃逸 Error（含 StackOverflowError），必须捕获 Throwable 才能判定"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
+  rule: "DM_GC"
+  reason: "病态 SQL 的内存增量基线需先回收再采样，属基准测量的刻意行为"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
+  rule: "DoNotCallGarbageCollectionExplicitly"
+  reason: "同上：System.gc 仅用于建立可比较的堆基线，不进入产品代码"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java"
+  rule: "CloseResource"
+  reason: "线程池在 runLoad 内 shutdown + awaitTermination 收尾，Worker 自行捕获 SQLException 并 countDown"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "旁路占用的探针 SQL：拼接项只有循环生成的 int 与常量列名，无外部字符串。必须写字面量而非占位符，因为 EXPLAIN 旁路要把原 SQL 前缀拼成 EXPLAIN 后直接执行，未绑定的 ? 会被判语法错误，测量即失效"
+  reviewBy: "2027-11-03"

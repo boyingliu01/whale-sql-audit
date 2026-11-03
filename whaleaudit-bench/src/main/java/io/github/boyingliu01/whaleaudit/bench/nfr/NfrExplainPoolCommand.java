@@ -1,0 +1,243 @@
+package io.github.boyingliu01.whaleaudit.bench.nfr;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * EXPLAIN 旁路占用的连接比例（R07 / A-EXPLAIN-POOL）。
+ *
+ * <p>采样线程按固定间隔读 Druid 的 {@code activeCount}：业务线程数是已知常量（--threads），
+ * 超出业务并发的那部分只能来自旁路。判据是「旁路峰值 / 池上限 ≤ 10%」且负载停止后
+ * 连接必须回落到 0。</p>
+ */
+final class NfrExplainPoolCommand {
+
+    private static final int OPS = 3000;
+    private static final long SAMPLE_MILLIS = 2L;
+    private static final int IDLE_WAIT_MILLIS = 30000;
+    private static final int IDLE_POLL_MILLIS = 50;
+    private static final int SCHEMA_ROWS = 10000;
+    private static final double MAX_SHARE = 0.10;
+    private static final String[] COLUMNS = {"id", "order_no", "customer_id", "status", "amount", "created_at"};
+    private static final int COLUMN_SHAPES = 63;
+    private static final int PREDICATE_SHAPES = 16;
+    private static final int SHAPES = COLUMN_SHAPES * PREDICATE_SHAPES;
+
+    private NfrExplainPoolCommand() {
+    }
+
+    static int run(String[] args) throws Exception {
+        NfrOptions options = NfrOptions.parse(args, 1);
+        int threads = options.getInt("threads", 8);
+        options.override("explain", "true");
+        options.override("explain-threshold", "1");
+        options.override("explain-rate", "1000");
+        NfrDb db = null;
+        String dbVersion = "unknown";
+        NfrOut.Case result;
+        try {
+            db = NfrDb.open(options, NfrDb.Mode.L2);
+            dbVersion = db.databaseVersion();
+            db.ensureSchema(SCHEMA_ROWS, false);
+            warmup(db);
+            Load load = runLoad(db, threads);
+            result = judge(db, threads, load);
+        } finally {
+            close(db);
+        }
+        NfrJson json = new NfrJson().beginObject()
+                .field("kind", "explain-pool")
+                .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
+                .raw("scenarios", NfrOut.cases(java.util.Collections.singletonList(result)).toString())
+                .objectStart("summary")
+                .field("total", 1)
+                .field("passed", result.passed ? 1 : 0)
+                .field("allPassed", result.passed)
+                .endObject()
+                .endObject();
+        NfrOut.write(options, json.toString());
+        NfrConsole.print(json.toString());
+        return result.passed ? 0 : 2;
+    }
+
+    private static NfrOut.Case judge(NfrDb db, int threads, Load load) {
+        int idlePending = load.idleActive;
+        double share = share(load.maxActive, threads, db.maxActive());
+        boolean completedAll = load.completed.get() == OPS;
+        boolean passed = load.maxActive > 0 && share <= MAX_SHARE && idlePending == 0
+                && completedAll && !load.timedOut;
+        NfrJson obs = new NfrJson().beginObject()
+                .field("businessThreads", threads)
+                .field("maxActive", load.maxActive)
+                .field("maxActiveShareOfPool", load.maxActive / (double) db.maxActive())
+                .field("sidecarShare", share)
+                .field("idleActiveAfterLoad", idlePending)
+                .field("idleWaitMillis", load.idleWaitMillis)
+                .field("poolCapacity", db.maxActive())
+                .field("operations", load.completed.get())
+                .field("errors", load.errors.get())
+                .field("timedOut", load.timedOut)
+                .endObject();
+        return new NfrOut.Case("A-EXPLAIN-POOL", "旁路占用的连接比例 ≤ 10% 且负载后归零", passed,
+                passed ? "旁路连接占比在预算内，负载停止后池空闲为 0" : "占比超预算或负载后仍有占用", obs);
+    }
+
+    /** 旁路连接占比 = (峰值活跃 - 业务线程) / 池容量；分母是池上限而不是峰值，否则分母随旁路自身膨胀。 */
+    private static double share(int peakActive, int threads, int poolCapacity) {
+        int extra = Math.max(0, peakActive - threads);
+        return poolCapacity <= 0 ? 0.0 : extra / (double) poolCapacity;
+    }
+
+    private static Load runLoad(NfrDb db, int threads) throws InterruptedException {
+        Load load = new Load();
+        AtomicBoolean running = new AtomicBoolean(true);
+        Thread sampler = new Thread(new Sampler(db, load, running), "nfr-explain-sampler");
+        sampler.setDaemon(true);
+        sampler.start();
+        ExecutorService pool = Executors.newFixedThreadPool(threads); // NOPMD CloseResource shutdown + awaitTermination 在下方收尾
+        CountDownLatch done = new CountDownLatch(threads);
+        int perThread = OPS / threads;
+        for (int i = 0; i < threads; i++) {
+            pool.execute(new Worker(db, i, perThread, load, done));
+        }
+        boolean finished = done.await(120, TimeUnit.SECONDS);
+        load.timedOut = !finished;
+        running.set(false);
+        pool.shutdown();
+        pool.awaitTermination(30, TimeUnit.SECONDS);
+        long waitStart = System.currentTimeMillis();
+        while (System.currentTimeMillis() - waitStart < IDLE_WAIT_MILLIS) {
+            if (db.activeCount() == 0) {
+                break;
+            }
+            Thread.sleep(IDLE_POLL_MILLIS);
+        }
+        load.idleWaitMillis = System.currentTimeMillis() - waitStart;
+        load.idleActive = db.activeCount();
+        return load;
+    }
+
+    private static void warmup(NfrDb db) throws SQLException {
+        for (int i = 0; i < 200; i++) {
+            query(db, i, 0);
+        }
+    }
+
+    /**
+     * 每条语句用不同的列组合/谓词数构成不同指纹，避免计划缓存把旁路压成一次 EXPLAIN；
+     * 否则采样只能碰到一次 1–2ms 的窗口，测出的 0% 是采样概率，不是真实占用。
+     *
+     * <p>这里必须把数值写进 SQL 文本、不能用占位符：EXPLAIN 旁路会把原 SQL 前缀拼成
+     * {@code EXPLAIN ...} 后直接执行，未绑定的 {@code ?} 会被数据库判为语法错误，
+     * 池占用测量就失效了。拼接项只有循环生成的 int 与常量列名，无外部输入。</p>
+     */
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC",
+            justification = "拼接项仅为循环生成的 int 与常量列名，无外部字符串；EXPLAIN 旁路要求 SQL 文本自带字面量")
+    private static void query(NfrDb db, int id, int shape) throws SQLException {
+        StringBuilder sql = new StringBuilder("SELECT ");
+        int mask = shape % COLUMN_SHAPES + 1;
+        boolean first = true;
+        for (int i = 0; i < COLUMNS.length; i++) {
+            if ((mask & (1 << i)) == 0) {
+                continue;
+            }
+            if (!first) {
+                sql.append(", ");
+            }
+            sql.append(COLUMNS[i]);
+            first = false;
+        }
+        sql.append(" FROM ").append(NfrDb.TABLE).append(" WHERE id = ").append(id);
+        int predicates = shape / COLUMN_SHAPES;
+        for (int i = 0; i < predicates; i++) {
+            sql.append(" AND status = ").append(i);
+        }
+        try (Connection connection = db.dataSource().getConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeQuery(sql.toString());
+        }
+    }
+
+    private static void close(NfrDb db) {
+        if (db != null) {
+            db.close();
+        }
+    }
+
+    /** 采样与计数容器。 */
+    private static final class Load {
+        final AtomicInteger completed = new AtomicInteger();
+        final AtomicInteger errors = new AtomicInteger();
+        volatile int maxActive;
+        volatile int idleActive = -1;
+        volatile long idleWaitMillis;
+        volatile boolean timedOut;
+    }
+
+    private static final class Sampler implements Runnable {
+        private final NfrDb db;
+        private final Load load;
+        private final AtomicBoolean running;
+
+        Sampler(NfrDb db, Load load, AtomicBoolean running) {
+            this.db = db;
+            this.load = load;
+            this.running = running;
+        }
+
+        @Override
+        public void run() {
+            while (running.get()) {
+                int active = db.activeCount();
+                if (active > load.maxActive) {
+                    load.maxActive = active;
+                }
+                try {
+                    Thread.sleep(SAMPLE_MILLIS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private static final class Worker implements Runnable {
+        private final NfrDb db;
+        private final int offset;
+        private final int ops;
+        private final Load load;
+        private final CountDownLatch done;
+
+        Worker(NfrDb db, int offset, int ops, Load load, CountDownLatch done) {
+            this.db = db;
+            this.offset = offset;
+            this.ops = ops;
+            this.load = load;
+            this.done = done;
+        }
+
+        @Override
+        public void run() {
+            try {
+                for (int i = 0; i < ops; i++) {
+                    int id = offset * ops + i + 1;
+                    query(db, id, id % SHAPES);
+                    load.completed.incrementAndGet();
+                }
+            } catch (SQLException e) {
+                load.errors.incrementAndGet();
+            } finally {
+                done.countDown();
+            }
+        }
+    }
+}

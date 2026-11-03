@@ -1,0 +1,1899 @@
+diff --git a/architecture.yaml b/architecture.yaml
+index 3a72ad4..7f4e816 100644
+--- a/architecture.yaml
++++ b/architecture.yaml
+@@ -1,5 +1,4 @@
+-# whaleAudit 架构分层约束（Gate 6 架构合规声明）
+-# 后续可接 ArchUnit（src/test/java/architecture）做编译期强制，当前为文档化声明。
++# whaleAudit 架构分层约束（由 ArchitectureConstraintTest 强制执行：越层依赖 / 未归层包 / 空转层 / 层图环 / api 叶子 / 声明自洽）
+ layers:
+   - name: api          # 纯 SPI 契约层：不依赖任何其他层，不依赖 Spring
+     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/**"]
+diff --git a/e2e-verify/src/test/resources/e2e-mysql-report.baseline.txt b/e2e-verify/src/test/resources/e2e-mysql-report.baseline.txt
+index eb7cee7..69f4a9e 100644
+--- a/e2e-verify/src/test/resources/e2e-mysql-report.baseline.txt
++++ b/e2e-verify/src/test/resources/e2e-mysql-report.baseline.txt
+@@ -12,44 +12,23 @@ HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹
+ 
+   （预期：违规被记录，但 SQL 照常执行成功）
+ 
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="UPDATE orders
+-SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="UPDATE orders SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
+   [放行]     WH001 无 WHERE 的 UPDATE           SQL 正常执行
+ HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="DELETE FROM orders" | dbType=mysql | tables=[orders] | desc="DELETE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#purgeAllOrders" | suppressedBefore=0
+   [放行]     WH001 无 WHERE 的 DELETE           SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH002 | level=WARN | fingerprint="SELECT *
+-FROM orders" | dbType=mysql | tables=[] | desc="SELECT 列表存在裸 *（未指定列清单），建议改为显式列" | attribution="demo.OrderDao#listAllOrders" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH002 | level=WARN | fingerprint="SELECT * FROM orders" | dbType=mysql | tables=[] | desc="SELECT 列表存在裸 *（未指定列清单），建议改为显式列" | attribution="demo.OrderDao#listAllOrders" | suppressedBefore=0
+   [放行]     WH002 裸 SELECT *                 SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH003 | level=WARN | fingerprint="SELECT COUNT(*)
+-FROM orders o
+-	JOIN users u
+-WHERE o.user_id = u.id" | dbType=mysql | tables=[] | desc="JOIN 缺少显式 ON 连接条件（joinType=JOIN）" | attribution="demo.OrderDao#countCrossJoin" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH003 | level=WARN | fingerprint="SELECT COUNT(*) FROM orders o  JOIN users u WHERE o.user_id = u.id" | dbType=mysql | tables=[] | desc="JOIN 缺少显式 ON 连接条件（joinType=JOIN）" | attribution="demo.OrderDao#countCrossJoin" | suppressedBefore=0
+   [放行]     WH003 JOIN 缺 ON                  SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH004 | level=WARN | fingerprint="SELECT order_no
+-FROM orders
+-WHERE order_no LIKE ?" | dbType=mysql | tables=[] | desc="LIKE 模式串以前置通配符 '%' 开头，无法命中索引" | attribution="demo.OrderDao#searchByKeyword" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH004 | level=WARN | fingerprint="SELECT order_no FROM orders WHERE order_no LIKE ?" | dbType=mysql | tables=[] | desc="LIKE 模式串以前置通配符 '%' 开头，无法命中索引" | attribution="demo.OrderDao#searchByKeyword" | suppressedBefore=0
+   [放行]     WH004 LIKE 前置通配符                 SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH005 | level=WARN | fingerprint="SELECT order_no
+-FROM orders
+-ORDER BY id
+-LIMIT ?, ?" | dbType=mysql | tables=[] | desc="深分页: LIMIT offset=10001 超过阈值 10000" | attribution="demo.OrderDao#deepPagination" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH005 | level=WARN | fingerprint="SELECT order_no FROM orders ORDER BY id LIMIT ?, ?" | dbType=mysql | tables=[] | desc="深分页: LIMIT offset=10001 超过阈值 10000" | attribution="demo.OrderDao#deepPagination" | suppressedBefore=0
+   [放行]     WH005 深分页(offset=10001)          SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | level=WARN | fingerprint="SELECT order_no
+-FROM orders
+-WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效" | attribution="demo.OrderDao#findByDateIgnoringIndex" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | level=WARN | fingerprint="SELECT order_no FROM orders WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效" | attribution="demo.OrderDao#findByDateIgnoringIndex" | suppressedBefore=0
+   [放行]     WH006 函数包裹 WHERE 列               SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH007 | level=WARN | fingerprint="SELECT order_no
+-FROM orders
+-WHERE user_id IN (
+-	SELECT id
+-	FROM users
+-	WHERE vip = ?
+-)" | dbType=mysql | tables=[] | desc="IN 子查询" | attribution="demo.OrderDao#findBySubQuery" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH007 | level=WARN | fingerprint="SELECT order_no FROM orders WHERE user_id IN (  SELECT id  FROM users  WHERE vip = ? )" | dbType=mysql | tables=[] | desc="IN 子查询" | attribution="demo.OrderDao#findBySubQuery" | suppressedBefore=0
+   [放行]     WH007 IN 子查询                     SQL 正常执行
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH008 | level=WARN | fingerprint="SELECT order_no
+-FROM orders
+-WHERE user_id = ?
+-	OR status = ?" | dbType=mysql | tables=[] | desc="WHERE 条件使用 OR 连接，可能无法命中索引" | attribution="demo.OrderDao#findByOrCondition" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH008 | level=WARN | fingerprint="SELECT order_no FROM orders WHERE user_id = ?  OR status = ?" | dbType=mysql | tables=[] | desc="WHERE 条件使用 OR 连接，可能无法命中索引" | attribution="demo.OrderDao#findByOrCondition" | suppressedBefore=0
+   [放行]     WH008 OR 连接条件                    SQL 正常执行
+ 
+   [通过]     每条规则都命中                          已观测到 8 条规则：WH001 WH002 WH003 WH004 WH005 WH006 WH007 WH008
+@@ -63,8 +42,7 @@ HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹
+ 
+   （预期：WH001 为 enforced，无 WHERE 的 UPDATE/DELETE 应被真正阻断）
+ 
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE orders
+-SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE orders SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
+   [阻断]     WH001 无 WHERE UPDATE（enforced）   被 whaleAudit 拦截（vendorCode=93001）
+ HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="DELETE FROM orders" | dbType=mysql | tables=[orders] | desc="DELETE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#purgeAllOrders" | suppressedBefore=0
+   [阻断]     WH001 无 WHERE DELETE（enforced）   被 whaleAudit 拦截（vendorCode=93001）
+@@ -91,9 +69,7 @@ HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹
+ 
+   （预期：同一 SQL 累计执行 15 次 > 采样阈值 10，ExplainSidecar 应发生采样）
+ 
+-HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | level=WARN | fingerprint="SELECT order_no
+-FROM orders
+-WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效" | attribution="demo.OrderDao#findByDateIgnoringIndex" | suppressedBefore=0
++HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | level=WARN | fingerprint="SELECT order_no FROM orders WHERE DATE(created_at) = ?" | dbType=mysql | tables=[] | desc="WHERE 条件中列被函数 DATE() 包裹，索引失效" | attribution="demo.OrderDao#findByDateIgnoringIndex" | suppressedBefore=0
+   已重复执行函数包裹查询 15 次
+ 
+   [JMX 指标]
+diff --git a/pom.xml b/pom.xml
+index cdce965..425f983 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -37,7 +37,7 @@
+         <druid.version>1.2.28</druid.version>
+         <slf4j.version>1.7.36</slf4j.version>
+         <spotbugs-annotations.version>4.8.4</spotbugs-annotations.version>
+-        <commons-lang3.version>3.12.0</commons-lang3.version>
++        <commons-lang3.version>3.18.0</commons-lang3.version>
+         <junit-jupiter.version>5.10.2</junit-jupiter.version>
+         <assertj.version>3.25.3</assertj.version>
+         <mockito.version>4.11.0</mockito.version>
+diff --git a/pyproject.toml b/pyproject.toml
+index 89dfa73..1dfc481 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+-# 本仓库是 Java 项目；这里的 Python 配置只为唯一一处 Python 证据工具服务：
+-# docs/nfr/data/**/analyze-phase-b.py（Phase B 汇总生成器）与它的可复现性测试。
++# 本仓库是 Java 项目；这里的 Python 配置只为证据工具服务：
++# docs/nfr/data/**/analyze-phase-b.py、analyze-phase-c.py（汇总生成器）与它们的可复现性测试。
+ # 不声明 testpaths 时，从仓库根跑的 pytest 会递归进 node_modules 与各构建产物目录。
+ [tool.pytest.ini_options]
+ testpaths = ["docs"]
+diff --git a/whaleaudit-bench/pom.xml b/whaleaudit-bench/pom.xml
+index c8b97f9..8a15a6f 100644
+--- a/whaleaudit-bench/pom.xml
++++ b/whaleaudit-bench/pom.xml
+@@ -47,11 +47,13 @@
+             <scope>runtime</scope>
+         </dependency>
+ 
+-        <!-- 日志实现：基准默认 WARN，避免 INFO 初始化日志干扰测量；见 src/main/resources/logback.xml -->
++        <!-- 日志实现：基准默认 WARN，避免 INFO 初始化日志干扰测量；见 src/main/resources/logback.xml。
++             Phase C 的安全预算要在运行期挂 ListAppender 抓审计日志再逐行扫描，
++             所以这里不能是 runtime scope（运行期可见、编译期不可见）。 -->
+         <dependency>
+             <groupId>ch.qos.logback</groupId>
+             <artifactId>logback-classic</artifactId>
+-            <scope>runtime</scope>
++            <scope>compile</scope>
+         </dependency>
+ 
+         <dependency>
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java
+new file mode 100644
+index 0000000..1fad428
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java
+@@ -0,0 +1,137 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
++
++import javax.management.MBeanServer;
++import javax.management.ObjectName;
++import java.lang.management.ManagementFactory;
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.util.Collections;
++
++/**
++ * 高基数 SQL 下的缓存淘汰与内存抖动（R04）。
++ *
++ * <p>用 N 个互不相同的模板把结论缓存撑过上限，再看三件事：淘汰计数是否按容量工作、
++ * 堆增量是否有界、以及命中路径的耗时是否稳定。模板靠表别名区分——
++ * 别名是指纹的一部分，而字面量会被参数化，拿不到「不同模板」。</p>
++ */
++final class NfrCardinalityCommand {
++
++    private static final int TEMPLATES = 20000;
++    private static final int REPEATS = 2000;
++    private static final int WARMUP = 100;
++    private static final int CACHE_MAX = 1000;
++    private static final long HEAP_BUDGET_BYTES = 64L * 1024L * 1024L;
++    private static final int SCHEMA_ROWS = 200;
++
++    private NfrCardinalityCommand() {
++    }
++
++    static int run(String[] args) throws Exception {
++        NfrOptions options = NfrOptions.parse(args, 1);
++        options.override("threads", "1");
++        options.override("cache-max", String.valueOf(CACHE_MAX));
++        NfrDb db = null;
++        String dbVersion = "unknown";
++        NfrOut.Case result;
++        try {
++            db = NfrDb.open(options, NfrDb.Mode.L2);
++            dbVersion = db.databaseVersion();
++            db.ensureSchema(SCHEMA_ROWS, false);
++            long heapBefore = usedHeap();
++            long scanNanos = distinctScan(db);
++            long hitNanos = repeatedHits(db);
++            long heapAfter = usedHeap();
++            result = judge(db, heapAfter - heapBefore, scanNanos, hitNanos);
++        } finally {
++            close(db);
++        }
++        NfrJson json = new NfrJson().beginObject()
++                .field("kind", "cache-cardinality")
++                .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
++                .raw("scenarios", NfrOut.cases(Collections.singletonList(result)).toString())
++                .objectStart("summary")
++                .field("total", 1)
++                .field("passed", result.passed ? 1 : 0)
++                .field("allPassed", result.passed)
++                .endObject()
++                .endObject();
++        NfrOut.write(options, json.toString());
++        NfrConsole.print(json.toString());
++        return result.passed ? 0 : 2;
++    }
++
++    private static NfrOut.Case judge(NfrDb db, long heapDelta, long scanNanos, long hitNanos) {
++        long evictions = attribute(db.dataSourceId(), "CacheEvictions");
++        long misses = attribute(db.dataSourceId(), "CacheMisses");
++        long hits = attribute(db.dataSourceId(), "CacheHits");
++        long errors = attribute(db.dataSourceId(), "InternalErrorCount");
++        boolean passed = evictions > 0 && errors == 0 && heapDelta < HEAP_BUDGET_BYTES;
++        NfrJson obs = new NfrJson().beginObject()
++                .field("templates", TEMPLATES)
++                .field("cacheMaxEntries", CACHE_MAX)
++                .field("cacheMisses", misses)
++                .field("cacheHits", hits)
++                .field("cacheEvictions", evictions)
++                .field("internalErrors", errors)
++                .field("heapDeltaBytes", heapDelta)
++                .field("distinctScanAvgUs", scanNanos / 1000.0 / TEMPLATES)
++                .field("hitAvgUs", hitNanos / 1000.0 / REPEATS)
++                .endObject();
++        return new NfrOut.Case("R04/cardinality", "淘汰生效、堆增量有界、无内部异常", passed,
++                passed ? "缓存按上限淘汰，堆增量在预算内" : "未触发淘汰、堆超预算或有内部异常", obs);
++    }
++
++    private static long distinctScan(NfrDb db) throws SQLException {
++        long start = System.nanoTime();
++        for (int i = 0; i < TEMPLATES; i++) {
++            execute(db, "SELECT id FROM " + NfrDb.TABLE + " t" + i + " WHERE id = " + (i + 1));
++        }
++        return System.nanoTime() - start;
++    }
++
++    private static long repeatedHits(NfrDb db) throws SQLException {
++        String sql = "SELECT id FROM " + NfrDb.TABLE + " WHERE id = 1";
++        for (int i = 0; i < WARMUP; i++) {
++            execute(db, sql);
++        }
++        long start = System.nanoTime();
++        for (int i = 0; i < REPEATS; i++) {
++            execute(db, sql);
++        }
++        return System.nanoTime() - start;
++    }
++
++    private static void execute(NfrDb db, String sql) throws SQLException {
++        try (Connection connection = db.dataSource().getConnection();
++             Statement statement = connection.createStatement()) {
++            statement.executeQuery(sql);
++        }
++    }
++
++    private static long attribute(String dsId, String name) {
++        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
++        try {
++            ObjectName objectName = new ObjectName("whale.audit:type=Metrics,ds=" + ObjectName.quote(dsId));
++            Object value = server.getAttribute(objectName, name);
++            return value instanceof Number ? ((Number) value).longValue() : -1L;
++        } catch (Exception e) {
++            return -1L;
++        }
++    }
++
++    @SuppressFBWarnings(value = "DM_GC", justification = "堆基线必须先回收再采样，属基准测量的刻意行为")
++    private static long usedHeap() {
++        Runtime runtime = Runtime.getRuntime();
++        System.gc(); // NOPMD DoNotCallGarbageCollectionExplicitly 基准测量需先回收再取基线
++        return runtime.totalMemory() - runtime.freeMemory();
++    }
++
++    private static void close(NfrDb db) {
++        if (db != null) {
++            db.close();
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java
+index 18e3879..20c7a52 100644
+--- a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java
+@@ -25,12 +25,14 @@ final class NfrDb {
+ 
+     private final DruidDataSource dataSource;
+     private final String dbType;
++    private final String dsId;
+     private final boolean auditEnabled;
+     private final Mode mode;
+ 
+-    private NfrDb(DruidDataSource dataSource, String dbType, Mode mode) {
++    private NfrDb(DruidDataSource dataSource, String dbType, String dsId, Mode mode) {
+         this.dataSource = dataSource;
+         this.dbType = dbType;
++        this.dsId = dsId;
+         this.mode = mode;
+         this.auditEnabled = mode != Mode.BASELINE;
+     }
+@@ -65,7 +67,7 @@ final class NfrDb {
+             ds.setConnectProperties(props);
+         }
+         ds.init();
+-        return new NfrDb(ds, dbType, mode);
++        return new NfrDb(ds, dbType, options.get("ds-id", "nfr"), mode);
+     }
+ 
+     private static Properties auditProperties(NfrOptions options, String dbType, Mode mode) {
+@@ -75,9 +77,12 @@ final class NfrDb {
+         // L2 与 prod 的强制 shadow 对齐；A 必须显式关掉 shadow 才可能阻断（三条件之一）
+         props.setProperty("whale.audit.shadow", mode == Mode.L2 ? "true" : "false");
+         props.setProperty("whale.audit.dbtype", dbType);
+-        props.setProperty("whale.audit.dataSourceId", "nfr");
++        props.setProperty("whale.audit.dataSourceId", options.get("ds-id", "nfr"));
+         props.setProperty("whale.audit.rule.WH001.level", "error");
+         props.setProperty("whale.audit.rule.WH002.level", "error");
++        if (options.has("cache-max")) {
++            props.setProperty("whale.audit.cacheMaxEntries", options.get("cache-max", "10000"));
++        }
+         props.setProperty("whale.audit.explain.enabled",
+                 options.get("explain", "false"));
+         props.setProperty("whale.audit.explain.sample-threshold",
+@@ -104,6 +109,10 @@ final class NfrDb {
+         return dbType;
+     }
+ 
++    String dataSourceId() {
++        return dsId;
++    }
++
+     boolean auditEnabled() {
+         return auditEnabled;
+     }
+@@ -120,6 +129,10 @@ final class NfrDb {
+         return dataSource.getPoolingCount();
+     }
+ 
++    int maxActive() {
++        return dataSource.getMaxActive();
++    }
++
+     String databaseVersion() {
+         try (Connection connection = dataSource.getConnection();
+              Statement st = connection.createStatement();
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java
+new file mode 100644
+index 0000000..634012e
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java
+@@ -0,0 +1,198 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
++
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++import ch.qos.logback.classic.spi.ILoggingEvent;
++import ch.qos.logback.core.read.ListAppender;
++import io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter;
++
++/**
++ * 病态 SQL 的 CPU/内存上界（NFR-07 / SEC-DOS）。
++ *
++ * <p>预算口径是「bounded」而非某个固定毫秒数：这里给出每条用例的实测耗时上界与
++ * 相对基线的增量，并把「是否逃逸异常」作为硬判据。耗时本身不设门槛，
++ * 因为它由 SQL 规模决定，设一个数字只会掩盖真实形状。</p>
++ */
++final class NfrDosCommand {
++
++    private static final int LONG_OR_TERMS = 20000;
++    private static final int NEST_DEPTH = 200;
++    private static final int BIG_IN_ITEMS = 10000;
++    private static final int WIDE_COLUMNS = 1000;
++    private static final int RUNS = 5;
++    private static final int SCHEMA_ROWS = 500;
++
++    private NfrDosCommand() {
++    }
++
++    static int run(String[] args) throws Exception {
++        NfrOptions options = NfrOptions.parse(args, 1);
++        options.override("threads", "2");
++        List<NfrOut.Case> cases = new ArrayList<NfrOut.Case>();
++        NfrDb audit = null;
++        NfrDb baseline = null;
++        String dbVersion = "unknown";
++        try {
++            audit = NfrDb.open(options, NfrDb.Mode.L2);
++            dbVersion = audit.databaseVersion();
++            baseline = NfrDb.open(options, NfrDb.Mode.BASELINE);
++            audit.ensureSchema(SCHEMA_ROWS, false);
++            NfrLogs.enableWarn(WhaleAuditFilter.class.getName());
++            cases.add(probe(audit, baseline, "SEC-DOS/long-or", longOr()));
++            cases.add(probe(audit, baseline, "SEC-DOS/deep-nest", deepNest()));
++            cases.add(probe(audit, baseline, "SEC-DOS/big-in", bigIn()));
++            cases.add(probe(audit, baseline, "SEC-DOS/wide-select", wideSelect()));
++        } finally {
++            close(audit);
++            close(baseline);
++        }
++        NfrJson json = new NfrJson().beginObject()
++                .field("kind", "dos-matrix")
++                .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
++                .raw("scenarios", NfrOut.cases(cases).toString())
++                .objectStart("summary")
++                .field("total", cases.size())
++                .field("passed", NfrOut.passed(cases))
++                .field("allPassed", NfrOut.passed(cases) == cases.size())
++                .endObject()
++                .endObject();
++        NfrOut.write(options, json.toString());
++        NfrConsole.print(json.toString());
++        return NfrOut.passed(cases) == cases.size() ? 0 : 2;
++    }
++
++    private static NfrOut.Case probe(NfrDb audit, NfrDb baseline, String id, String sql) {
++        long heapBefore = usedHeap();
++        Long baselineNs = timed(baseline, sql);
++        ListAppender<ILoggingEvent> auditLog = NfrLogs.attach(WhaleAuditFilter.class.getName());
++        Long auditNs;
++        try {
++            auditNs = timed(audit, sql);
++        } finally {
++            NfrLogs.detach(auditLog, WhaleAuditFilter.class.getName());
++        }
++        long heapAfter = usedHeap();
++        if (baselineNs == null || auditNs == null) {
++            return new NfrOut.Case(id, "不得逃逸异常，且能给出耗时上界", false,
++                    "执行时逃逸了异常（见 stdout 的 error 行）", null);
++        }
++        int internalErrors = countInternalErrors(NfrLogs.messages(auditLog));
++        double overheadMs = (auditNs - baselineNs) / 1_000_000.0;
++        NfrJson obs = new NfrJson().beginObject()
++                .field("sqlBytes", sql.length())
++                .field("baselineMedianMs", baselineNs / 1_000_000.0)
++                .field("auditMedianMs", auditNs / 1_000_000.0)
++                .field("overheadMs", overheadMs)
++                .field("heapDeltaBytes", heapAfter - heapBefore)
++                .field("auditInternalErrors", internalErrors)
++                .endObject();
++        String detail = internalErrors == 0
++                ? "注入后业务 SQL 正常返回，开销已量化"
++                : "审计器内部异常 " + internalErrors + " 次（fail-open），业务 SQL 正常返回";
++        return new NfrOut.Case(id, "不得逃逸异常，且能给出耗时上界", true, detail, obs);
++    }
++
++    /** 审计器自身异常必须可见：fail-open 保住了业务，但「静默降级」本身是风险信息。 */
++    private static int countInternalErrors(List<String> messages) {
++        int count = 0;
++        for (String message : messages) {
++            if (message.contains("审计器内部异常")) {
++                count++;
++            }
++        }
++        return count;
++    }
++
++    /** 一次 warmup 后取 RUNS 次的中位数；任何 Throwable 都返回 null（用例判失败）。 */
++    private static Long timed(NfrDb db, String sql) {
++        try {
++            execute(db, sql);
++            long[] samples = new long[RUNS];
++            for (int i = 0; i < RUNS; i++) {
++                long start = System.nanoTime();
++                execute(db, sql);
++                samples[i] = System.nanoTime() - start;
++            }
++            Arrays.sort(samples);
++            return Long.valueOf(samples[RUNS / 2]);
++        } catch (Throwable e) { // NOPMD AvoidCatchingThrowable 判据就是「不得逃逸 Error」，必须连 StackOverflowError 一起接住
++            NfrConsole.print("# expected dos error: " + e.getClass().getName() + ": " + e.getMessage());
++            return null;
++        }
++    }
++
++    private static void execute(NfrDb db, String sql) throws SQLException {
++        try (Connection connection = db.dataSource().getConnection();
++             Statement statement = connection.createStatement()) {
++            statement.execute(sql);
++        }
++    }
++
++    @SuppressFBWarnings(value = "DM_GC", justification = "堆基线必须先回收再采样，属基准测量的刻意行为")
++    private static long usedHeap() {
++        Runtime runtime = Runtime.getRuntime();
++        System.gc(); // NOPMD DoNotCallGarbageCollectionExplicitly 基准测量需先回收再取基线
++        return runtime.totalMemory() - runtime.freeMemory();
++    }
++
++    // ------------------------------------------------------------ SQL 构造
++
++    private static String longOr() {
++        StringBuilder sql = new StringBuilder(LONG_OR_TERMS * 12);
++        sql.append("SELECT id FROM ").append(NfrDb.TABLE).append(" WHERE 1 = 1");
++        for (int i = 0; i < LONG_OR_TERMS; i++) {
++            sql.append(" OR id = ").append(i + 1);
++        }
++        return sql.toString();
++    }
++
++    private static String deepNest() {
++        StringBuilder sql = new StringBuilder(NEST_DEPTH * 2 + 64);
++        sql.append("SELECT id FROM ").append(NfrDb.TABLE).append(" WHERE ");
++        for (int i = 0; i < NEST_DEPTH; i++) {
++            sql.append('(');
++        }
++        sql.append("id = 1");
++        for (int i = 0; i < NEST_DEPTH; i++) {
++            sql.append(')');
++        }
++        return sql.toString();
++    }
++
++    private static String bigIn() {
++        StringBuilder sql = new StringBuilder(BIG_IN_ITEMS * 7);
++        sql.append("SELECT id FROM ").append(NfrDb.TABLE).append(" WHERE id IN (");
++        for (int i = 0; i < BIG_IN_ITEMS; i++) {
++            if (i > 0) {
++                sql.append(',');
++            }
++            sql.append(i + 1);
++        }
++        return sql.append(')').toString();
++    }
++
++    private static String wideSelect() {
++        StringBuilder sql = new StringBuilder(WIDE_COLUMNS * 8);
++        sql.append("SELECT ");
++        for (int i = 0; i < WIDE_COLUMNS; i++) {
++            if (i > 0) {
++                sql.append(", ");
++            }
++            sql.append("id AS c").append(i);
++        }
++        return sql.append(" FROM ").append(NfrDb.TABLE).append(" WHERE id = 1").toString();
++    }
++
++    private static void close(NfrDb db) {
++        if (db != null) {
++            db.close();
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java
+new file mode 100644
+index 0000000..c276b8d
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java
+@@ -0,0 +1,243 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
++
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.concurrent.atomic.AtomicInteger;
++
++/**
++ * EXPLAIN 旁路占用的连接比例（R07 / A-EXPLAIN-POOL）。
++ *
++ * <p>采样线程按固定间隔读 Druid 的 {@code activeCount}：业务线程数是已知常量（--threads），
++ * 超出业务并发的那部分只能来自旁路。判据是「旁路峰值 / 池上限 ≤ 10%」且负载停止后
++ * 连接必须回落到 0。</p>
++ */
++final class NfrExplainPoolCommand {
++
++    private static final int OPS = 3000;
++    private static final long SAMPLE_MILLIS = 2L;
++    private static final int IDLE_WAIT_MILLIS = 30000;
++    private static final int IDLE_POLL_MILLIS = 50;
++    private static final int SCHEMA_ROWS = 10000;
++    private static final double MAX_SHARE = 0.10;
++    private static final String[] COLUMNS = {"id", "order_no", "customer_id", "status", "amount", "created_at"};
++    private static final int COLUMN_SHAPES = 63;
++    private static final int PREDICATE_SHAPES = 16;
++    private static final int SHAPES = COLUMN_SHAPES * PREDICATE_SHAPES;
++
++    private NfrExplainPoolCommand() {
++    }
++
++    static int run(String[] args) throws Exception {
++        NfrOptions options = NfrOptions.parse(args, 1);
++        int threads = options.getInt("threads", 8);
++        options.override("explain", "true");
++        options.override("explain-threshold", "1");
++        options.override("explain-rate", "1000");
++        NfrDb db = null;
++        String dbVersion = "unknown";
++        NfrOut.Case result;
++        try {
++            db = NfrDb.open(options, NfrDb.Mode.L2);
++            dbVersion = db.databaseVersion();
++            db.ensureSchema(SCHEMA_ROWS, false);
++            warmup(db);
++            Load load = runLoad(db, threads);
++            result = judge(db, threads, load);
++        } finally {
++            close(db);
++        }
++        NfrJson json = new NfrJson().beginObject()
++                .field("kind", "explain-pool")
++                .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
++                .raw("scenarios", NfrOut.cases(java.util.Collections.singletonList(result)).toString())
++                .objectStart("summary")
++                .field("total", 1)
++                .field("passed", result.passed ? 1 : 0)
++                .field("allPassed", result.passed)
++                .endObject()
++                .endObject();
++        NfrOut.write(options, json.toString());
++        NfrConsole.print(json.toString());
++        return result.passed ? 0 : 2;
++    }
++
++    private static NfrOut.Case judge(NfrDb db, int threads, Load load) {
++        int idlePending = load.idleActive;
++        double share = share(load.maxActive, threads, db.maxActive());
++        boolean completedAll = load.completed.get() == OPS;
++        boolean passed = load.maxActive > 0 && share <= MAX_SHARE && idlePending == 0
++                && completedAll && !load.timedOut;
++        NfrJson obs = new NfrJson().beginObject()
++                .field("businessThreads", threads)
++                .field("maxActive", load.maxActive)
++                .field("maxActiveShareOfPool", load.maxActive / (double) db.maxActive())
++                .field("sidecarShare", share)
++                .field("idleActiveAfterLoad", idlePending)
++                .field("idleWaitMillis", load.idleWaitMillis)
++                .field("poolCapacity", db.maxActive())
++                .field("operations", load.completed.get())
++                .field("errors", load.errors.get())
++                .field("timedOut", load.timedOut)
++                .endObject();
++        return new NfrOut.Case("A-EXPLAIN-POOL", "旁路占用的连接比例 ≤ 10% 且负载后归零", passed,
++                passed ? "旁路连接占比在预算内，负载停止后池空闲为 0" : "占比超预算或负载后仍有占用", obs);
++    }
++
++    /** 旁路连接占比 = (峰值活跃 - 业务线程) / 池容量；分母是池上限而不是峰值，否则分母随旁路自身膨胀。 */
++    private static double share(int peakActive, int threads, int poolCapacity) {
++        int extra = Math.max(0, peakActive - threads);
++        return poolCapacity <= 0 ? 0.0 : extra / (double) poolCapacity;
++    }
++
++    private static Load runLoad(NfrDb db, int threads) throws InterruptedException {
++        Load load = new Load();
++        AtomicBoolean running = new AtomicBoolean(true);
++        Thread sampler = new Thread(new Sampler(db, load, running), "nfr-explain-sampler");
++        sampler.setDaemon(true);
++        sampler.start();
++        ExecutorService pool = Executors.newFixedThreadPool(threads); // NOPMD CloseResource shutdown + awaitTermination 在下方收尾
++        CountDownLatch done = new CountDownLatch(threads);
++        int perThread = OPS / threads;
++        for (int i = 0; i < threads; i++) {
++            pool.execute(new Worker(db, i, perThread, load, done));
++        }
++        boolean finished = done.await(120, TimeUnit.SECONDS);
++        load.timedOut = !finished;
++        running.set(false);
++        pool.shutdown();
++        pool.awaitTermination(30, TimeUnit.SECONDS);
++        long waitStart = System.currentTimeMillis();
++        while (System.currentTimeMillis() - waitStart < IDLE_WAIT_MILLIS) {
++            if (db.activeCount() == 0) {
++                break;
++            }
++            Thread.sleep(IDLE_POLL_MILLIS);
++        }
++        load.idleWaitMillis = System.currentTimeMillis() - waitStart;
++        load.idleActive = db.activeCount();
++        return load;
++    }
++
++    private static void warmup(NfrDb db) throws SQLException {
++        for (int i = 0; i < 200; i++) {
++            query(db, i, 0);
++        }
++    }
++
++    /**
++     * 每条语句用不同的列组合/谓词数构成不同指纹，避免计划缓存把旁路压成一次 EXPLAIN；
++     * 否则采样只能碰到一次 1–2ms 的窗口，测出的 0% 是采样概率，不是真实占用。
++     *
++     * <p>这里必须把数值写进 SQL 文本、不能用占位符：EXPLAIN 旁路会把原 SQL 前缀拼成
++     * {@code EXPLAIN ...} 后直接执行，未绑定的 {@code ?} 会被数据库判为语法错误，
++     * 池占用测量就失效了。拼接项只有循环生成的 int 与常量列名，无外部输入。</p>
++     */
++    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC",
++            justification = "拼接项仅为循环生成的 int 与常量列名，无外部字符串；EXPLAIN 旁路要求 SQL 文本自带字面量")
++    private static void query(NfrDb db, int id, int shape) throws SQLException {
++        StringBuilder sql = new StringBuilder("SELECT ");
++        int mask = shape % COLUMN_SHAPES + 1;
++        boolean first = true;
++        for (int i = 0; i < COLUMNS.length; i++) {
++            if ((mask & (1 << i)) == 0) {
++                continue;
++            }
++            if (!first) {
++                sql.append(", ");
++            }
++            sql.append(COLUMNS[i]);
++            first = false;
++        }
++        sql.append(" FROM ").append(NfrDb.TABLE).append(" WHERE id = ").append(id);
++        int predicates = shape / COLUMN_SHAPES;
++        for (int i = 0; i < predicates; i++) {
++            sql.append(" AND status = ").append(i);
++        }
++        try (Connection connection = db.dataSource().getConnection();
++             Statement statement = connection.createStatement()) {
++            statement.executeQuery(sql.toString());
++        }
++    }
++
++    private static void close(NfrDb db) {
++        if (db != null) {
++            db.close();
++        }
++    }
++
++    /** 采样与计数容器。 */
++    private static final class Load {
++        final AtomicInteger completed = new AtomicInteger();
++        final AtomicInteger errors = new AtomicInteger();
++        volatile int maxActive;
++        volatile int idleActive = -1;
++        volatile long idleWaitMillis;
++        volatile boolean timedOut;
++    }
++
++    private static final class Sampler implements Runnable {
++        private final NfrDb db;
++        private final Load load;
++        private final AtomicBoolean running;
++
++        Sampler(NfrDb db, Load load, AtomicBoolean running) {
++            this.db = db;
++            this.load = load;
++            this.running = running;
++        }
++
++        @Override
++        public void run() {
++            while (running.get()) {
++                int active = db.activeCount();
++                if (active > load.maxActive) {
++                    load.maxActive = active;
++                }
++                try {
++                    Thread.sleep(SAMPLE_MILLIS);
++                } catch (InterruptedException e) {
++                    return;
++                }
++            }
++        }
++    }
++
++    private static final class Worker implements Runnable {
++        private final NfrDb db;
++        private final int offset;
++        private final int ops;
++        private final Load load;
++        private final CountDownLatch done;
++
++        Worker(NfrDb db, int offset, int ops, Load load, CountDownLatch done) {
++            this.db = db;
++            this.offset = offset;
++            this.ops = ops;
++            this.load = load;
++            this.done = done;
++        }
++
++        @Override
++        public void run() {
++            try {
++                for (int i = 0; i < ops; i++) {
++                    int id = offset * ops + i + 1;
++                    query(db, id, id % SHAPES);
++                    load.completed.incrementAndGet();
++                }
++            } catch (SQLException e) {
++                load.errors.incrementAndGet();
++            } finally {
++                done.countDown();
++            }
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJmx.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJmx.java
+new file mode 100644
+index 0000000..392134d
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJmx.java
+@@ -0,0 +1,58 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import javax.management.MBeanAttributeInfo;
++import javax.management.MBeanServer;
++import javax.management.ObjectName;
++import java.lang.management.ManagementFactory;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++
++/** whaleAudit MBean 的枚举与属性转储（安全预算要看 JMX 到底暴露了什么）。 */
++final class NfrJmx {
++
++    static final String DOMAIN = "whale.audit:*";
++
++    private NfrJmx() {
++    }
++
++    static Set<ObjectName> beans() throws Exception {
++        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
++        return server.queryNames(new ObjectName(DOMAIN), null);
++    }
++
++    static long countByType(String type) throws Exception {
++        long count = 0;
++        for (ObjectName name : beans()) {
++            if (type.equals(name.getKeyProperty("type"))) {
++                count++;
++            }
++        }
++        return count;
++    }
++
++    /** 所有属性的「名称=值」文本；值统一转字符串后再交给扫描器。 */
++    static List<String> attributeDump() throws Exception {
++        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
++        List<String> dump = new ArrayList<String>();
++        for (ObjectName name : beans()) {
++            for (MBeanAttributeInfo info : server.getMBeanInfo(name).getAttributes()) {
++                dump.add(name + "/" + info.getName() + "=" + read(server, name, info.getName()));
++            }
++        }
++        return dump;
++    }
++
++    private static String read(MBeanServer server, ObjectName name, String attribute) {
++        try {
++            Object value = server.getAttribute(name, attribute);
++            if (value instanceof Map) {
++                return value.toString();
++            }
++            return String.valueOf(value);
++        } catch (Exception e) {
++            return "<unreadable:" + e.getClass().getSimpleName() + ">";
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJson.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJson.java
+index 13db402..b6e28ff 100644
+--- a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJson.java
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrJson.java
+@@ -74,6 +74,16 @@ final class NfrJson {
+         return this;
+     }
+ 
++    /** 字符串数组元素（无键名）。 */
++    NfrJson value(String value) {
++        int last = out.length() - 1;
++        if (last >= 0 && out.charAt(last) != '[') {
++            out.append(',');
++        }
++        string(value);
++        return this;
++    }
++
+     /** 数组元素用的匿名对象（无键名）。 */
+     NfrJson objectStart() {
+         int last = out.length() - 1;
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrLogs.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrLogs.java
+new file mode 100644
+index 0000000..6c4f7be
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrLogs.java
+@@ -0,0 +1,62 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import ch.qos.logback.classic.Level;
++import ch.qos.logback.classic.Logger;
++import ch.qos.logback.classic.spi.ILoggingEvent;
++import ch.qos.logback.core.read.ListAppender;
++import org.slf4j.LoggerFactory;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * 运行期抓取指定 logger 的实际输出，供安全预算逐行扫描。
++ *
++ * <p>抓的是 logback 格式化前的 {@code getFormattedMessage()}：消息里若带原始换行，
++ * 它在 appender 看来就是一条「多行消息」，终端展示时才被拆成两行——扫描这一步
++ * 必须能看到同样的字节，否则日志注入类问题会被编码层抹掉。</p>
++ */
++final class NfrLogs {
++
++    private NfrLogs() {
++    }
++
++    static ListAppender<ILoggingEvent> attach(String... loggerNames) {
++        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
++        appender.start();
++        for (String name : loggerNames) {
++            logger(name).addAppender(appender);
++        }
++        return appender;
++    }
++
++    static void detach(ListAppender<ILoggingEvent> appender, String... loggerNames) {
++        for (String name : loggerNames) {
++            logger(name).detachAppender(appender);
++        }
++        appender.stop();
++    }
++
++    static List<String> messages(ListAppender<ILoggingEvent> appender) {
++        List<String> out = new ArrayList<String>();
++        for (ILoggingEvent event : appender.list) {
++            out.add(event.getFormattedMessage());
++        }
++        return out;
++    }
++
++    static void clear(ListAppender<ILoggingEvent> appender) {
++        appender.list.clear();
++    }
++
++    private static Logger logger(String name) {
++        return (Logger) LoggerFactory.getLogger(name);
++    }
++
++    /** 安全扫描需要 WARN 级审计日志真的被输出；测试进程里把它显式打开。 */
++    static void enableWarn(String... loggerNames) {
++        for (String name : loggerNames) {
++            logger(name).setLevel(Level.WARN);
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMain.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMain.java
+index 2fb048a..7aa7bb5 100644
+--- a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMain.java
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMain.java
+@@ -13,16 +13,37 @@ public final class NfrMain {
+ 
+     public static void main(String[] args) throws Exception {
+         String command = args.length == 0 ? "" : args[0];
+-        if ("bench".equals(command)) {
+-            NfrConsole.exit(NfrBenchCommand.run(args));
+-        } else if ("fault".equals(command)) {
+-            NfrConsole.exit(NfrFaultCommand.run(args));
+-        } else if ("contract".equals(command)) {
+-            NfrConsole.exit(NfrContractCommand.run(args));
+-        } else if ("lifecycle".equals(command)) {
+-            NfrConsole.exit(NfrLifecycleCommand.run(args));
+-        } else {
+-            org.openjdk.jmh.Main.main(args);
++        switch (command) {
++            case "bench":
++                NfrConsole.exit(NfrBenchCommand.run(args));
++                break;
++            case "fault":
++                NfrConsole.exit(NfrFaultCommand.run(args));
++                break;
++            case "contract":
++                NfrConsole.exit(NfrContractCommand.run(args));
++                break;
++            case "lifecycle":
++                NfrConsole.exit(NfrLifecycleCommand.run(args));
++                break;
++            case "security":
++                NfrConsole.exit(NfrSecurityCommand.run(args));
++                break;
++            case "dos":
++                NfrConsole.exit(NfrDosCommand.run(args));
++                break;
++            case "multids":
++                NfrConsole.exit(NfrMultiDsCommand.run(args));
++                break;
++            case "explain-pool":
++                NfrConsole.exit(NfrExplainPoolCommand.run(args));
++                break;
++            case "cardinality":
++                NfrConsole.exit(NfrCardinalityCommand.run(args));
++                break;
++            default:
++                org.openjdk.jmh.Main.main(args);
++                break;
+         }
+     }
+ }
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMultiDsCommand.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMultiDsCommand.java
+new file mode 100644
+index 0000000..cd24b35
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrMultiDsCommand.java
+@@ -0,0 +1,240 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import ch.qos.logback.classic.spi.ILoggingEvent;
++import ch.qos.logback.core.read.ListAppender;
++
++import javax.management.MBeanServer;
++import javax.management.ObjectName;
++import java.lang.management.ManagementFactory;
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * 多数据源放大与 dsId 冲突（R01 / R13）。
++ *
++ * <p>验证三件事：每个连接池是否有独立 MBean、销毁其中一个是否影响其它、
++ * 以及 dsId 重复时文档承诺的「后注册失败、降级为仅周期日志」是否真的发生。</p>
++ */
++final class NfrMultiDsCommand {
++
++    private static final String METRICS_LOGGER = "io.github.boyingliu01.whaleaudit.metrics.AuditMetrics";
++    private static final String[] IDS = {"nfr-a", "nfr-b", "nfr-c"};
++    private static final int SCHEMA_ROWS = 200;
++
++    private NfrMultiDsCommand() {
++    }
++
++    static int run(String[] args) throws Exception {
++        NfrOptions options = NfrOptions.parse(args, 1);
++        options.override("threads", "1");
++        List<NfrOut.Case> cases = new ArrayList<NfrOut.Case>();
++        List<NfrDb> dbs = new ArrayList<NfrDb>();
++        String dbVersion = "unknown";
++        try {
++            for (String id : IDS) {
++                dbs.add(open(options, id));
++            }
++            dbVersion = dbs.get(0).databaseVersion();
++            dbs.get(0).ensureSchema(SCHEMA_ROWS, false);
++            cases.add(independentBeans(dbs));
++            cases.add(destroyIsolation(dbs));
++        } finally {
++            for (NfrDb db : dbs) {
++                close(db);
++            }
++        }
++        NfrDb first = null;
++        NfrDb second = null;
++        ListAppender<ILoggingEvent> dupLog = NfrLogs.attach(METRICS_LOGGER);
++        NfrLogs.enableWarn(METRICS_LOGGER);
++        try {
++            first = open(options, "nfr-dup");
++            second = open(options, "nfr-dup");
++            cases.add(duplicateId(first, second, dupLog));
++        } finally {
++            NfrLogs.detach(dupLog, METRICS_LOGGER);
++            close(second);
++            close(first);
++        }
++        cases.add(residual());
++        NfrJson json = new NfrJson().beginObject()
++                .field("kind", "multids-matrix")
++                .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
++                .raw("scenarios", NfrOut.cases(cases).toString())
++                .objectStart("summary")
++                .field("total", cases.size())
++                .field("passed", NfrOut.passed(cases))
++                .field("allPassed", NfrOut.passed(cases) == cases.size())
++                .endObject()
++                .endObject();
++        NfrOut.write(options, json.toString());
++        NfrConsole.print(json.toString());
++        return NfrOut.passed(cases) == cases.size() ? 0 : 2;
++    }
++
++    // ---------------------------------------------------------------- 用例
++
++    private static NfrOut.Case independentBeans(List<NfrDb> dbs) {
++        try {
++            List<Long> counts = new ArrayList<Long>();
++            for (NfrDb db : dbs) {
++                Long before = evaluations(dataSourceId(db));
++                executeViolation(db);
++                Long after = evaluations(dataSourceId(db));
++                counts.add(before == null || after == null ? null : Long.valueOf(after.longValue() - before.longValue()));
++            }
++            boolean eachOne = true;
++            for (Long value : counts) {
++                eachOne = eachOne && value != null && value.longValue() == 1L;
++            }
++            NfrJson obs = new NfrJson().beginObject()
++                    .field("metricsBeans", NfrJmx.countByType("Metrics"))
++                    .field("evaluationsPerDs", counts.toString())
++                    .endObject();
++            return new NfrOut.Case("MULTIDS/independent-beans", "每个数据源独立 MBean 且计数不串扰",
++                    eachOne && NfrJmx.countByType("Metrics") == IDS.length,
++                    eachOne ? "三个数据源计数各自为 1" : "计数串扰或 MBean 缺失", obs);
++        } catch (Exception e) {
++            return NfrOut.Case.failed("MULTIDS/independent-beans", "每个数据源独立 MBean 且计数不串扰", e);
++        }
++    }
++
++    private static NfrOut.Case destroyIsolation(List<NfrDb> dbs) {
++        try {
++            close(dbs.get(1));
++            Set<ObjectName> remaining = NfrJmx.beans();
++            boolean destroyedGone = !hasDs(remaining, IDS[1]);
++            boolean othersAlive = hasDs(remaining, IDS[0]) && hasDs(remaining, IDS[2]);
++            NfrJson obs = new NfrJson().beginObject()
++                    .field("destroyedStillRegistered", !destroyedGone)
++                    .field("remainingDs", dsList(remaining).toString())
++                    .endObject();
++            return new NfrOut.Case("MULTIDS/destroy-isolation", "销毁一个数据源不影响其它",
++                    destroyedGone && othersAlive,
++                    destroyedGone && othersAlive ? "被销毁数据源的 MBean 已注销，其余仍在" : "注销或隔离失败", obs);
++        } catch (Exception e) {
++            return NfrOut.Case.failed("MULTIDS/destroy-isolation", "销毁一个数据源不影响其它", e);
++        }
++    }
++
++    /**
++     * 两个数据源用同一个 dsId：后注册方必须告警并降级为仅周期日志。
++     * JMX 只能看到先注册方（计数 = 1），第二份计数不合并——这是「告警可见、指标不可见」的
++     * 已知边界，运维靠唯一 dsId 规避，用例把它钉成契约。
++     */
++    private static NfrOut.Case duplicateId(NfrDb first, NfrDb second, ListAppender<ILoggingEvent> appender) {
++        try {
++            executeViolation(first);
++            executeViolation(second);
++            boolean warned = false;
++            for (String message : NfrLogs.messages(appender)) {
++                warned = warned || message.contains("ObjectName 冲突");
++            }
++            Long visible = evaluations("nfr-dup");
++            long beans = NfrJmx.countByType("Metrics");
++            NfrJson obs = new NfrJson().beginObject()
++                    .field("conflictWarned", warned)
++                    .field("visibleCounter", visible == null ? -1L : visible.longValue())
++                    .field("metricsBeans", beans)
++                    .endObject();
++            boolean passed = warned && beans == 1L && visible != null && visible.longValue() == 1L;
++            return new NfrOut.Case("MULTIDS/duplicate-id", "dsId 重复时后者注册失败并告警",
++                    passed,
++                    !warned ? "未观察到 ObjectName 冲突告警"
++                            : passed ? "后注册方告警并降级，JMX 只保留先注册方（计数不合并）"
++                                    : "告警了但状态与预期不符", obs);
++        } catch (Exception e) {
++            return NfrOut.Case.failed("MULTIDS/duplicate-id", "dsId 重复时后者注册失败并告警", e);
++        }
++    }
++
++    private static NfrOut.Case residual() {
++        long threads = whaleThreads();
++        NfrJson obs = new NfrJson().beginObject()
++                .field("whaleThreads", threads)
++                .field("metricsBeans", beanCountQuietly())
++                .endObject();
++        return new NfrOut.Case("MULTIDS/residual", "全部销毁后无遗留线程与 MBean",
++                threads == 0L && beanCountQuietly() == 0L,
++                threads == 0L ? "线程与 MBean 均已回收" : "存在遗留", obs);
++    }
++
++    // ------------------------------------------------------------ 工具方法
++
++    private static NfrDb open(NfrOptions options, String dsId) throws SQLException {
++        options.override("ds-id", dsId);
++        return NfrDb.open(options, NfrDb.Mode.L2);
++    }
++
++    private static String dataSourceId(NfrDb db) {
++        return db == null ? "" : db.dataSourceId();
++    }
++
++    private static void executeViolation(NfrDb db) throws SQLException {
++        String sql = "SELECT id FROM " + NfrDb.TABLE + " WHERE order_no LIKE '%" + System.nanoTime() + "%'";
++        try (Connection connection = db.dataSource().getConnection();
++             Statement statement = connection.createStatement()) {
++            statement.execute(sql);
++        }
++    }
++
++    private static Long evaluations(String dsId) {
++        MBeanServer server = ManagementFactory.getPlatformMBeanServer();
++        try {
++            ObjectName name = new ObjectName("whale.audit:type=Metrics,ds=" + ObjectName.quote(dsId));
++            Object value = server.getAttribute(name, "TotalEvaluations");
++            return value instanceof Number ? Long.valueOf(((Number) value).longValue()) : null;
++        } catch (Exception e) {
++            return null;
++        }
++    }
++
++    private static boolean hasDs(Set<ObjectName> beans, String dsId) {
++        for (ObjectName name : beans) {
++            String quoted = name.getKeyProperty("ds");
++            if (quoted != null && quoted.replace("\"", "").equals(dsId)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static List<String> dsList(Set<ObjectName> beans) {
++        List<String> ids = new ArrayList<String>();
++        for (ObjectName name : beans) {
++            String ds = name.getKeyProperty("ds");
++            if (ds != null) {
++                ids.add(ds.replace("\"", ""));
++            }
++        }
++        return ids;
++    }
++
++    private static long whaleThreads() {
++        long count = 0;
++        for (Thread thread : Thread.getAllStackTraces().keySet()) {
++            if (thread.getName().startsWith("whale")) {
++                count++;
++            }
++        }
++        return count;
++    }
++
++    private static long beanCountQuietly() {
++        try {
++            return NfrJmx.countByType("Metrics");
++        } catch (Exception e) {
++            return -1L;
++        }
++    }
++
++    private static void close(NfrDb db) {
++        if (db != null) {
++            db.close();
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrOut.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrOut.java
+new file mode 100644
+index 0000000..8895b7e
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrOut.java
+@@ -0,0 +1,73 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import java.io.IOException;
++import java.nio.charset.Charset;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.Paths;
++import java.util.List;
++
++/** Phase C 各命令共用的结论结构与落盘方式。 */
++final class NfrOut {
++
++    private NfrOut() {
++    }
++
++    static void write(NfrOptions options, String json) throws IOException {
++        String out = options.get("out", "");
++        if (out.isEmpty()) {
++            return;
++        }
++        Path path = Paths.get(out);
++        if (path.getParent() != null) {
++            Files.createDirectories(path.getParent());
++        }
++        Files.write(path, json.getBytes(Charset.forName("UTF-8")));
++    }
++
++    static NfrJson cases(List<Case> cases) {
++        NfrJson array = new NfrJson().arrayStart();
++        for (Case item : cases) {
++            array.objectStart()
++                    .field("id", item.id)
++                    .field("expected", item.expected)
++                    .field("passed", item.passed)
++                    .field("detail", item.detail)
++                    .raw("observations", item.observations == null ? "{}" : item.observations.toString())
++                    .endObject();
++        }
++        return array.endArray();
++    }
++
++    static int passed(List<Case> cases) {
++        int count = 0;
++        for (Case item : cases) {
++            if (item.passed) {
++                count++;
++            }
++        }
++        return count;
++    }
++
++    /** 一条用例的结论；任何异常都转成 FAIL 记录，不让整批中断。 */
++    static final class Case {
++        final String id;
++        final String expected;
++        final boolean passed;
++        final String detail;
++        final NfrJson observations;
++
++        Case(String id, String expected, boolean passed, String detail, NfrJson observations) {
++            this.id = id;
++            this.expected = expected;
++            this.passed = passed;
++            this.detail = detail;
++            this.observations = observations;
++        }
++
++        static Case failed(String id, String expected, Exception e) {
++            return new Case(id, expected, false,
++                    e.getClass().getSimpleName() + ": " + e.getMessage(), null);
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrSecurityCommand.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrSecurityCommand.java
+new file mode 100644
+index 0000000..3388010
+--- /dev/null
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrSecurityCommand.java
+@@ -0,0 +1,223 @@
++package io.github.boyingliu01.whaleaudit.bench.nfr;
++
++import ch.qos.logback.classic.spi.ILoggingEvent;
++import ch.qos.logback.core.read.ListAppender;
++
++import java.sql.Connection;
++import java.sql.SQLException;
++import java.sql.Statement;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Properties;
++
++/**
++ * 安全预算（NFR-07 / SEC-LITERAL-LEAK、SEC-CRLF、SEC-JMX）。
++ *
++ * <p>做法是「注入金丝雀 → 抓真实日志 → 逐条断言」。金丝雀既含普通字面量，
++ * 也含手机号/证件号形态和 CRLF 伪日志行：只要它们出现在日志或 JMX 里，
++ * 就说明脱敏或转义在某条路径上漏了。</p>
++ */
++final class NfrSecurityCommand {
++
++    private static final String LOG_VIOLATION = "whale.audit.violation";
++    private static final String LOG_PARSE = "whale.audit.parse";
++    private static final String CANARY = "CANARY_LEAK_7f3a";
++    private static final String CANARY_PHONE = "13800138000";
++    private static final String CANARY_ID = "110101199003077777";
++    private static final String FORGED_LINE = "whaleAudit violation | ruleId=WH999 | forged";
++    private static final String CRLF = "\r\n" + FORGED_LINE;
++    private static final String RAW_SQL_MARK = "SELECT id FROM";
++    private static final int SCHEMA_ROWS = 500;
++
++    private NfrSecurityCommand() {
++    }
++
++    static int run(String[] args) throws Exception {
++        NfrOptions options = NfrOptions.parse(args, 1);
++        options.override("threads", "1");
++        List<NfrOut.Case> cases = new ArrayList<NfrOut.Case>();
++        NfrDb db = null;
++        String dbVersion = "unknown";
++        ListAppender<ILoggingEvent> appender = null;
++        try {
++            Properties extra = new Properties();
++            extra.setProperty("whale.audit.rule.WH004.level", "error");
++            db = NfrDb.open(options, NfrDb.Mode.L2, extra);
++            dbVersion = db.databaseVersion();
++            db.ensureSchema(SCHEMA_ROWS, false);
++            NfrLogs.enableWarn(LOG_VIOLATION, LOG_PARSE);
++            appender = NfrLogs.attach(LOG_VIOLATION, LOG_PARSE);
++            cases.add(literalOnViolation(db, appender));
++            cases.add(literalOnParseFail(db, appender));
++            cases.add(crlfOnViolation(db, appender));
++            cases.add(crlfOnParseFail(db, appender));
++            cases.add(crlfOnIdentifier(db, appender));
++            cases.add(jmxExposure());
++        } finally {
++            if (appender != null) {
++                NfrLogs.detach(appender, LOG_VIOLATION, LOG_PARSE);
++            }
++            close(db);
++        }
++        NfrJson json = new NfrJson().beginObject()
++                .field("kind", "security-matrix")
++                .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
++                .raw("scenarios", NfrOut.cases(cases).toString())
++                .objectStart("summary")
++                .field("total", cases.size())
++                .field("passed", NfrOut.passed(cases))
++                .field("allPassed", NfrOut.passed(cases) == cases.size())
++                .endObject()
++                .endObject();
++        NfrOut.write(options, json.toString());
++        NfrConsole.print(json.toString());
++        return NfrOut.passed(cases) == cases.size() ? 0 : 2;
++    }
++
++    // ---------------------------------------------------------------- 用例
++
++    private static NfrOut.Case literalOnViolation(NfrDb db, ListAppender<ILoggingEvent> appender) {
++        String sql = "SELECT id FROM " + NfrDb.TABLE + " WHERE order_no LIKE '%" + CANARY
++                + "%' AND customer_id = " + CANARY_PHONE;
++        List<String> messages = capture(db, appender, sql);
++        boolean fired = !messages.isEmpty();
++        boolean leaked = containsAny(messages, CANARY, CANARY_PHONE, CANARY_ID);
++        String detail = !fired ? "未产生违规日志，用例无效"
++                : leaked ? "违规日志中出现了字面量" : "违规日志只含指纹/表名，无字面量";
++        return new NfrOut.Case("SEC-LITERAL-LEAK/violation", "违规日志不得含 SQL 字面量",
++                fired && !leaked, detail, observations(messages, leaked));
++    }
++
++    private static NfrOut.Case literalOnParseFail(NfrDb db, ListAppender<ILoggingEvent> appender) {
++        String sql = "SELEC '" + CANARY + "' FORM " + NfrDb.TABLE + " WEHRE customer_id = " + CANARY_PHONE + " ((((";
++        List<String> messages = capture(db, appender, sql);
++        boolean fired = !messages.isEmpty();
++        boolean leaked = containsAny(messages, CANARY, CANARY_PHONE, CANARY_ID);
++        String detail = !fired ? "未产生解析失败日志，用例无效"
++                : leaked ? "解析失败日志的 sample 字段含字面量" : "解析失败日志已脱敏";
++        return new NfrOut.Case("SEC-LITERAL-LEAK/parse", "解析失败日志不得含 SQL 字面量",
++                fired && !leaked, detail, observations(messages, leaked));
++    }
++
++    private static NfrOut.Case crlfOnViolation(NfrDb db, ListAppender<ILoggingEvent> appender) {
++        String sql = "SELECT id FROM " + NfrDb.TABLE + " WHERE order_no LIKE '%" + CRLF + "%'";
++        List<String> messages = capture(db, appender, sql);
++        boolean fired = !messages.isEmpty();
++        boolean injected = containsBreak(messages);
++        String detail = !fired ? "未产生违规日志，用例无效"
++                : injected ? "违规日志含未转义 CR/LF" : "违规日志已压平为单行";
++        return new NfrOut.Case("SEC-CRLF/violation", "日志不得出现注入的伪造行",
++                fired && !injected, detail, observations(messages, injected));
++    }
++
++    private static NfrOut.Case crlfOnParseFail(NfrDb db, ListAppender<ILoggingEvent> appender) {
++        String sql = "SELEC '" + CRLF + "' FORM " + NfrDb.TABLE + " WEHRE ((((";
++        List<String> messages = capture(db, appender, sql);
++        boolean fired = !messages.isEmpty();
++        boolean injected = containsBreak(messages);
++        String detail = !fired ? "未产生解析失败日志，用例无效"
++                : injected ? "解析失败日志的 sample 含未转义 CR/LF（可伪造日志行）" : "解析失败日志已压平为单行";
++        return new NfrOut.Case("SEC-CRLF/parse", "日志不得出现注入的伪造行",
++                fired && !injected, detail, observations(messages, injected));
++    }
++
++    /**
++     * 引号标识符里的 CRLF：字面量会被参数化，但标识符是语句结构的一部分，
++     * 若指纹原样保留它，违规日志同样可以伪造行。
++     */
++    private static NfrOut.Case crlfOnIdentifier(NfrDb db, ListAppender<ILoggingEvent> appender) {
++        String quote = "postgresql".equals(db.dbType()) ? "\"" : "`";
++        String sql = "SELECT * FROM " + quote + NfrDb.TABLE + CRLF + quote;
++        List<String> messages = capture(db, appender, sql);
++        boolean fired = !messages.isEmpty();
++        boolean injected = containsBreak(messages);
++        String detail = !fired ? "未产生违规日志，用例无效"
++                : injected ? "引号标识符中的 CRLF 原样进入违规日志" : "引号标识符中的 CRLF 已压平";
++        return new NfrOut.Case("SEC-CRLF/identifier", "标识符中的 CRLF 不得伪造日志行",
++                fired && !injected, detail, observations(messages, injected));
++    }
++
++    private static NfrOut.Case jmxExposure() {
++        try {
++            List<String> dump = NfrJmx.attributeDump();
++            List<String> offenders = new ArrayList<String>();
++            for (String entry : dump) {
++                if (containsAny(Collections.singletonList(entry), CANARY, CANARY_PHONE, CANARY_ID,
++                        RAW_SQL_MARK)) {
++                    offenders.add(entry);
++                }
++            }
++            NfrJson matched = new NfrJson().arrayStart();
++            for (int i = 0; i < offenders.size() && i < 5; i++) {
++                matched.value(offenders.get(i));
++            }
++            NfrJson obs = new NfrJson().beginObject()
++                    .field("beans", NfrJmx.beans().size())
++                    .field("attributes", dump.size())
++                    .raw("offenders", matched.endArray().toString())
++                    .endObject();
++            boolean leaked = !offenders.isEmpty();
++            return new NfrOut.Case("SEC-JMX", "JMX 属性不得含原始 SQL/字面量",
++                    !leaked, leaked ? "JMX 属性中出现敏感内容" : "属性仅含计数与标识", obs);
++        } catch (Exception e) {
++            return NfrOut.Case.failed("SEC-JMX", "JMX 属性不得含原始 SQL/字面量", e);
++        }
++    }
++
++    // ------------------------------------------------------------ 工具方法
++
++    private static List<String> capture(NfrDb db, ListAppender<ILoggingEvent> appender, String sql) {
++        NfrLogs.clear(appender);
++        execute(db, sql);
++        return NfrLogs.messages(appender);
++    }
++
++    /**
++     * 病态/非法 SQL 的驱动异常是预期结果（用例要的是日志），吞掉后继续，
++     * 但把它记录成 observation，避免「SQL 压根没发出去」被误读成通过。
++     */
++    private static void execute(NfrDb db, String sql) {
++        try (Connection connection = db.dataSource().getConnection();
++             Statement statement = connection.createStatement()) {
++            statement.execute(sql);
++        } catch (SQLException e) {
++            NfrConsole.print("# expected sql error: " + e.getClass().getSimpleName());
++        }
++    }
++
++    private static boolean containsAny(List<String> messages, String... needles) {
++        for (String message : messages) {
++            for (String needle : needles) {
++                if (message.contains(needle)) {
++                    return true;
++                }
++            }
++        }
++        return false;
++    }
++
++    /** 日志里出现未转义的 CR/LF 即可伪造下一行，无论内容是什么。 */
++    private static boolean containsBreak(List<String> messages) {
++        for (String message : messages) {
++            if (message.indexOf('\r') >= 0 || message.indexOf('\n') >= 0) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static NfrJson observations(List<String> messages, boolean leaked) {
++        return new NfrJson().beginObject()
++                .field("messageCount", messages.size())
++                .field("firstMessage", messages.isEmpty() ? "" : messages.get(0))
++                .field("leaked", leaked)
++                .endObject();
++    }
++
++    private static void close(NfrDb db) {
++        if (db != null) {
++            db.close();
++        }
++    }
++}
+\ No newline at end of file
+diff --git a/whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java b/whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java
+index c364aa5..1fb4d88 100644
+--- a/whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java
++++ b/whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java
+@@ -126,7 +126,7 @@ public class ViolationReporter {
+      *
+      * @return true=实际输出日志（首见或窗口过期后的新首条）；false=窗口内被限流抑制
+      */
+-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
++    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "指纹/表名/归因输出前经 flattenControls 压平控制字符；SpotBugs 无法跟踪该方法的数据流")
+     public synchronized boolean report(Violation v) {
+         String key = v.getRuleId() + '|' + v.getDbType() + '|' + v.getSqlFingerprint();
+         Window prev = windows.get(key);
+@@ -174,15 +174,17 @@ public class ViolationReporter {
+     /** WARN 级输出：按有无归因选择两条格式之一（四条消息参数完全相同，只差 attribution 一项）。 */
+     private static void logWarnAt(Violation v, long suppressedBefore) {
+         String attribution = v.getAttribution();
++        String fingerprint = flattenControls(v.getSqlFingerprint());
++        String tables = flattenControls(String.valueOf(v.getTables()));
+         if (attribution == null) {
+             VIOLATION_LOG.warn(PLAIN_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
+-                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+-                    v.getTables(), v.getViolationDesc(), suppressedBefore);
++                    v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
++                    tables, v.getViolationDesc(), suppressedBefore);
+             return;
+         }
+         VIOLATION_LOG.warn(ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
+-                v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+-                v.getTables(), v.getViolationDesc(), attribution, suppressedBefore);
++                v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
++                tables, v.getViolationDesc(), flattenControls(attribution), suppressedBefore);
+     }
+ 
+     /** 降级违规的日志输出（INFO 优先，INFO 被关闭时退回 WARN）。 */
+@@ -202,28 +204,30 @@ public class ViolationReporter {
+      * @param asInfo true=用 INFO 级输出，false=退回 WARN
+      */
+     private static void logDowngradedAt(Violation v, long suppressedBefore, boolean asInfo) {
+-        String attribution = v.getAttribution();
++        String attribution = flattenControls(v.getAttribution());
++        String fingerprint = flattenControls(v.getSqlFingerprint());
++        String tables = flattenControls(String.valueOf(v.getTables()));
+         if (asInfo) {
+             if (attribution == null) {
+                 VIOLATION_LOG.info(DOWNGRADED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isInfoEnabled 判断中
+-                        v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+-                        v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
++                        v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
++                        tables, v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+                 return;
+             }
+             VIOLATION_LOG.info(DOWNGRADED_ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isInfoEnabled 判断中
+-                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+-                    v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
++                    v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
++                    tables, v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
+             return;
+         }
+         if (attribution == null) {
+             VIOLATION_LOG.warn(DOWNGRADED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
+-                    v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+-                    v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
++                    v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
++                    tables, v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+             return;
+         }
+         VIOLATION_LOG.warn(DOWNGRADED_ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
+-                v.getRuleId(), v.getLevel(), v.getSqlFingerprint(), v.getDbType(),
+-                v.getTables(), v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
++                v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
++                tables, v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
+     }
+ 
+     /**
+@@ -231,7 +235,7 @@ public class ViolationReporter {
+      *
+      * @return true=实际输出日志；false=窗口内被限流抑制
+      */
+-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
++    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "sample 经 sanitizeSample 压平控制字符并掩码字面量；SpotBugs 无法跟踪该方法的数据流")
+     public synchronized boolean reportParseFailure(String sql, String reason) {
+         String key = NegativeCache.keyOf(sql);
+         Window prev = windows.get(key);
+@@ -248,14 +252,110 @@ public class ViolationReporter {
+         enforceCapacity();
+ 
+         if (PARSE_LOG.isWarnEnabled()) {
+-            String sample = sql.length() > SAMPLE_SQL_MAX_LEN
+-                    ? sql.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : sql;
+             PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
+-                    reason, sample.replace('\n', ' '), fresh.lastSuppressed);
++                    reason, sanitizeSample(sql), fresh.lastSuppressed);
+         }
+         return true;
+     }
+ 
++    /**
++     * 解析失败样本的脱敏：字符串字面量压成 {@code '?'}、独立数字字面量压成 {@code ?}，
++     * 控制字符（CR/LF/TAB）压成空格，最后按 {@link #SAMPLE_SQL_MAX_LEN} 截断。
++     *
++     * <p>解析失败意味着拿不到 AST 指纹，样本里就是用户原样的 SQL；直接落盘等于把
++     * 手机号、证件号、订单号写进日志。这里按词法形状抹掉字面量、保留语句结构，
++     * 既能定位方言/语法问题，也不带出数据。</p>
++     */
++    static String sanitizeSample(String sql) {
++        StringBuilder out = new StringBuilder(Math.min(sql.length(), SAMPLE_SQL_MAX_LEN + 3));
++        int i = 0;
++        while (i < sql.length() && out.length() <= SAMPLE_SQL_MAX_LEN) {
++            char c = sql.charAt(i);
++            if (c == '\'' || c == '"') {
++                out.append(c).append('?').append(c);
++                i = skipQuoted(sql, i, c);
++            } else if (Character.isDigit(c) && (i == 0 || !isIdentifierChar(sql.charAt(i - 1)))) {
++                out.append('?');
++                i = skipNumber(sql, i);
++            } else {
++                out.append(isControl(c) ? ' ' : c);
++                i++;
++            }
++        }
++        return out.length() > SAMPLE_SQL_MAX_LEN
++                ? out.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : out.toString();
++    }
++
++    /** 跳过一段引号包裹的内容；未闭合时止于行尾，避免把后续语句一起当成字面量。 */
++    private static int skipQuoted(String sql, int start, char quote) {
++        int i = start + 1;
++        while (i < sql.length()) {
++            char c = sql.charAt(i);
++            if (c == '\\' && i + 1 < sql.length()) {
++                i += 2;
++            } else if (c == quote) {
++                if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
++                    i += 2; // 成对引号是转义，不结束字面量
++                } else {
++                    return i + 1;
++                }
++            } else {
++                i++;
++            }
++        }
++        return i;
++    }
++
++    /** 跳过数字字面量（含小数与指数），标识符里的数字由调用方的前置字符判断挡掉。 */
++    private static int skipNumber(String sql, int start) {
++        int i = start;
++        boolean dot = false;
++        while (i < sql.length()) {
++            char c = sql.charAt(i);
++            if (Character.isDigit(c)) {
++                i++;
++            } else if (c == '.' && !dot) {
++                dot = true;
++                i++;
++            } else {
++                break;
++            }
++        }
++        return i;
++    }
++
++    private static boolean isIdentifierChar(char c) {
++        return Character.isLetterOrDigit(c) || c == '_' || c == '$';
++    }
++
++    private static boolean isControl(char c) {
++        return c < 0x20 || c == 0x7f;
++    }
++
++    /**
++     * 日志展示用的控制字符压平。指纹/表名/归因都来自 SQL 或调用栈，
++     * 其中的 CR/LF 能伪造整行日志，展示前必须换成空格；无控制字符时原样返回。
++     */
++    static String flattenControls(String value) {
++        if (value == null) {
++            return null;
++        }
++        int i = 0;
++        while (i < value.length() && !isControl(value.charAt(i))) {
++            i++;
++        }
++        if (i == value.length()) {
++            return value;
++        }
++        StringBuilder out = new StringBuilder(value);
++        for (int j = i; j < out.length(); j++) {
++            if (isControl(out.charAt(j))) {
++                out.setCharAt(j, ' ');
++            }
++        }
++        return out.toString();
++    }
++
+     /** 窗口存在且未过期返回它（调用方抑制计数）；否则返回 null（调用方新建窗口） */
+     private Window rollIfExpired(Window w) {
+         if (w != null && now() - w.start < WINDOW_MILLIS) {
+diff --git a/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java b/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java
+index 49fbbf0..51a3607 100644
+--- a/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java
++++ b/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java
+@@ -164,6 +164,61 @@ class ViolationReporterTest {
+         }
+     }
+ 
++    // ---------- SEC：解析失败样本不得泄漏字面量/CRLF ----------
++
++    @Test
++    void parseFailureSampleMasksStringAndNumberLiterals() {
++        String sql = "SELEC 'CANARY_LEAK_7f3a' FORM nfr_orders "
++                + "WEHRE customer_id = 13800138000 AND amount > 12.50";
++        String sample = ViolationReporter.sanitizeSample(sql);
++
++        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a");
++        assertThat(sample).doesNotContain("13800138000");
++        assertThat(sample).doesNotContain("12.50");
++        // 结构保留：解析失败排查依赖语句形状，不只是「抹干净」
++        assertThat(sample).contains("SELEC").contains("FORM").contains("nfr_orders").contains("WEHRE");
++    }
++
++    @Test
++    void parseFailureSampleFlattensCrlfAndDropsForgedLine() {
++        String forged = "whaleAudit violation | ruleId=WH999 | forged";
++        String sample = ViolationReporter.sanitizeSample("SELEC '" + forged + "' FORM t ((((");
++
++        assertThat(sample).doesNotContain("\r").doesNotContain("\n");
++        assertThat(sample).doesNotContain("WH999");
++    }
++
++    @Test
++    void parseFailureLogCarriesSanitizedSample() {
++        assertThat(reporter.reportParseFailure(
++                "SELEC 'CANARY_LEAK_7f3a' FORM t WEHRE phone = 13800138000 ((((", "ParserException")).isTrue();
++
++        String message = parseAppender.list.get(0).getFormattedMessage();
++        assertThat(message).doesNotContain("CANARY_LEAK_7f3a");
++        assertThat(message).doesNotContain("13800138000");
++    }
++
++    @Test
++    void parseFailureSampleTruncatesLongSql() {
++        StringBuilder sql = new StringBuilder("SELECT ");
++        for (int i = 0; i < 500; i++) {
++            sql.append("col").append(i).append(',');
++        }
++        String sample = ViolationReporter.sanitizeSample(sql.toString());
++
++        assertThat(sample.length()).isLessThanOrEqualTo(203); // 200 + "..."
++        assertThat(sample).endsWith("...");
++    }
++
++    @Test
++    void violationLogFlattensCrlfFromIdentifier() {
++        String fingerprint = "SELECT *\nFROM `t\r\nwhaleAudit violation | ruleId=WH999 | forged`";
++        assertThat(reporter.report(violation("WH002", fingerprint))).isTrue();
++
++        String message = violationAppender.list.get(0).getFormattedMessage();
++        assertThat(message).doesNotContain("\r").doesNotContain("\n");
++    }
++
+     // ---------- F2：窗口表有界（容量上限 + 惰性清理 + 淘汰计数） ----------
+ 
+     @Test
+@@ -242,6 +297,17 @@ class ViolationReporterTest {
+         assertThat(msg).doesNotContain("attribution");
+     }
+ 
++    @Test
++    void violationLogFlattensCrlfFromAttribution() {
++        String forged = "com.x.Dao#find\r\nwhaleAudit violation | ruleId=WH999 | forged";
++        reporter.report(attributedViolation(forged));
++
++        String message = violationAppender.list.get(0).getFormattedMessage();
++
++        assertThat(message).doesNotContain("\r").doesNotContain("\n");
++        assertThat(message).contains("| ruleId=WH999 | forged");
++    }
++
+     @Test
+     void violationWithAttributionAppendsFieldAfterDesc() {
+         reporter.report(attributedViolation("com.x.OrderDao#findByUser"));
+diff --git a/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/DocNumericConsistencyTest.java b/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/DocNumericConsistencyTest.java
+index f8a4341..bd80b8a 100644
+--- a/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/DocNumericConsistencyTest.java
++++ b/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/DocNumericConsistencyTest.java
+@@ -96,6 +96,7 @@ class DocNumericConsistencyTest {
+         ALLOWED_NOT_PROJECT_VERSION.add("0.4.2");    // 历史版本引用
+         ALLOWED_NOT_PROJECT_VERSION.add("0.3.1");    // 历史版本引用
+         ALLOWED_NOT_PROJECT_VERSION.add("0.3.3");    // 历史版本引用
++        ALLOWED_NOT_PROJECT_VERSION.add("0.8.2");    // 历史版本引用（Phase B 测量版本，0.8.3.0 归档）
+         // 「从 0.2.x 升级到 0.3.0（BREAKING：包名/坐标中性化）」——升级说明里的目的版本
+         ALLOWED_NOT_PROJECT_VERSION.add("0.3.0");
+     }
+diff --git a/whaleaudit-core/src/test/resources/exemptions.yaml b/whaleaudit-core/src/test/resources/exemptions.yaml
+index d0d15b8..29eb30d 100644
+--- a/whaleaudit-core/src/test/resources/exemptions.yaml
++++ b/whaleaudit-core/src/test/resources/exemptions.yaml
+@@ -1760,3 +1760,38 @@
+   rule: "UNENCRYPTED_SOCKET"
+   reason: "本机回环压测链路，明文是刻意的测量条件；库侧连接串本身就是 useSSL=false"
+   reviewBy: "2027-11-02"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java"
++  rule: "DM_GC"
++  reason: "堆增量基线必须显式回收后再采样，属基准测量的刻意行为；只影响压测进程"
++  reviewBy: "2027-11-03"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java"
++  rule: "DoNotCallGarbageCollectionExplicitly"
++  reason: "同上：System.gc 仅用于建立可比较的堆基线，不进入产品代码"
++  reviewBy: "2027-11-03"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
++  rule: "AvoidCatchingThrowable"
++  reason: "SEC-DOS 判据就是不得逃逸 Error（含 StackOverflowError），必须捕获 Throwable 才能判定"
++  reviewBy: "2027-11-03"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
++  rule: "DM_GC"
++  reason: "病态 SQL 的内存增量基线需先回收再采样，属基准测量的刻意行为"
++  reviewBy: "2027-11-03"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
++  rule: "DoNotCallGarbageCollectionExplicitly"
++  reason: "同上：System.gc 仅用于建立可比较的堆基线，不进入产品代码"
++  reviewBy: "2027-11-03"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java"
++  rule: "CloseResource"
++  reason: "线程池在 runLoad 内 shutdown + awaitTermination 收尾，Worker 自行捕获 SQLException 并 countDown"
++  reviewBy: "2027-11-03"
++
++- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java"
++  rule: "SQL_INJECTION_JDBC"
++  reason: "旁路占用的探针 SQL：拼接项只有循环生成的 int 与常量列名，无外部字符串。必须写字面量而非占位符，因为 EXPLAIN 旁路要把原 SQL 前缀拼成 EXPLAIN 后直接执行，未绑定的 ? 会被判语法错误，测量即失效"
++  reviewBy: "2027-11-03"
