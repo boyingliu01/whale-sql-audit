@@ -145,33 +145,56 @@ final class NfrSecurityCommand {
 
     private static NfrOut.Case jmxExposure() {
         try {
+            int beans = NfrJmx.beans().size();
             List<String> dump = NfrJmx.attributeDump();
-            List<String> offenders = new ArrayList<String>();
-            for (String entry : dump) {
-                if (containsAny(Collections.singletonList(entry), CANARY, CANARY_PHONE, CANARY_ID,
-                        RAW_SQL_MARK)) {
-                    offenders.add(entry);
-                }
-            }
-            NfrJson matched = new NfrJson().arrayStart();
-            for (int i = 0; i < offenders.size() && i < 5; i++) {
-                // 值本身可能正是敏感内容，证据里只留属性位置
-                matched.value(NfrJmx.redact(offenders.get(i)));
-            }
-            boolean redacted = !NfrJmx.redact("whale.audit:type=Probe/Url=" + CANARY).contains(CANARY);
-            NfrJson obs = new NfrJson().beginObject()
-                    .field("beans", NfrJmx.beans().size())
-                    .field("attributes", dump.size())
-                    .field("redactionVerified", redacted)
-                    .raw("offenders", matched.endArray().toString())
-                    .endObject();
+            List<String> offenders = sensitiveEntries(dump);
+            boolean redacted = redactionKeepsLocation();
+            // 没注册 MBean 或一个属性都读不到时，"0 命中"没有证明力，不能算通过
+            boolean observable = beans > 0 && !dump.isEmpty();
+            NfrJson obs = jmxObservations(beans, dump.size(), observable, redacted, offenders);
             boolean leaked = !offenders.isEmpty();
             return new NfrOut.Case("SEC-JMX", "JMX 属性不得含原始 SQL/字面量",
-                    !leaked && redacted, leaked ? "JMX 属性中出现敏感内容" : "属性仅含计数与标识",
+                    observable && !leaked && redacted,
+                    !observable ? "未观测到 whale.audit MBean 属性，用例无效"
+                            : leaked ? "JMX 属性中出现敏感内容" : "属性仅含计数与标识",
                     obs);
         } catch (Exception e) {
             return NfrOut.Case.failed("SEC-JMX", "JMX 属性不得含原始 SQL/字面量", e);
         }
+    }
+
+    private static List<String> sensitiveEntries(List<String> dump) {
+        List<String> offenders = new ArrayList<String>();
+        for (String entry : dump) {
+            if (containsAny(Collections.singletonList(entry), CANARY, CANARY_PHONE, CANARY_ID,
+                    RAW_SQL_MARK)) {
+                offenders.add(entry);
+            }
+        }
+        return offenders;
+    }
+
+    private static NfrJson jmxObservations(int beans, int attributes, boolean observable,
+                                           boolean redacted, List<String> offenders) {
+        NfrJson matched = new NfrJson().arrayStart();
+        for (int i = 0; i < offenders.size() && i < 5; i++) {
+            // 值本身可能正是敏感内容，证据里只留属性位置
+            matched.value(NfrJmx.redact(offenders.get(i)));
+        }
+        return new NfrJson().beginObject()
+                .field("beans", beans)
+                .field("attributes", attributes)
+                .field("observable", observable)
+                .field("redactionVerified", redacted)
+                .raw("offenders", matched.endArray().toString())
+                .endObject();
+    }
+
+    /** 脱敏自检必须用与真实条目同形的字符串（ObjectName 自带 '='），否则测不出截断错误。 */
+    private static boolean redactionKeepsLocation() {
+        String entry = "whale.audit:type=Probe,name=p/Url=" + CANARY;
+        String redacted = NfrJmx.redact(entry);
+        return !redacted.contains(CANARY) && redacted.startsWith("whale.audit:type=Probe,name=p/Url=");
     }
 
     // ------------------------------------------------------------ 工具方法
@@ -219,9 +242,19 @@ final class NfrSecurityCommand {
     private static NfrJson observations(List<String> messages, boolean leaked) {
         return new NfrJson().beginObject()
                 .field("messageCount", messages.size())
-                .field("firstMessage", messages.isEmpty() ? "" : messages.get(0))
+                // 失败用例的原文恰恰可能含金丝雀/CRLF，归档前必须掩码并压平
+                .field("firstMessage", messages.isEmpty() ? "" : scrub(messages.get(0)))
                 .field("leaked", leaked)
                 .endObject();
+    }
+
+    /** 证据落盘用的二次掩码：金丝雀与换行都不能进入归档文件。 */
+    private static String scrub(String message) {
+        return message.replace(CANARY, "<redacted>")
+                .replace(CANARY_PHONE, "<redacted>")
+                .replace(CANARY_ID, "<redacted>")
+                .replace('\r', ' ')
+                .replace('\n', ' ');
     }
 
     private static void close(NfrDb db) {

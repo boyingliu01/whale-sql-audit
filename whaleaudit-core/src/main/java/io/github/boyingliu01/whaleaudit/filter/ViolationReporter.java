@@ -90,6 +90,9 @@ public class ViolationReporter {
      */
     private static final int SAMPLE_SCAN_MAX = 4096;
 
+    /** dollar-quote 标签的最大长度（PG 实务中远小于此，限制扫描避免长串误判） */
+    private static final int DOLLAR_TAG_MAX_LEN = 64;
+
     /** 窗口表默认容量上限（防指纹基数爆炸时无界增长） */
     public static final int DEFAULT_MAX_WINDOWS = 5000;
 
@@ -296,12 +299,72 @@ public class ViolationReporter {
             out.append(c).append('?').append(c);
             return skipQuoted(sql, i, c);
         }
-        if (Character.isDigit(c) && (i == 0 || !isIdentifierChar(sql.charAt(i - 1)))) {
+        if (isDollarQuoteStart(sql, i)) {
+            int afterTag = dollarTagEnd(sql, i);
+            if (afterTag > 0) {
+                return appendDollarQuoted(sql, i, afterTag, out);
+            }
+        }
+        if (isNumberStart(sql, i)) {
             out.append('?');
             return skipNumber(sql, i);
         }
         out.append(isControl(c) ? ' ' : c);
         return i + 1;
+    }
+
+    /** 字面量起始边界：前一个字符不是标识符字符，避免把 {@code a$b} / {@code a1} 断开。 */
+    private static boolean literalStart(String sql, int i) {
+        return i == 0 || !isIdentifierChar(sql.charAt(i - 1));
+    }
+
+    private static boolean isDollarQuoteStart(String sql, int i) {
+        return sql.charAt(i) == '$' && literalStart(sql, i);
+    }
+
+    private static boolean isNumberStart(String sql, int i) {
+        return Character.isDigit(sql.charAt(i)) && literalStart(sql, i);
+    }
+
+    /**
+     * 识别 PostgreSQL dollar-quoted 字面量开标记 {@code $tag$} / {@code $$}。
+     *
+     * <p>标签必须为空或以字母/下划线开头，因此位置参数 {@code $1} 不会被误判；
+     * 返回开标记之后的索引，不是开标记时返回 -1。</p>
+     */
+    private static int dollarTagEnd(String sql, int start) {
+        int i = start + 1;
+        if (i < sql.length() && sql.charAt(i) == '$') {
+            return i + 1;
+        }
+        if (i >= sql.length() || !isTagStart(sql.charAt(i))) {
+            return -1;
+        }
+        int limit = Math.min(sql.length(), start + DOLLAR_TAG_MAX_LEN + 2);
+        while (i < limit && isTagChar(sql.charAt(i))) {
+            i++;
+        }
+        return i < limit && sql.charAt(i) == '$' ? i + 1 : -1;
+    }
+
+    /** 把 dollar-quoted 内容压成 {@code $tag$?$tag$}；未闭合时吞到样本末尾。 */
+    private static int appendDollarQuoted(String sql, int start, int afterTag, StringBuilder out) {
+        String delimiter = sql.substring(start, afterTag);
+        int close = sql.indexOf(delimiter, afterTag);
+        out.append(delimiter).append('?');
+        if (close < 0) {
+            return sql.length();
+        }
+        out.append(delimiter);
+        return close + delimiter.length();
+    }
+
+    private static boolean isTagStart(char c) {
+        return Character.isLetter(c) || c == '_';
+    }
+
+    private static boolean isTagChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
     }
 
     /**

@@ -57,7 +57,10 @@ final class NfrJmx {
      * 「这里有泄漏」以及泄漏位置，不需要把泄漏内容一起归档。</p>
      */
     static String redact(String entry) {
-        int separator = entry.indexOf('=');
+        // 条目形如 "<ObjectName>/<Attr>=<value>"；ObjectName 自身也含 '='，
+        // 必须从最后一个 '/' 之后再找分隔符，否则会把 MBean 定位信息一起抹掉。
+        int slash = entry.lastIndexOf('/');
+        int separator = slash < 0 ? entry.indexOf('=') : entry.indexOf('=', slash);
         if (separator < 0) {
             return entry;
         }
