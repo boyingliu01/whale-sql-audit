@@ -5,6 +5,44 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.8.3.0] - 2026-11-03
+
+> **本版本无产品行为变更**：`whaleaudit-core` 的主代码与 0.8.2.0 逐字相同（只随版本号文件改
+> pom 版本）。本次交付的是**非功能证据**与一份面向接入方的性能报告。
+
+### 新增：Phase B 真库非功能证据入库（可机器复算）
+
+- 真库 A/B 跑批原始数据（MySQL 8.4.13 / PostgreSQL 16.15，48 轮有效）、fail-open 故障矩阵
+  16 例、JDBC 语义契约 16 项、资源生命周期 10×30s 循环、L0 发布门禁真实构建与反向自测，
+  全部归档在 `docs/nfr/data/phase-b/2026-11-02/`。
+- 报告：`docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md`（经 Delphi 三专家 external
+  评审 5 轮收敛，Round 5 3/3 APPROVED）。结论边界：**支撑研发内部试用，不支撑生产灰度**。
+- 新增面向开发同学的 `docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md`：
+  L2 兜底实测 TPS −0.7%、CPU +1.3 个百分点以内；未达标项（p99 未结案 D-04、同机部署无结论）
+  写在报告里而不是藏在脚注。
+
+### 新增：汇总数字的可复现性测试
+
+- `analyze-phase-b.py` 增 `out_dir` 参数（只影响写文件位置，读取仍锁证据目录），
+  配套 `analyze-phase-b_test.py` 用同批原始数据重算 `summary.json` / `summary.md` 并逐字比对归档版本。
+  此后任何"手改汇总"或"改坏生成器却没重跑"都会让测试红。
+- 新增根 `pyproject.toml`：把 Python 覆盖率分母限定在 `docs`（xp-gate Gate 5 读取该配置），
+  替代默认的全仓 `--cov=.`。
+- L0 门禁的三份控制台原文（`gate-*.log`）不入库：门禁横幅的连续等号会被文件卫生检查误判为
+  合并冲突标记，而重跑 `run-real-gate.sh` 会 `rm -rf` 整个证据目录并换掉 fat jar 哈希。
+  改为在 `l0/ARTIFACT-MANIFEST.md` 登记 SHA-256，机器可读的判定结果 JSON 照常入库。
+
+### 修复：静态扫描拦到的一处真问题（仅测试台架）
+
+- Semgrep 在 `whaleaudit-bench` 的 `NfrDb.count(String table)` 报
+  `formatted-sql-string`（表名拼进 SQL）。全仓确认该方法无任何调用者，**直接删除**，
+  并撤掉对应豁免条目（本批豁免登记由 18 条降为 17 条）。
+
+### 已知缺口（Phase C，未做即不宣称）
+
+72 小时浸泡、并发扫描、安全预算（字面量泄漏 / CRLF / JMX / CVE / 病态 SQL）、
+K8s 与 CFS CPU 限流、EXPLAIN 池占用比、止血演练、生产 shadow 试点。
+
 ## [0.8.2.0] - 2026-11-02
 
 > **本版本仍无产品行为变更**：补修第二处发布流水线偶发失败。
