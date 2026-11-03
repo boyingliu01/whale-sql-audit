@@ -1,13 +1,13 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-02 ｜ 基线 `release/0.8.2.0-release-pipeline-fix`（0.8.2.0）
+> 最后核实：2026-11-03 ｜ 基线 `main`（0.8.3.0）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.8.2.0` | `VERSION` ↔ pom `0.8.2` |
+| 版本 | `0.8.3.0` | `VERSION` ↔ pom `0.8.3` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
 | 测试 | ✅ **1648 例全绿** | core 1578（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 53 |
 | 覆盖率 | ✅ **行 93.56% / 分支 84.86%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
@@ -33,7 +33,8 @@
 | 0.7.1.0 | 合入后走查加固（无产品行为变更） | Delphi 三席走查 5 轮收敛（3/3 APPROVED、consensus 100%）；AC-018 三处 stdout 口径修正；新增 `JvmConfigGuardTest` / MySQL 染色金样矩阵 / 方言门反向断言；JaCoCo 执行数据改落 ASCII 目录使覆盖率棘轮真正生效；新开单 #38–#43 |
 | 0.8.0.0 | Druid 1.2.28 依赖升级 + NFR 证据链 | 运行时下限提至 Druid 1.2.28（低版本启动 WARN）；`OwnMarkerStripper` 剥离自有染色标记使指纹跨版本稳定；PG 矩阵重基线 31/1/5/6；新增 `DruidVersionGuardTest`/`OwnMarkerStripperTest`；Phase A 基准/门禁/决策卡归档。tag 已推送但 Release 工作流失败，无 GitHub Release |
 | 0.8.1.0 | 发布流水线修复（未产出 Release） | e2e 基线对四个采样计数（`Eligible/Sampled/CacheHits/CacheMisses`）改为等价比较 + 漏斗不变量断言（含单块结构、汇总行一致）；其余行与计数仍逐字比较；e2e 48 → 53 例；v0.8.1.0 的 Release 因 ExplainSidecarTest 偶发失败，未产出 |
-| 0.8.2.0（本次） | 发布流水线修复续（无产品行为变更） | `submitNeverBlocksWhenQueueFull` 改用无消费者启动，`Dropped` 恒为 48，不再依赖采样线程速度；版本与活文档同步 |
+| 0.8.2.0 | 发布流水线修复续（无产品行为变更） | `submitNeverBlocksWhenQueueFull` 改用无消费者启动，`Dropped` 恒为 48，不再依赖采样线程速度；版本与活文档同步 |
+| 0.8.3.0（本次） | Phase B 非功能证据 + 研发视角性能报告（无产品行为变更） | core 主代码与 0.8.2.0 逐字相同；真库跑批数据/fail-open 16 例/JDBC 契约/生命周期/L0 实跑全量归档；`analyze-phase-b.py` 加 `out_dir` 并补复现测试（归档汇总必须能由原始数据重算，4 例、覆盖 95.84%）；新增根 `pyproject.toml` 把 Python 覆盖率分母限定在 `docs`；删除 bench 模块里无调用者的拼 SQL 方法（Semgrep 真报），豁免登记 18→17；L0 控制台原文 `gate-*.log` 改为哈希登记不入库 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -74,8 +75,11 @@
 
 ## 五、远端同步状态
 
-`origin`（GitHub）与 `rdc`（研发云 gitea）**均已同步**，本地/双远端指向同一提交。
-`v0.4.3.0` tag 与 GitHub Release 均已发布，tag 指向 `ecd723d`（含文档修正后的版本）。
+`origin`（GitHub）已同步。**`rdc`（研发云 gitea）当前未在本机配置**：
+`.git/config` 里只有 `origin` 一个远端，历史文档中的 `rdc` 地址没有留档，
+且 `docs/quality-scan-2026-10-20.md` 的 S-04 记录过推送凭证缺失（`git credential fill` 空返回）。
+所以"双远端已同步"的说法从本节移除，直到 `rdc` 重新配好并实际推成功为止——
+按下面的判据核对，不要只看命令返回值。
 
 > 历史教训：rdc 曾落后 19 个提交（0.4.0.0~0.4.2.0 三个版本未推），原因是推送时
 > 内网凭据过期。**推送 rdc 后要核对，别只看命令返回值**：曾有推送实际成功、
@@ -205,13 +209,18 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 1.2.28 的 5 例回归差异已全部处理：数组切片与嵌套块注释转绿（`UPDATE ONLY` 仍在盲区），
 PG/Oracle 保留染色注释由 `OwnMarkerStripper` 在指纹归一化时剥离自有标记化解。
 
-**Phase B 已完成（0.8.2.0）并通过 Delphi 三专家 external 评审（5 轮收敛，Round 5 3/3 APPROVED，待签署）**：
+**Phase B 已完成（0.8.2.0 上测量，0.8.3.0 归档）并通过 Delphi 三专家 external 评审（5 轮收敛，Round 5 3/3 APPROVED，待签署）**：
 L0 门禁真实构建正向 0 / 反向 1；2ms RTT 饱和吞吐 −0.66%（MySQL）/ −0.71%（PG），
 0-RTT 两组因基线漂移作废（INCONCLUSIVE）；故障 16/16、JDBC 契约 16/16、生命周期 2/2
 （30s 周期未运行时计时，判 N/A）。**整个 Filter 的真库固定成本实测 19–31µs/句**，
 5% 盈亏平衡 RTT 约 **0.4–0.6ms**（不是方言项的 0.040ms）。p99 首轮判 FAIL
 （PG 写路径 +22.4ms），复测不可复现、基线同现象，**高度疑似宿主 I/O、未关闭**；
 关闭判据见报告 §7-14，待目标环境复测。Phase C（浸泡/并发/安全/K8s/止血演练）未执行。
+
+**对外口径**：面向接入方的一句话结论与数据放在
+`docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md`。该报告只引用
+`docs/nfr/data/phase-b/2026-11-02/summary.json`，而这份汇总由同目录 `analyze-phase-b.py`
+生成、并由 `pytest docs` 逐字比对归档版本——手改任何一个数字都会让测试变红。
 
 **仍开放（R17）**：接入方若停留在 Druid <1.2.28，启动只会 WARN；
 该组合不得对外承诺 L2 ≤5%。
