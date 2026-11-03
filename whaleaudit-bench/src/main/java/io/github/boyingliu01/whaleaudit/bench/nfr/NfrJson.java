@@ -74,6 +74,16 @@ final class NfrJson {
         return this;
     }
 
+    /** 字符串数组元素（无键名）。 */
+    NfrJson value(String value) {
+        int last = out.length() - 1;
+        if (last >= 0 && out.charAt(last) != '[') {
+            out.append(',');
+        }
+        string(value);
+        return this;
+    }
+
     /** 数组元素用的匿名对象（无键名）。 */
     NfrJson objectStart() {
         int last = out.length() - 1;

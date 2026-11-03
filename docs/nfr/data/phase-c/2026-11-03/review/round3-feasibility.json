@@ -1,0 +1,22 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 9,
+  "critical_issues": [],
+  "major_concerns": [],
+  "minor_concerns": [
+    "FC-m01: 删除 source.reproducible 可能影响已读取该字段的内部脚本、仪表盘或归档校验流程，建议在 schema 变更日志或 summary.md 中补充迁移说明，以避免下游消费者误认为字段缺失是数据异常。",
+    "FC-m02: sourceBound=true 仍可能被只看布尔值的读者理解为“源码完全可追溯且可构建”，因此需要确保 source.reproducibleScope 始终与 sourceBound 同时出现，并在文档模板或校验规则中禁止省略 scope 文本。",
+    "FC-m03: 本次变更以文本 scope 澄清复现边界，但未新增机器可读的 bit-for-bit 复现状态字段；如果未来需要对外发布、审计或自动化判断构建复现等级，建议增加独立布尔字段，例如 rebuildBitForBit=false 或 rebuildBitForBit=unknown。",
+    "FC-m04: D-07 缺少硬控制仍是 Round 2 中 partially resolved 的背景风险，但本次 schema 语义修正未改变该状态，在内部评审且不对外引用的前提下不构成阻断。"
+  ],
+  "summary": "本次仅将 summary.json 中过宽的 source.reproducible 字段替换为 source.sourceBound 与 source.reproducibleScope，并同步更新 summary.md 与回归测试，未改变任何测量数字、预算判定、制品 SHA、补丁 SHA 或证据文件；该变更实质回应了 FC-m03 / MC-05 关于“制品 SHA 标识同一 jar 不等于 Maven 构建 bit-for-bit 可复现”的语义误导风险。在“内部评审用、不对外引用”的前提下，Round 2 的 APPROVED 结论仍然成立，不存在新的阻断性问题。",
+  "expert_id": "C",
+  "expert_role": "feasibility",
+  "model_used": "whalecloud/local-qwen3.8-27b",
+  "requested_model": "local-qwen3.8-27b",
+  "resolved_model": "qwen3.8-flash",
+  "channel": "external",
+  "round": 3,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

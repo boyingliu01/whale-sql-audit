@@ -1,0 +1,29 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 7,
+  "critical_issues": [],
+  "major_concerns": [
+    "FC-M01: source-snapshot.patch 已绑定被测源码，但报告尚未证明在干净 commit 上应用补丁并重新构建可稳定复现同一制品 SHA，存在构建非确定性与依赖漂移风险。",
+    "FC-M02: D-07 的试用准入依赖告警、限频和接入方 SQL 改造，缺少可执行的硬回退、禁用开关、fail-closed 策略或演练证据，若试点中出现审计盲区，退路不够操作化。",
+    "FC-M03: 复现步骤依赖 Docker、MySQL、PostgreSQL、JDK、Maven 依赖和外部镜像，当前环境指纹未给出镜像 digest、依赖锁或可重复构建证明，第三方重跑可能产生不可预期差异。",
+    "FC-M04: PASS_WITH_DEFECT 口径已在 summary.json 和报告中明确，但下游消费者若只读取 budget PASS 或 allPassed 字段，仍可能误读为全部干净，需要强制消费机器可读状态并阻断错误引用。",
+    "FC-M05: D-06 A/B 证明的是代码级泄漏修复，不证明生产日志管道端到端已验证；在对外或合规引用前必须补充日志管道采集、脱敏、告警和保留策略验证。"
+  ],
+  "minor_concerns": [
+    "FC-m01: diff -r 排除了 source-snapshot.patch、d06-probe 和 verification-tests.log，建议进一步确认不会遗漏时间戳、临时日志或元数据文件导致复现差异误判。",
+    "FC-m02: 补丁生成排除 docs/**、README.md、CONTEXT.md、CHANGELOG.md，建议明确说明这些路径是否包含会影响测试、构建或证据复算的可执行配置。",
+    "FC-m03: summary.json 的 source.reproducible 字段应限定为“源码绑定可复现”，避免被理解为“构建产物可复现”。",
+    "FC-m04: D-07 fail-open WARN 的告警阈值、限频策略、责任方和升级路径未量化，建议在决策卡中补充可验收指标。",
+    "FC-m05: 环境指纹建议补充 MySQL / PostgreSQL / JDK / Maven 镜像或发行版的 SHA-256 或精确版本哈希，以增强内部评审证据的可追溯性。"
+  ],
+  "summary": "Round 2 评审结论：在“内部评审用、不对外引用”的前提下，v0.2 可以 APPROVED，置信度 7。Round 1 五个阻断主题逐项判断为：脏工作区不可复现 partially resolved（commit + source-snapshot.patch 已绑定被测源码，但尚缺从补丁干净构建并复现制品 SHA 的完整可重复性证明）；D-06 只有修复后证据 resolved（未打补丁 / 已打补丁同源 A/B 证明修复针对真实泄漏面）；allPassed 掩盖 D-07 resolved（PASS_WITH_DEFECT、cleanPassed / degraded 与回归测试已消除“32/32 = 全部干净”的误读）；D-07 缺少试用准入与回退 partially resolved（已给出试用准入、告警和修复方向，但回退仍是流程性 / 接入方约束，缺少可执行硬开关或演练）；复现覆盖归档 resolved（--out 临时目录 + diff -r 保护只读证据）。主要残余风险集中在发布或试点准入，而非内部评审本身；若将本报告作为对外发布、合规引用或生产试点准入依据，应升级为 REQUEST_CHANGES，要求干净 commit 重跑、构建可重复性验证、D-07 回退与告警的可操作验收。",
+  "expert_id": "C",
+  "expert_role": "feasibility",
+  "model_used": "whalecloud/local-qwen3.8-27b",
+  "requested_model": "local-qwen3.8-27b",
+  "resolved_model": "qwen3.8-flash",
+  "channel": "external",
+  "round": 2,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

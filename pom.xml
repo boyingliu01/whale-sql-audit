@@ -6,7 +6,7 @@
 
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-parent</artifactId>
-    <version>0.8.3</version>
+    <version>0.8.4</version>
     <packaging>pom</packaging>
 
     <name>whaleaudit-parent</name>
@@ -37,7 +37,7 @@
         <druid.version>1.2.28</druid.version>
         <slf4j.version>1.7.36</slf4j.version>
         <spotbugs-annotations.version>4.8.4</spotbugs-annotations.version>
-        <commons-lang3.version>3.12.0</commons-lang3.version>
+        <commons-lang3.version>3.18.0</commons-lang3.version>
         <junit-jupiter.version>5.10.2</junit-jupiter.version>
         <assertj.version>3.25.3</assertj.version>
         <mockito.version>4.11.0</mockito.version>
@@ -109,6 +109,8 @@
               特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）
               在无 commons-lang3 时抛 NoClassDefFoundError。故 whaleaudit-core 显式声明，
               属对设计"零其他运行时依赖"的有据偏离（见批次报告）。
+              版本 3.18.0 为修复 CVE-2025-48924（D-08）；其 OSGi Require-Capability 仍是
+              JavaSE 1.8，不抬高运行期 Java 下限，字节码目标保持 Java 8。
             -->
             <dependency>
                 <groupId>org.apache.commons</groupId>
