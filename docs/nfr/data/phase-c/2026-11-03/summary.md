@@ -1,25 +1,25 @@
 # Phase C 汇总（本地六项）
 
-生成时间：2026-11-03T14:16:01.038098+00:00
+生成时间：2026-11-03T14:42:26.403192+00:00
 
-被测制品 SHA-256：e21b96c87e5428d539ae5be6498930486941d615fe4c105462370d7969d17eb0（10 个证据文件，同源）
+被测制品 SHA-256：a8229b0c4507fb9a65a36095402cf8640d23f4a09547677430c47f08da41f8da（10 个证据文件，同源）
 
 总体状态：**PASS_WITH_DEFECT**（32/32 断言通过，clean 30，degraded 2：SEC-DOS/long-or@mysql、SEC-DOS/long-or@postgresql）
 
 开放缺陷：D-07（P1，SEC-DOS/long-or，审计解析 StackOverflowError（fail-open），该 SQL 进入审计盲区；R14 不得关闭）
 
-源码绑定：commit `91c7b63a3aae0263668cabcd85b2325a38c0e444`（干净工作区，`gitDirty=false`；制品 SHA-256 直接对应此提交）
+源码绑定：commit `de2c7368d84bffbe7a380a3303bdfc1c132f2bba`（干净工作区，`gitDirty=false`；制品 SHA-256 直接对应此提交）
 
 | 预算 | 判定 | 关键实测 |
 |---|---|---|
 | SEC-LITERAL-LEAK | PASS | 4 例，失败 0 |
 | SEC-CRLF | PASS | 6 例，失败 0 |
 | SEC-JMX | PASS | 2 例；offenders=0 |
-| SEC-DOS | PASS | 8 例；最大耗时增量 28.2166 ms；最大堆增量 370512 B；审计内部异常 12 次 |
+| SEC-DOS | PASS | 8 例；最大耗时增量 12.5887 ms；最大堆增量 412464 B；审计内部异常 10 次 |
 | SEC-CVE | PASS | 扫描 3 个运行时依赖；修复前 1 条（MODERATE）；复扫 0 条；Critical/High 0 |
 | MULTIDS（R01/R13） | PASS | 8 例，失败 0 |
 | A-EXPLAIN-POOL | PASS | 2 例；最大旁路占比 0.0625；池容量 16；负载后空闲 0 |
-| R04-CARDINALITY | PASS | 2 例；模板 20000；上限 1000；最大淘汰 19004；最大堆增量 1928472 B |
+| R04-CARDINALITY | PASS | 2 例；模板 20000；上限 1000；最大淘汰 19004；最大堆增量 1444576 B |
 
 ## 用例明细
 
@@ -37,11 +37,11 @@
 | postgresql | SEC-CRLF/parse | PASS | 解析失败日志已压平为单行 |
 | postgresql | SEC-CRLF/identifier | PASS | 引号标识符中的 CRLF 已压平 |
 | postgresql | SEC-JMX | PASS | 属性仅含计数与标识 |
-| mysql | SEC-DOS/long-or | PASS（degraded） | 审计器内部异常 6 次（fail-open），业务 SQL 正常返回 |
+| mysql | SEC-DOS/long-or | PASS（degraded） | 审计器内部异常 5 次（fail-open），业务 SQL 正常返回 |
 | mysql | SEC-DOS/deep-nest | PASS | 注入后业务 SQL 正常返回，开销已量化 |
 | mysql | SEC-DOS/big-in | PASS | 注入后业务 SQL 正常返回，开销已量化 |
 | mysql | SEC-DOS/wide-select | PASS | 注入后业务 SQL 正常返回，开销已量化 |
-| postgresql | SEC-DOS/long-or | PASS（degraded） | 审计器内部异常 6 次（fail-open），业务 SQL 正常返回 |
+| postgresql | SEC-DOS/long-or | PASS（degraded） | 审计器内部异常 5 次（fail-open），业务 SQL 正常返回 |
 | postgresql | SEC-DOS/deep-nest | PASS | 注入后业务 SQL 正常返回，开销已量化 |
 | postgresql | SEC-DOS/big-in | PASS | 注入后业务 SQL 正常返回，开销已量化 |
 | postgresql | SEC-DOS/wide-select | PASS | 注入后业务 SQL 正常返回，开销已量化 |
