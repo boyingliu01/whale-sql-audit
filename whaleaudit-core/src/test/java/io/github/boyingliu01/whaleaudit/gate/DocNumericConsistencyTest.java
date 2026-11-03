@@ -96,6 +96,8 @@ class DocNumericConsistencyTest {
         ALLOWED_NOT_PROJECT_VERSION.add("0.4.2");    // 历史版本引用
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.1");    // 历史版本引用
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.3");    // 历史版本引用
+        ALLOWED_NOT_PROJECT_VERSION.add("0.8.2");    // 历史版本引用（Phase B 测量版本，0.8.3.0 归档）
+        ALLOWED_NOT_PROJECT_VERSION.add("0.8.3");    // 历史版本引用（Phase B 汇总复现测试随 0.8.3 归档）
         // 「从 0.2.x 升级到 0.3.0（BREAKING：包名/坐标中性化）」——升级说明里的目的版本
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.0");
     }

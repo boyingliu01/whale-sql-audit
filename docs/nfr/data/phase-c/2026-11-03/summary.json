@@ -1,0 +1,137 @@
+{
+  "campaign": "phase-c/2026-11-03",
+  "generatedAt": "2026-11-03T14:42:26.403192+00:00",
+  "status": "PASS_WITH_DEFECT",
+  "openDefects": [
+    {
+      "id": "D-07",
+      "severity": "P1",
+      "scope": "SEC-DOS/long-or",
+      "impact": "审计解析 StackOverflowError（fail-open），该 SQL 进入审计盲区；R14 不得关闭"
+    }
+  ],
+  "artifacts": {
+    "sha256": [
+      "a8229b0c4507fb9a65a36095402cf8640d23f4a09547677430c47f08da41f8da"
+    ],
+    "consistent": true,
+    "evidenceFiles": 10
+  },
+  "source": {
+    "commit": "de2c7368d84bffbe7a380a3303bdfc1c132f2bba",
+    "gitDirty": false,
+    "patch": null,
+    "patchSha256": null,
+    "sourceBound": false,
+    "reproducibleScope": "none"
+  },
+  "environment": {
+    "commit": "de2c7368d84bffbe7a380a3303bdfc1c132f2bba",
+    "gitDirty": false,
+    "jdkVersion": "1.8.0_504",
+    "druidVersion": "1.2.28",
+    "os": "Windows 11 10.0 amd64",
+    "databases": {
+      "mysql": "8.4.13",
+      "postgresql": "PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit"
+    }
+  },
+  "budgets": {
+    "SEC-LITERAL-LEAK": {
+      "name": "违规/解析失败日志字面量泄漏",
+      "status": "PASS",
+      "cases": 4,
+      "failed": []
+    },
+    "SEC-CRLF": {
+      "name": "CRLF 日志注入",
+      "status": "PASS",
+      "cases": 6,
+      "failed": []
+    },
+    "SEC-JMX": {
+      "name": "JMX 属性不含原始 SQL/字面量",
+      "status": "PASS",
+      "cases": 2,
+      "beans": {
+        "mysql": 3,
+        "postgresql": 3
+      },
+      "attributes": {
+        "mysql": 31,
+        "postgresql": 31
+      },
+      "offenders": 0
+    },
+    "SEC-DOS": {
+      "name": "病态 SQL 的 CPU/内存上界",
+      "status": "PASS",
+      "cases": 8,
+      "bounded": true,
+      "maxOverheadMs": 12.5887,
+      "maxHeapDeltaBytes": 412464,
+      "auditInternalErrors": 10,
+      "internalErrorCases": [
+        "SEC-DOS/long-or@mysql",
+        "SEC-DOS/long-or@postgresql"
+      ]
+    },
+    "SEC-CVE": {
+      "name": "运行时依赖的 Critical/High CVE",
+      "status": "PASS",
+      "scannedDependencies": 3,
+      "postFixFindings": 0,
+      "preFixFindings": 1,
+      "preFixAdvisories": [
+        "GHSA-j288-q9x7-2f5v"
+      ],
+      "preFixSeverity": "MODERATE",
+      "criticalHigh": 0,
+      "remediatedVersion": "3.18.0"
+    },
+    "MULTIDS": {
+      "name": "多数据源隔离（R01/R13）",
+      "status": "PASS",
+      "cases": 8,
+      "failed": []
+    },
+    "A-EXPLAIN-POOL": {
+      "name": "EXPLAIN 旁路占用池容量比例",
+      "status": "PASS",
+      "cases": 2,
+      "maxSidecarShare": 0.0625,
+      "poolCapacity": [
+        16
+      ],
+      "idleAfterLoad": [
+        0
+      ],
+      "errors": 0
+    },
+    "R04-CARDINALITY": {
+      "name": "高基数 SQL 的缓存淘汰与内存上界（R04）",
+      "status": "PASS",
+      "cases": 2,
+      "templates": [
+        20000
+      ],
+      "cacheMaxEntries": [
+        1000
+      ],
+      "maxEvictions": 19004,
+      "maxHeapDeltaBytes": 1444576,
+      "internalErrors": 0
+    }
+  },
+  "cases": {
+    "total": 32,
+    "passed": 32,
+    "cleanPassed": 30,
+    "degraded": [
+      "SEC-DOS/long-or@mysql",
+      "SEC-DOS/long-or@postgresql"
+    ],
+    "allPassed": true,
+    "allClean": false
+  }
+}

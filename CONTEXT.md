@@ -1,16 +1,16 @@
 # 项目上下文（供后续开发参考）
 
-> 最后核实：2026-11-03 ｜ 基线 `main`（0.8.3.0）
+> 最后核实：2026-11-03 ｜ 基线 `main`（0.8.4.0）
 > 本文件的每条结论都经过实际执行验证，不是转述文档。
 
 ## 一、当前状态
 
 | 维度 | 状态 | 实测依据 |
 |---|---|---|
-| 版本 | `0.8.3.0` | `VERSION` ↔ pom `0.8.3` |
+| 版本 | `0.8.4.0` | `VERSION` ↔ pom `0.8.4` |
 | 构建 | ✅ | `mvn -B -ntp verify` → BUILD SUCCESS（JDK 21 / Maven 3.9.16） |
-| 测试 | ✅ **1648 例全绿** | core 1578（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 53 |
-| 覆盖率 | ✅ **行 93.56% / 分支 84.86%** | 棘轮水位 0.91 / 0.81（demo 91.38% / 63.07%，水位 0.80 / 0.60） |
+| 测试 | ✅ **1665 例全绿** | core 1595（3 跳过：PG 真库 profile 未激活）；demo 17 / e2e-verify 53 |
+| 覆盖率 | ✅ **行 94.21% / 分支 84.83%** | 棘轮水位 0.91 / 0.81（demo 91.96% / 63.07%，水位 0.80 / 0.60） |
 | 静态分析 | ✅ **0 error / 4 既有 warning** | `wc-java-lint check`（info 为忽略项） |
 | 架构分层 | ✅ **已强制** | `ArchitectureConstraintTest` 9 项 + 解析器 14 例 |
 | Druid | ✅ **1.2.28（运行时下限）** | `pom.xml` + `DruidVersionGuard` 启动告警 + 构建期测试 |
@@ -34,7 +34,8 @@
 | 0.8.0.0 | Druid 1.2.28 依赖升级 + NFR 证据链 | 运行时下限提至 Druid 1.2.28（低版本启动 WARN）；`OwnMarkerStripper` 剥离自有染色标记使指纹跨版本稳定；PG 矩阵重基线 31/1/5/6；新增 `DruidVersionGuardTest`/`OwnMarkerStripperTest`；Phase A 基准/门禁/决策卡归档。tag 已推送但 Release 工作流失败，无 GitHub Release |
 | 0.8.1.0 | 发布流水线修复（未产出 Release） | e2e 基线对四个采样计数（`Eligible/Sampled/CacheHits/CacheMisses`）改为等价比较 + 漏斗不变量断言（含单块结构、汇总行一致）；其余行与计数仍逐字比较；e2e 48 → 53 例；v0.8.1.0 的 Release 因 ExplainSidecarTest 偶发失败，未产出 |
 | 0.8.2.0 | 发布流水线修复续（无产品行为变更） | `submitNeverBlocksWhenQueueFull` 改用无消费者启动，`Dropped` 恒为 48，不再依赖采样线程速度；版本与活文档同步 |
-| 0.8.3.0（本次） | Phase B 非功能证据 + 研发视角性能报告（无产品行为变更） | core 主代码与 0.8.2.0 逐字相同；真库跑批数据/fail-open 16 例/JDBC 契约/生命周期/L0 实跑全量归档；`analyze-phase-b.py` 加 `out_dir` 并补复现测试（归档汇总必须能由原始数据重算，4 例、覆盖 95.84%）；新增根 `pyproject.toml` 把 Python 覆盖率分母限定在 `docs`；删除 bench 模块里无调用者的拼 SQL 方法（Semgrep 真报），豁免登记 18→17；L0 控制台原文 `gate-*.log` 改为哈希登记不入库 |
+| 0.8.3.0 | Phase B 非功能证据 + 研发视角性能报告（无产品行为变更） | core 主代码与 0.8.2.0 逐字相同；真库跑批数据/fail-open 16 例/JDBC 契约/生命周期/L0 实跑全量归档；`analyze-phase-b.py` 加 `out_dir` 并补复现测试（归档汇总必须能由原始数据重算，4 例、覆盖 95.84%）；新增根 `pyproject.toml` 把 Python 覆盖率分母限定在 `docs`；删除 bench 模块里无调用者的拼 SQL 方法（Semgrep 真报），豁免登记 18→17；L0 控制台原文 `gate-*.log` 改为哈希登记不入库 |
+| 0.8.4.0（本次） | 安全修复 D-06/D-08 + Phase C 本地六项证据 | 解析失败日志对字面量掩码并压平控制字符，违规日志指纹/表名/归因压平 CRLF（D-06，+6 回归单测）；commons-lang3 3.12.0 → 3.18.0 消除 GHSA-j288-q9x7-2f5v（D-08）；Phase C 在真实 MySQL 8.4.13 / PostgreSQL 16.15 上 32/32 断言通过，`PASS_WITH_DEFECT`（30 clean / 2 degraded，D-07 开放）；证据在干净提交上重跑，`summary.json` 可复算 |
 
 ## 三、架构约束（新特性必须遵守）
 
@@ -177,7 +178,7 @@
 ## 八、复核命令
 
 ```bash
-mvn -B -ntp verify                                          # 1648 例 + 覆盖率棘轮
+mvn -B -ntp verify                                          # 1665 例 + 覆盖率棘轮
 wc-java-lint check                                          # 预期 0 problem
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'  # 19 例 = 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*DocConsistencyTest,DocNumericConsistencyTest'
@@ -210,8 +211,9 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 | Phase A 报告与原始数据 | `docs/nfr/reports/Phase-A-基准与预算冻结-2026-11-02.md`、`docs/nfr/data/phase-a/2026-11-02/`（含 `jmh-wsl2-*` 与 `env-wsl.txt`） |
 | Druid 升级性能说明（面向研发） | `docs/nfr/reports/Druid-1.2.28-升级性能说明-2026-11-02.md` |
 | 可移植压测包 | `scripts/nfr/bench-kit/`（MySQL 8.4 / PG 16 / Toxiproxy） |
-| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.3.md`（v0.1/v0.2 为历史） |
+| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.8.md`（v0.1–v0.7 为历史） |
 | Phase B 报告与原始数据 | `docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md`、`docs/nfr/data/phase-b/2026-11-02/` |
+| Phase C 报告与原始数据 | `docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`、`docs/nfr/data/phase-c/2026-11-03/`（`summary.json` 可复算；证据在代码提交 `de2c736`（含 D-06 修复、探针加固与两轮代码走查修复）上采集，`gitDirty=false`、无需源码补丁；`d06-probe/` 为 D-06 A/B，`verification-tests.log` 为全量回归） |
 
 **R16 已关闭（0.8.0.0）**：Druid 1.2.28 起 `SQLDialect.of` 改为静态缓存，L2 固定开销由
 约 129.6µs（Windows）/ 106.8µs（WSL2 Linux）降到约 2.1–2.7µs/条；
@@ -225,7 +227,14 @@ L0 门禁真实构建正向 0 / 反向 1；2ms RTT 饱和吞吐 −0.66%（MySQL
 （30s 周期未运行时计时，判 N/A）。**整个 Filter 的真库固定成本实测 19–31µs/句**，
 5% 盈亏平衡 RTT 约 **0.4–0.6ms**（不是方言项的 0.040ms）。p99 首轮判 FAIL
 （PG 写路径 +22.4ms），复测不可复现、基线同现象，**高度疑似宿主 I/O、未关闭**；
-关闭判据见报告 §7-14，待目标环境复测。Phase C（浸泡/并发/安全/K8s/止血演练）未执行。
+关闭判据见报告 §7-14，待目标环境复测。
+
+**Phase C 本地六项已完成并通过 Delphi Round 3（0.8.4.0，`PASS_WITH_DEFECT`，待签署）**：安全日志（D-06 修复后
+字面量/CRLF/JMX 0 命中）、病态 SQL（业务 8/8 正常返回，但 `long-or` 触发
+`StackOverflowError`，2 例 degraded，D-07 未关闭）、多数据源 8/8、EXPLAIN 池 6.25%、
+高基数缓存 1.38MiB、依赖 CVE（Critical/High 0，MODERATE 1 条已修复）。32/32 断言通过，
+30 例 clean / 2 例 degraded；汇总由 `analyze-phase-c.py` 生成，`pytest docs` 逐字比对。
+**R14 不能关闭，生产灰度条件不变**；浸泡/并发/K8s/止血演练与目标环境 p99 复测仍未执行。
 
 **对外口径**：面向接入方的一句话结论与数据放在
 `docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md`。该报告只引用

@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.8.3
+#    io.github.boyingliu01:whaleaudit-core:0.8.4
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -58,8 +58,8 @@ druid.validation-query=SELECT 1
 完整的接入方式（Spring Boot / `@Bean` / 非 Spring）、配置项、排障手册：
 **[`docs/whaleaudit-使用手册.md`](docs/whaleaudit-使用手册.md)** ← 在别的项目接入时从这里开始。
 
-要把本工具推给别的团队先试用？看
-**[`docs/试用指引-产品线-2026-10-25.md`](docs/试用指引-产品线-2026-10-25.md)**
+要把本工具推给别的团队先试用？先看 [工程质量报告](#工程质量报告) 里的门禁与实测证据，
+再看 **[`docs/试用指引-产品线-2026-10-25.md`](docs/试用指引-产品线-2026-10-25.md)**
 ——它讲清了不接业务库怎么先看效果、试用期盯什么、以及**哪些结论现在还下不了**。
 
 ## 四步收敛：不让存量不合规 SQL 一次打死你
@@ -156,10 +156,138 @@ druid.validation-query=SELECT 1
 > 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
 > 所以本项目把「没检查到什么」也做成了一等公民指标。
 
+## 工程质量报告
+
+> 面向对象：正在评估「要不要拿一个非生产环境试一下」的产品线 / 架构同学。
+> 结论日期：2026-11-03 ｜ 对应版本：0.8.4.0。
+> 一句话：**工程质量有据可查，能力边界如实标注；当前定位是「可内部试用」，不是「生产验收完成」。**
+
+### 先回答三个担心
+
+| 担心 | 事实 | 证据 |
+|---|---|---|
+| 是不是临时拼凑的？ | 每个版本有 CHANGELOG，关键能力有设计文档与人工验收清单；11 个架构层由测试强制约束，新增包不归层、跨层依赖、层图成环都会让构建变红 | `architecture.yaml` + `ArchitectureConstraintTest`、[CHANGELOG](CHANGELOG.md) |
+| 质量是不是靠人自觉？ | 覆盖率、复杂度、重复代码、静态告警、豁免登记、关键文档数字都有门禁；规则判定变化必须显式评审 | 下文「质量是怎么被锁住的」 |
+| 出问题会不会拖垮业务？ | 真库故障矩阵 16/16 通过：配置/EXPLAIN/方言/数据库错误/生产强制影子等场景都只让审计自己降级，业务 SQL 正常返回；另有一例反向证明阻断确实生效 | [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md) |
+
+设计取舍也写进了代码，而不是只写在文档里：出厂默认 `shadow=true`；`env=prod` 强制不阻断，
+显式 `prod + shadow=false` 直接拒绝启动；解析失败默认放行；审计盲区
+（`UnknownNodeCounts` / `CallbackCoverageGapCount`）作为一等指标上报；存量 SQL 用四步治理逐步收敛。
+
+### 质量快照（0.8.4.0 发布验收）
+
+| 维度 | 结果 | 权威来源（可复跑） |
+|---|---|---|
+| 构建 | BUILD SUCCESS | `mvn -B -ntp verify` |
+| 测试 | 1665 例（core 1595，其中 3 例 PG 真库 profile 跳过；demo 17；e2e 53），无失败 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md)、surefire 报告 |
+| 覆盖率 | core 行 94.21% / 分支 84.83%；demo 行 91.96% / 分支 63.07% | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
+| 覆盖率棘轮 | core / demo 均高于 `pom.xml` 约定水位，不达标构建失败 | `pom.xml`、`DocNumericConsistencyTest` |
+| 静态分析 | `wc-java-lint check` 0 error；Semgrep blocking 0 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md) |
+| 证据可复算 | `pytest docs` 13 例通过（Phase B 4 + Phase C 9），覆盖 94.48%（Phase B 95% / Phase C 92%；干净证据不再走补丁分支） | `pyproject.toml`、`docs/nfr/data/phase-b/`、`docs/nfr/data/phase-c/` |
+| 真实库 NFR | 2ms RTT 饱和吞吐 MySQL −0.66% / PostgreSQL −0.71%；Filter 固定成本 19–31µs/句 | [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md) + 原始数据 |
+| 安全与容量 | 安全日志 12/12、DoS 8/8、多数据源 8/8、EXPLAIN 池 2/2、高基数缓存 2/2 | [Phase C 报告](docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md) + 原始数据 |
+| 端到端 | demo 7 场景 + e2e-verify 53 例，退出码即结论 | `whaleaudit-demo`、[e2e-verify](e2e-verify/README.md) |
+
+> 这是一次发布验收的快照，不是长期承诺。用例数与覆盖率**不在 README 写死**，
+> 版本升级后以构建产物为准（原因见 [§7](#7-测试与构建)）。
+
+### 质量是怎么被「锁住」的
+
+不是发版前人工检查一遍，而是把每条质量要求变成会让构建变红的门禁：
+
+| 门禁 | 它防止什么 | 失败表现 |
+|---|---|---|
+| 架构分层约束 | 新增包不归层、跨层依赖、层图成环 | `ArchitectureConstraintTest` 直接报出 `sql -> rules (...)` |
+| 判定一致性快照 | 改遍历骨架导致规则判定静默变化 | `RuleSupportParityTest` 的 digest 与基线不一致；改基线必须显式 `-Dparity.regenerate=true` 并随 diff 评审（CI 环境硬拒该开关） |
+| 覆盖率棘轮 | 覆盖率悄悄下降 | `jacoco:check` 低于约定水位直接失败；执行数据落 ASCII 目录，避免 JaCoCo 在中文路径下静默跳过 |
+| 复杂度 ratchet | 已记录函数变得更复杂 | `.ccn-baseline.json` 记录的 CCN 不得变差，超标要靠拆方法解决 |
+| 静态分析 + 豁免双向核对 | 告警被随手屏蔽、豁免登记与源码不一致 | `wc-java-lint check` 0 error；`ExemptionReviewTest` 双向核对源码标记与登记表 |
+| 文档⇄代码同源 | 版本号、覆盖率阈值、指标名、验证清单结构写错 | `DocNumericConsistencyTest` / `MetricsDocConsistencyTest` / `PostgresChecklistConsistencyTest` |
+| 归档数据可复算 | 报告数字被手改，或生成器改坏没重跑 | `pytest docs` 用原始数据重算并逐字比对 `summary.json` / `summary.md` |
+| 发布门禁 L0 | 组件被误带进生产发布包 | `scripts/release-gate/check-l0.sh` 检查依赖树、制品/镜像、生效配置、启动日志、线程/JMX、SBOM 六项；缺证据即失败 |
+
+### 缺陷不是「修了就算」，而是「修完留下回归证据」
+
+[2026-10-20 的全量质量扫描](docs/quality-scan-2026-10-20.md) 不是走过场：它当场找出
+CTE / MERGE 整体漏判、demo 无效场景名静默通过等 P0/P1 问题，并给出可复现证据。
+这些问题现在各自有具名回归：
+
+- CTE 漏判 → `CteTraversalTest`
+- MERGE 漏判 → `MergeTraversalTest`（含「WH001 不得误报 MERGE」）
+- PG `RETURNING *` 漏判 → `ReturningStarTest`
+- demo 场景名校验 → 拼错场景名会明确报错并列出合法值，不再静默跳过全部场景
+
+同类闭环也发生在版本演进中：
+
+- 0.8 系列两次发布失败不是「改到绿为止」，而是把偶发失败的用例改成确定性断言
+  （等价比较 / 不拉起消费者 / 测试线程同步执行），根因写进 CHANGELOG；
+- 0.8.3 把 Phase B 汇总改成「可由原始数据重算 + 逐字比对」，手改一个数字测试就红。
+
+### 真实库上验证过什么（以及没验证什么）
+
+Phase B 在 0.8.2 的产品代码上测量、随 0.8.3.0 归档（两者主代码逐字相同），
+在真实 MySQL 8.4 / PostgreSQL 16 上做了四类验证，原始数据全部入库、可复算：
+
+| 验证 | 结果 | 说明 |
+|---|---|---|
+| 故障注入（fail-open） | 16/16 通过 | 配置缺失/非法/热加载损坏、EXPLAIN 队列满、方言不支持、数据库报错、生产强制影子、审计目标不可达……每一种都只让审计自己降级，业务 SQL 正常返回 |
+| JDBC 语义契约 | 16/16 一致 | 结果集内容与元数据、批处理、事务回滚、生成键、异常 `SQLState` 等 8 项 × 2 个库，与无 Filter 基线逐项一致 |
+| 资源生命周期 | 10 次 init/destroy + 30s 稳态观察 | 线程 / MBean 回到基线，`destroy()` 未观察到残留 |
+| 性能 | 2ms RTT 饱和吞吐 −0.66% / −0.71% | Filter 固定成本 19–31µs/句；5% 盈亏平衡 RTT 约 0.4–0.6ms |
+
+Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 `de2c736` 上以干净工作区重跑，**`PASS_WITH_DEFECT`**：
+32/32 断言通过，30 例 clean / 2 例 degraded）：
+
+| 验证 | 结果 | 说明 |
+|---|---|---|
+| 安全日志 | 字面量 / CRLF / JMX 全 0 命中 | 修复了「解析失败日志原样打印 SQL」与「指纹/归因可注入 CRLF」两个问题（D-06）；生产日志管道未测 |
+| 病态 SQL | 业务 8/8 正常返回，上界已量化 | 但 269KB 的 `OR` 链让审计解析每次执行抛 `StackOverflowError`，靠 fail-open 保住业务（D-07，未关闭，R14 不能关） |
+| 多数据源 | 8/8 通过 | 计数隔离、销毁隔离、`dsId` 冲突告警降级；多副本共享状态未测 |
+| EXPLAIN 池 | 旁路峰值 6.25% | 池容量 16、负载停止后连接归零、0 错误 |
+| 高基数缓存 | 20,000 模板 / 上限 1,000 | 淘汰 19,004 次，堆增量约 1.38MiB；长跑稳定性未测 |
+| 依赖 CVE | Critical/High 0 | commons-lang3 的 1 条 MODERATE 已升级修复（D-08）；镜像/传递依赖未扫 |
+
+**没验证的也写在这里**，因为「质量有保证」不等于「什么都已验证」：
+
+- p99 有一项按预登记首轮判 FAIL（PostgreSQL 写路径 +22.4ms），复测不可复现、
+  基线自身出现同量级尖峰，登记为 D-04 未关闭；
+- 同机部署（RTT≈0）两组因基线漂移判废，没有吞吐结论；
+- 运行期测过 JDK 17（Phase B）与 JDK 21（Phase C），字节码目标仍是 Java 8；JDK 8 运行期未测；
+- Phase C 只完成了本地六项：**72 小时浸泡 / 并发扫描 / K8s/CFS / 止血演练 / 目标环境 p99 复测仍未执行**，
+  生产灰度条件不变；
+- 真实 MySQL 的 35 项验证清单仍未执行——Phase B 跑的是性能/故障/契约，
+  不替代那份清单里的优化器、权限、长稳与熔断项；这是「内部试用」与「生产验收」的分界线。
+
+完整口径见 [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md)、
+[Phase C 报告](docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md)
+与 [研发视角性能报告](docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md)。
+
+### 你可以自己复核
+
+不需要相信本文档的任何一句话，按下面命令复跑即可：
+
+```bash
+mvn -B -ntp verify                                          # 全量测试 + 覆盖率棘轮
+wc-java-lint check                                          # 静态分析，预期 0 error
+pytest docs -q                                              # Phase B/C 汇总可复算，预期 13 例
+V=$(cut -d. -f1-3 VERSION)
+java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端，退出码即结论
+```
+
+> 环境前置（JDK 21 构建、ASCII 覆盖率目录、`.java` 先 `git add` 等）见
+> [CONTRIBUTING.md](CONTRIBUTING.md) 与 [§7](#7-测试与构建)。
+
+### 质量结论
+
+- **可以放心做的**：在非生产环境接入试用；用 shadow 模式观察真实 SQL；用 demo / e2e 复现能力；按四步收敛逐步打开阻断。
+- **现在还不能承诺的**：生产灰度、生产真实阻断、真实 MySQL 上的性能与权限边界。
+- 一句话：**这个项目不是「功能跑通就交付」，而是「每条质量要求都有门禁、每个缺陷都有回归、每个结论都有原始数据」。**
+
 ## 文档导航
 
 | 文档 | 用途 |
 |---|---|
+| [工程质量报告](#工程质量报告) | **给试用方的质量证据索引**：门禁、测试、真实库验证与未验证边界 |
 | [试用指引-产品线](docs/试用指引-产品线-2026-10-25.md) | **要把本工具推给别的团队试用时从这里开始**：不接业务库先看效果、接入步骤、试用期盯什么、能验证/不能验证什么 |
 | [使用手册](docs/whaleaudit-使用手册.md) | 安装、接入、开关、治理、排障——**接入方从这里开始** |
 | [e2e-verify](e2e-verify/README.md) | **端到端验证程序**：真实 Druid 连接池 + 真实 SQL 跑一遍，退出码即结论（0 通过 / 1 不通过） |
@@ -187,7 +315,7 @@ druid.validation-query=SELECT 1
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.8.3</version>
+  <version>0.8.4</version>
 </dependency>
 ```
 
@@ -195,7 +323,7 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
 <!-- legacy-refs:end -->
 
 ### 环境与模块
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.28 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.28 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，7 场景可重放 harness，可本地一键重放）。
   - **Druid 版本要求：≥ 1.2.28**。1.2.25 的 `SQLDialect.of` 每次调用都重读方言与关键字资源（约 130µs/句），
     L2 兜底场景的「性能损耗 ≤5%」不成立；1.2.28 改为静态缓存后约 2µs/句。版本低于下限时
     `WhaleAuditFilter` 会在启动日志打印 WARN（不阻断连接池），见 `config.DruidVersionGuard`。
@@ -275,7 +403,7 @@ try {
 }
 ```
 
-完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 6 场景 harness）。
+完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 7 场景 harness）。
 
 ## 2. 覆盖范围矩阵（G2 措辞修正）
 
@@ -525,8 +653,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.8.3），而 VERSION 是四段式（0.8.3.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.8.3.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.8.4），而 VERSION 是四段式（0.8.4.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.8.4.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）

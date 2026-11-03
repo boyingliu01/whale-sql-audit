@@ -25,12 +25,14 @@ final class NfrDb {
 
     private final DruidDataSource dataSource;
     private final String dbType;
+    private final String dsId;
     private final boolean auditEnabled;
     private final Mode mode;
 
-    private NfrDb(DruidDataSource dataSource, String dbType, Mode mode) {
+    private NfrDb(DruidDataSource dataSource, String dbType, String dsId, Mode mode) {
         this.dataSource = dataSource;
         this.dbType = dbType;
+        this.dsId = dsId;
         this.mode = mode;
         this.auditEnabled = mode != Mode.BASELINE;
     }
@@ -65,7 +67,7 @@ final class NfrDb {
             ds.setConnectProperties(props);
         }
         ds.init();
-        return new NfrDb(ds, dbType, mode);
+        return new NfrDb(ds, dbType, options.get("ds-id", "nfr"), mode);
     }
 
     private static Properties auditProperties(NfrOptions options, String dbType, Mode mode) {
@@ -75,9 +77,12 @@ final class NfrDb {
         // L2 与 prod 的强制 shadow 对齐；A 必须显式关掉 shadow 才可能阻断（三条件之一）
         props.setProperty("whale.audit.shadow", mode == Mode.L2 ? "true" : "false");
         props.setProperty("whale.audit.dbtype", dbType);
-        props.setProperty("whale.audit.dataSourceId", "nfr");
+        props.setProperty("whale.audit.dataSourceId", options.get("ds-id", "nfr"));
         props.setProperty("whale.audit.rule.WH001.level", "error");
         props.setProperty("whale.audit.rule.WH002.level", "error");
+        if (options.has("cache-max")) {
+            props.setProperty("whale.audit.cacheMaxEntries", options.get("cache-max", "10000"));
+        }
         props.setProperty("whale.audit.explain.enabled",
                 options.get("explain", "false"));
         props.setProperty("whale.audit.explain.sample-threshold",
@@ -104,6 +109,10 @@ final class NfrDb {
         return dbType;
     }
 
+    String dataSourceId() {
+        return dsId;
+    }
+
     boolean auditEnabled() {
         return auditEnabled;
     }
@@ -118,6 +127,10 @@ final class NfrDb {
 
     int poolingCount() {
         return dataSource.getPoolingCount();
+    }
+
+    int maxActive() {
+        return dataSource.getMaxActive();
     }
 
     String databaseVersion() {

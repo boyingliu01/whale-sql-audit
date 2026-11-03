@@ -1,5 +1,4 @@
-# whaleAudit 架构分层约束（Gate 6 架构合规声明）
-# 后续可接 ArchUnit（src/test/java/architecture）做编译期强制，当前为文档化声明。
+# whaleAudit 架构分层约束（由 ArchitectureConstraintTest 强制执行：越层依赖 / 未归层包 / 空转层 / 层图环 / api 叶子 / 声明自洽）
 layers:
   - name: api          # 纯 SPI 契约层：不依赖任何其他层，不依赖 Spring
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/**"]

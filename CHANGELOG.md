@@ -5,6 +5,67 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [0.8.4.0] - 2026-11-03
+
+> **本版本包含两处安全修复（D-06 / D-08）与 Phase C 本地六项证据**。产品行为只在
+> 日志输出与依赖版本上变化，不改变 SQL 判定与阻断语义。
+
+### 安全：日志不再输出原始 SQL 字面量，统一压平控制字符（D-06，P1）
+
+- **解析失败日志**不再原样打印 SQL：`sample` 保留结构、把字符串/数字字面量掩码为 `?`、
+  压平 `\r`/`\n` 并截断到 200 字符。此前 `reportParseFailure` 直接输出整条 SQL，
+  会把手机号、证件号等字面量写进日志。
+- **违规日志**的指纹、表名、描述、计划证据与 `attribution` 统一压平控制字符，封堵通过
+  引号标识符注入伪造日志行（`\r\nwhaleAudit violation | ...`）的路径；解析失败日志的
+  `reason` 同样压平。控制字符口径补齐 C1（含 NEL）与 Unicode 行/段分隔符 U+2028/U+2029。
+- **样本扫描有界**：解析失败样本只扫描前 4096 字符（输出仍截断到 200），避免超长残缺
+  SQL 在持锁路径上被全量扫描；数字掩码补上指数与十六进制形态，并掩码 PostgreSQL
+  dollar-quoted 字面量（`$tag$…$tag$` / `$$…$$`，含未闭合时吞到样本末尾）。
+- **方言未知时 fail-closed**：引号内出现反斜杠即截断样本（MySQL 视其为转义、PostgreSQL
+  标准字符串不是，两种解释都可能让文本逃出引号），dollar-quote 标签不设长度上限——
+  超长标签同样是可构造的「字面量外壳」。
+- 新增 17 个回归单测（字面量掩码、CRLF/Unicode 分隔符压平、长 SQL 截断与扫描上界、
+  dollar-quote 掩码与位置参数不误判、反斜杠歧义 fail-closed、超长 dollar 标签，
+  指纹/描述/计划证据/归因/解析原因压平），e2e 基线因指纹压平同步刷新。
+- e2e 报告横幅分隔线前移一格：基线要入版本库，而行首连续等号会被仓库文件卫生检查
+  误判为未解决的合并冲突标记；报告内容与判定不变。
+
+### 安全：升级 commons-lang3 3.12.0 → 3.18.0（D-08，P2）
+
+- OSV 扫描（`GHSA-j288-q9x7-2f5v` / `CVE-2025-48924`，MODERATE）在 3.12.0 命中，
+  `ClassUtils.getClass` 可被超长输入触发 `StackOverflowError`；升级后复扫 0 条。
+- 兼容性：3.18.0 的 OSGi `Require-Capability` 仍为 `JavaSE 1.8`，运行期 Java 下限与
+  Java 8 字节码目标都不变；本仓库只使用 `Pair` 等稳定 API，无 API 迁移。
+- 运行时依赖仍只有 Druid 1.2.28、commons-lang3 3.18.0、slf4j-api 1.7.36。
+
+### 新增：Phase C 本地六项证据与报告
+
+- 在真实 MySQL 8.4.13 / PostgreSQL 16.15 上完成安全日志、病态 SQL、多数据源、
+  EXPLAIN 池、高基数缓存、依赖 CVE 六项：**32/32 断言通过**，10 个证据文件同一制品
+  SHA-256（`a8229b0c…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
+  （两库的 `SEC-DOS/long-or`），`summary.json` 的 `cases.cleanPassed=30`、
+  `cases.allClean=false`、`openDefects=[D-07]` 是机器可读口径。
+- 证据在代码提交 `de2c736` 的干净工作区上采集（`gitDirty=false`），制品 SHA-256 直接
+  对应该提交，无需源码补丁（`sourceBound=false`）；`de2c736` 包含在 `v0.8.4.0` 标签内。
+  `de2c736` 收紧了基准探针：EXPLAIN 采样基线移到预热之后（否则正控制可被预热满足），
+  DoS 用例级与顶层输出 `degraded` 标记；源码变更后 10 个探针与汇总整批重采。
+- 补 D-06 修复前/后同探针 A/B 日志（`d06-probe/`）与全量回归日志
+  （`verification-tests.log`：core 1,595 / demo 17 / e2e 53，共 1,665 例，0 失败）。
+- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.8，Delphi 复审证据见报告 §10；Round 1 的 5 类阻断项已逐项回应）；原始数据与 `summary.json` / `summary.md`
+  归档在 `docs/nfr/data/phase-c/2026-11-03/`；复现步骤写临时目录并与归档比对，不覆盖归档。
+- 新增 `analyze-phase-c.py` 与 `analyze-phase-c_test.py`：汇总可由原始数据重算，
+  pytest 逐字比对归档版本（`pytest docs` 现为 13 项）。
+- 基准工具修正：EXPLAIN 池占比分母改为池容量、避免计划缓存压成一次 EXPLAIN、
+  归零改为轮询；DoS 探针挂 logback appender 记录审计器内部异常；多数据源计数改为增量。
+
+### 已知缺口（未做即不宣称）
+
+- **D-07（P1，未关闭）**：20,000 个 `OR` 项（268,931 字节）使审计解析每次执行都抛
+  `StackOverflowError`；fail-open 保住业务，但该 SQL 进入审计盲区并按次写 WARN，
+  代码中无显式长度/深度上限。
+- 72h 浸泡、并发扫描、K8s/CFS、止血演练、目标环境 p99 复测（D-04）仍未执行；
+  生产灰度条件不变。
+
 ## [0.8.3.0] - 2026-11-03
 
 > **本版本无产品行为变更**：`whaleaudit-core` 的主代码与 0.8.2.0 逐字相同（只随版本号文件改

@@ -164,6 +164,206 @@ class ViolationReporterTest {
         }
     }
 
+    // ---------- SEC：解析失败样本不得泄漏字面量/CRLF ----------
+
+    @Test
+    void parseFailureSampleMasksStringAndNumberLiterals() {
+        String sql = "SELEC 'CANARY_LEAK_7f3a' FORM nfr_orders "
+                + "WEHRE customer_id = 13800138000 AND amount > 12.50";
+        String sample = ViolationReporter.sanitizeSample(sql);
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(sample).doesNotContain("13800138000");
+        assertThat(sample).doesNotContain("12.50");
+        // 结构保留：解析失败排查依赖语句形状，不只是「抹干净」
+        assertThat(sample).contains("SELEC").contains("FORM").contains("nfr_orders").contains("WEHRE");
+    }
+
+    @Test
+    void parseFailureSampleFlattensCrlfAndDropsForgedLine() {
+        String forged = "whaleAudit violation | ruleId=WH999 | forged";
+        String sample = ViolationReporter.sanitizeSample("SELEC '" + forged + "' FORM t ((((");
+
+        assertThat(sample).doesNotContain("\r").doesNotContain("\n");
+        assertThat(sample).doesNotContain("WH999");
+    }
+
+    @Test
+    void parseFailureLogCarriesSanitizedSample() {
+        assertThat(reporter.reportParseFailure(
+                "SELEC 'CANARY_LEAK_7f3a' FORM t WEHRE phone = 13800138000 ((((", "ParserException")).isTrue();
+
+        String message = parseAppender.list.get(0).getFormattedMessage();
+        assertThat(message).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(message).doesNotContain("13800138000");
+    }
+
+    @Test
+    void parseFailureSampleTruncatesLongSql() {
+        StringBuilder sql = new StringBuilder("SELECT ");
+        for (int i = 0; i < 500; i++) {
+            sql.append("col").append(i).append(',');
+        }
+        String sample = ViolationReporter.sanitizeSample(sql.toString());
+
+        assertThat(sample.length()).isLessThanOrEqualTo(203); // 200 + "..."
+        assertThat(sample).endsWith("...");
+    }
+
+    @Test
+    void violationLogFlattensCrlfFromIdentifier() {
+        String fingerprint = "SELECT *\nFROM `t\r\nwhaleAudit violation | ruleId=WH999 | forged`";
+        assertThat(reporter.report(violation("WH002", fingerprint))).isTrue();
+
+        String message = violationAppender.list.get(0).getFormattedMessage();
+        assertThat(message).doesNotContain("\r").doesNotContain("\n");
+    }
+
+    @Test
+    void violationLogFlattensCrlfFromDescription() {
+        Violation v = Violation.builder()
+                .ruleId("WH002")
+                .level(ViolationLevel.WARN)
+                .sqlFingerprint("fp-desc")
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("裸 SELECT *\r\nwhaleAudit violation | ruleId=WH999 | forged")
+                .build();
+
+        assertThat(reporter.report(v)).isTrue();
+
+        String message = violationAppender.list.get(0).getFormattedMessage();
+        assertThat(message).doesNotContain("\r").doesNotContain("\n");
+        assertThat(message).contains("| ruleId=WH999 | forged");
+    }
+
+    @Test
+    void downgradedViolationFlattensCrlfFromPlanEvidence() {
+        Violation v = Violation.builder()
+                .ruleId("WH006")
+                .level(ViolationLevel.INFO)
+                .sqlFingerprint("fp-plan")
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("降级")
+                .planEvidence("accessType=index\r\nwhaleAudit violation | ruleId=WH999 | forged")
+                .build();
+
+        assertThat(reporter.report(v)).isTrue();
+
+        String message = violationAppender.list.get(0).getFormattedMessage();
+        assertThat(message).doesNotContain("\r").doesNotContain("\n");
+        assertThat(message).contains("| ruleId=WH999 | forged");
+    }
+
+    @Test
+    void parseFailureLogFlattensCrlfFromReason() {
+        assertThat(reporter.reportParseFailure(
+                "SELEC t FORM t ((((", "ParserException\r\nwhaleAudit violation | forged")).isTrue();
+
+        String message = parseAppender.list.get(0).getFormattedMessage();
+        assertThat(message).doesNotContain("\r").doesNotContain("\n");
+        assertThat(message).contains("whaleAudit violation | forged");
+    }
+
+    @Test
+    void violationLogFlattensUnicodeLineSeparators() {
+        String lineSeparator = String.valueOf((char) 0x2028);
+        String paragraphSeparator = String.valueOf((char) 0x2029);
+        String nextLine = String.valueOf((char) 0x0085);
+        String forged = "fp" + lineSeparator + "whaleAudit violation | ruleId=WH999"
+                + paragraphSeparator + "forged";
+        Violation v = Violation.builder()
+                .ruleId("WH002")
+                .level(ViolationLevel.WARN)
+                .sqlFingerprint(forged)
+                .dbType("mysql")
+                .tables(Collections.singletonList("t"))
+                .violationDesc("desc" + nextLine + "forged")
+                .build();
+
+        assertThat(reporter.report(v)).isTrue();
+
+        String message = violationAppender.list.get(0).getFormattedMessage();
+        assertThat(message).doesNotContain(lineSeparator).doesNotContain(paragraphSeparator)
+                .doesNotContain(nextLine);
+    }
+
+    @Test
+    void parseFailureSampleMasksExponentAndHexLiterals() {
+        String sample = ViolationReporter.sanitizeSample(
+                "SELEC FROM t WEHRE a = 1e10 AND b = 0x1F AND c = 1.5E-3");
+
+        assertThat(sample).doesNotContain("1e10");
+        assertThat(sample).doesNotContain("x1F");
+        assertThat(sample).doesNotContain("5E-3");
+        assertThat(sample).contains("a = ?").contains("b = ?").contains("c = ?");
+    }
+
+    @Test
+    void parseFailureSampleMasksDollarQuotedLiterals() {
+        String sample = ViolationReporter.sanitizeSample(
+                "SELEC $tag$CANARY_LEAK_7f3a$tag$ FORM t WEHRE a = $$secret$$");
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a").doesNotContain("secret");
+        assertThat(sample).contains("$tag$?$tag$").contains("$$?$$");
+    }
+
+    @Test
+    void parseFailureSampleSwallowsUnterminatedDollarQuote() {
+        String sample = ViolationReporter.sanitizeSample("SELEC $q$CANARY_LEAK_7f3a FORM t");
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(sample).isEqualTo("SELEC $q$?");
+    }
+
+    @Test
+    void parseFailureSampleFailsClosedOnAmbiguousBackslash() {
+        // PG 标准字符串里反斜杠不是转义符：'C:\' 在反斜杠转义模型下会吞掉收尾引号，
+        // 让后面的 CANARY 落到引号外。方言未知时必须整体截断。
+        String postgres = ViolationReporter.sanitizeSample("SELEC 'C:\\' , 'CANARY_LEAK_7f3a' FORM t");
+        String mysql = ViolationReporter.sanitizeSample("SELEC 'a\\'CANARY_LEAK_7f3a' FORM t");
+
+        assertThat(postgres).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(mysql).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(postgres).startsWith("SELEC '?");
+    }
+
+    @Test
+    void parseFailureSampleMasksOverlongDollarTag() {
+        StringBuilder tagBuilder = new StringBuilder("$");
+        for (int i = 0; i < 70; i++) {
+            tagBuilder.append('a');
+        }
+        String tag = tagBuilder.append('$').toString();
+        String sample = ViolationReporter.sanitizeSample(
+                "SELEC " + tag + "CANARY_LEAK_7f3a" + tag + " FORM t");
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(sample).contains(tag + "?" + tag);
+    }
+
+    @Test
+    void parseFailureSampleLeavesPositionalParameterAndDollarIdentifier() {
+        String sample = ViolationReporter.sanitizeSample("SELEC a$b FROM t WEHRE id = $1");
+
+        assertThat(sample).contains("a$b").contains("$1");
+    }
+
+    @Test
+    void parseFailureSampleScansOnlyBoundedPrefix() {
+        // 超长字符串字面量：只扫描前 4096 字符，未闭合引号吞到扫描边界，输出仍是脱敏的
+        StringBuilder sql = new StringBuilder("SELEC '");
+        for (int i = 0; i < 10_000; i++) {
+            sql.append('x');
+        }
+        sql.append("' FORM t");
+
+        String sample = ViolationReporter.sanitizeSample(sql.toString());
+
+        assertThat(sample).isEqualTo("SELEC '?'");
+    }
+
     // ---------- F2：窗口表有界（容量上限 + 惰性清理 + 淘汰计数） ----------
 
     @Test
@@ -240,6 +440,17 @@ class ViolationReporterTest {
                         + "| fingerprint=\"fp-plain\" | dbType=mysql | tables=[t] "
                         + "| desc=\"裸 SELECT *\" | suppressedBefore=0");
         assertThat(msg).doesNotContain("attribution");
+    }
+
+    @Test
+    void violationLogFlattensCrlfFromAttribution() {
+        String forged = "com.x.Dao#find\r\nwhaleAudit violation | ruleId=WH999 | forged";
+        reporter.report(attributedViolation(forged));
+
+        String message = violationAppender.list.get(0).getFormattedMessage();
+
+        assertThat(message).doesNotContain("\r").doesNotContain("\n");
+        assertThat(message).contains("| ruleId=WH999 | forged");
     }
 
     @Test

@@ -1,0 +1,29 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "confidence": 7,
+  "critical_issues": [
+    "FC-01: 证据绑定的是未提交工作区二进制 SHA，commit 17eb376 且 gitDirty=true，无法证明可复现源码或可发布制品；签署前必须提交/归档补丁并重新生成证据，或明确标记为不可发布。",
+    "FC-02: D-07 未关闭且 long-or 每次触发 StackOverflowError 与 WARN 放大，报告虽不关闭 R14，但作为试用依据缺少可执行准入限制、日志限流/告警抑制、禁用/回退路径和风险告知模板。"
+  ],
+  "major_concerns": [
+    "FC-03: summary.json 将 SEC-DOS 记为 PASS 且 allPassed=true，同时 auditInternalErrors=12，机器可读字段缺少风险开放标记，易被自动化误读为病态 SQL 防护完成。",
+    "FC-04: commons-lang3 升级到 3.18.0 与 logback scope 变更影响运行时依赖，但报告未提供 Java 单测/集成回归、依赖锁定或 SBOM 更新，修复兼容性证据不足。",
+    "FC-05: 复现命令直接覆盖 docs/nfr/data/phase-c/2026-11-03 原始证据，存在破坏归档证据的风险；应改为临时目录输出并比对，或提供只读复算流程。",
+    "FC-06: 环境指纹未包含 Docker 镜像 digest、JDBC 驱动版本、Maven 依赖锁/构建镜像，且构建命令使用 -DskipTests，完整可复现性不足。"
+  ],
+  "minor_concerns": [
+    "FC-07: A-EXPLAIN-POOL 6.25% 基于 2ms 采样峰值，报告已声明非平均，但缺少采样误差或置信区间说明。",
+    "FC-08: D-06 修复前原始失败证据未归档，报告已披露；若评审要求失败态证据，需回放旧版本并补充归档。",
+    "FC-09: 多数据源只验证 3 个数据源和降级告警，未验证 Spring 上下文销毁顺序及 dsId 冲突后审计业务可用性，可作为后续补测项。"
+  ],
+  "summary": "报告数字与 summary.json 基本自洽，32/32 用例可分解核对，SEC-DOS 与 SEC-CVE 未越权关闭 R14/R15，L0/研发测试试用边界也较清楚。但证据来自未提交工作区，D-07 缺少可执行的试用准入、缓解和回退路径，依赖修复与复现流程仍有可复现性缺口，建议修订后再签署。",
+  "expert_id": "C",
+  "expert_role": "feasibility",
+  "model_used": "whalecloud/local-qwen3.8-27b",
+  "requested_model": "local-qwen3.8-27b",
+  "resolved_model": "qwen3.8-flash",
+  "channel": "external",
+  "round": 1,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}
