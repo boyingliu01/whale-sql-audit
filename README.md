@@ -179,8 +179,8 @@ druid.validation-query=SELECT 1
 | 维度 | 结果 | 权威来源（可复跑） |
 |---|---|---|
 | 构建 | BUILD SUCCESS | `mvn -B -ntp verify` |
-| 测试 | 1663 例（core 1593，其中 3 例 PG 真库 profile 跳过；demo 17；e2e 53），无失败 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md)、surefire 报告 |
-| 覆盖率 | core 行 94.17% / 分支 84.72%；demo 行 91.96% / 分支 63.07% | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
+| 测试 | 1665 例（core 1595，其中 3 例 PG 真库 profile 跳过；demo 17；e2e 53），无失败 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md)、surefire 报告 |
+| 覆盖率 | core 行 94.21% / 分支 84.83%；demo 行 91.96% / 分支 63.07% | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
 | 覆盖率棘轮 | core / demo 均高于 `pom.xml` 约定水位，不达标构建失败 | `pom.xml`、`DocNumericConsistencyTest` |
 | 静态分析 | `wc-java-lint check` 0 error；Semgrep blocking 0 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md) |
 | 证据可复算 | `pytest docs` 13 例通过（Phase B 4 + Phase C 9），覆盖 94.48%（Phase B 95% / Phase C 92%；干净证据不再走补丁分支） | `pyproject.toml`、`docs/nfr/data/phase-b/`、`docs/nfr/data/phase-c/` |
@@ -235,7 +235,7 @@ Phase B 在 0.8.2 的产品代码上测量、随 0.8.3.0 归档（两者主代�
 | 资源生命周期 | 10 次 init/destroy + 30s 稳态观察 | 线程 / MBean 回到基线，`destroy()` 未观察到残留 |
 | 性能 | 2ms RTT 饱和吞吐 −0.66% / −0.71% | Filter 固定成本 19–31µs/句；5% 盈亏平衡 RTT 约 0.4–0.6ms |
 
-Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 `dfe5d26` 上以干净工作区重跑，**`PASS_WITH_DEFECT`**：
+Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 `91c7b63` 上以干净工作区重跑，**`PASS_WITH_DEFECT`**：
 32/32 断言通过，30 例 clean / 2 例 degraded）：
 
 | 验证 | 结果 | 说明 |
