@@ -1,25 +1,25 @@
 # Phase C 汇总（本地六项）
 
-生成时间：2026-11-03T08:15:26.144090+00:00
+生成时间：2026-11-03T12:35:44.138777+00:00
 
-被测制品 SHA-256：36c874e82eae82fc7376fb2a4a287d8fcc20f015d585ccf99e8c6a69464baf5a（10 个证据文件，同源）
+被测制品 SHA-256：e27b1e2e03e718850f7e8c98ac96d2b35cabe37f0de85f23e2f7ad67c843ed95（10 个证据文件，同源）
 
 总体状态：**PASS_WITH_DEFECT**（32/32 断言通过，clean 30，degraded 2：SEC-DOS/long-or@mysql、SEC-DOS/long-or@postgresql）
 
 开放缺陷：D-07（P1，SEC-DOS/long-or，审计解析 StackOverflowError（fail-open），该 SQL 进入审计盲区；R14 不得关闭）
 
-源码绑定：commit `17eb37636ca8ebcce5bbdff12d19a81b217fbc15` + `source-snapshot.patch`（SHA-256 `b91a2124c34b2ad78da641856f82390ccb96ee987431ee300dea3e2b5d7055dd`，已绑定=是；范围：source-patch-applies-to-commit; artifact SHA identifies the exact jar, not a bit-for-bit rebuild）
+源码绑定：commit `538b8240d962721fa7271f6f12a8d95a1ef486a2`（干净工作区，`gitDirty=false`；制品 SHA-256 直接对应此提交）
 
 | 预算 | 判定 | 关键实测 |
 |---|---|---|
 | SEC-LITERAL-LEAK | PASS | 4 例，失败 0 |
 | SEC-CRLF | PASS | 6 例，失败 0 |
 | SEC-JMX | PASS | 2 例；offenders=0 |
-| SEC-DOS | PASS | 8 例；最大耗时增量 22.7039 ms；最大堆增量 370520 B；审计内部异常 12 次 |
+| SEC-DOS | PASS | 8 例；最大耗时增量 17.2945 ms；最大堆增量 370520 B；审计内部异常 12 次 |
 | SEC-CVE | PASS | 扫描 3 个运行时依赖；修复前 1 条（MODERATE）；复扫 0 条；Critical/High 0 |
 | MULTIDS（R01/R13） | PASS | 8 例，失败 0 |
 | A-EXPLAIN-POOL | PASS | 2 例；最大旁路占比 0.0625；池容量 16；负载后空闲 0 |
-| R04-CARDINALITY | PASS | 2 例；模板 20000；上限 1000；最大淘汰 19004；最大堆增量 1928224 B |
+| R04-CARDINALITY | PASS | 2 例；模板 20000；上限 1000；最大淘汰 19004；最大堆增量 1925576 B |
 
 ## 用例明细
 

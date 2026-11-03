@@ -366,6 +366,10 @@ def fmt(value, pattern="%s"):
 
 
 def source_line(source):
+    if not source["sourceBound"]:
+        return "源码绑定：commit `{}`（干净工作区，`gitDirty=false`；制品 SHA-256 直接对应此提交）".format(
+            source["commit"]
+        )
     return "源码绑定：commit `{}` + `{}`（SHA-256 `{}`，已绑定={}；范围：{}）".format(
         source["commit"],
         source["patch"],
