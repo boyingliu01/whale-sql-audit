@@ -75,18 +75,28 @@
 
 ## 五、远端同步状态
 
-`origin`（GitHub）已同步。**`rdc`（研发云 gitea）当前未在本机配置**：
-`.git/config` 里只有 `origin` 一个远端，历史文档中的 `rdc` 地址没有留档，
-且 `docs/quality-scan-2026-10-20.md` 的 S-04 记录过推送凭证缺失（`git credential fill` 空返回）。
-所以"双远端已同步"的说法从本节移除，直到 `rdc` 重新配好并实际推成功为止——
-按下面的判据核对，不要只看命令返回值。
+`origin`（GitHub）与 `rdc`（研发云 gitea，`https://git-nj.iwhalecloud.com/codecompetition8md-psg/whale-sql-audit.git`）均已同步：
+`main` = `17af2ee`，本地 21 个 tag 在远端全部存在。判断依据是 `git ls-remote` 返回的 commit，
+不是推送退出码。
+
+内网 gitea 的三条现场约束（都在 2026-11-03 实测过）：
+
+- **凭据**：写在 Windows 凭据管理器（target `git:https://git-nj.iwhalecloud.com`）。
+  GCM 需要 `credential.https://git-nj.iwhalecloud.com.provider=generic`，否则它探测服务商失败、
+  每次认证都弹窗，即使凭据已存在。读操作（`ls-remote`）匿名即可，写操作才要凭据。
+- **服务端 pre-receive 会按仓库生命周期拦截分支**：纯代码仓库的内部预研到期时，
+  `main` 被拒并返回 `Validate Failed: …预研结束日期已到期`；同一时刻 `refs/tags/*` 被该 hook
+  跳过、可正常推送。这不是权限问题，改客户端配置无效，只能找团队 CMO 延期或转仓库类型
+  （2026-11-03 已延期至 2026-12-31）。
+- **认证弹窗的排查顺序**：先看 `cmdkey //list | grep git:https`（Git Bash 里必须写 `//list`，
+  `/list` 会被当成路径改写，命令报语法错、看起来像"没有任何条目"）。
 
 > 历史教训：rdc 曾落后 19 个提交（0.4.0.0~0.4.2.0 三个版本未推），原因是推送时
 > 内网凭据过期。**推送 rdc 后要核对，别只看命令返回值**：曾有推送实际成功、
 > 但 `git push` 因传输结束后读响应报 `SSL unexpected eof` 而返回非 0 的情况。
 > 判断真实状态用 `git ls-remote rdc main refs/tags/<tag>`，而不是退出码。
-> rdc 推送偶发 `Authentication failed`（凭据缓存重读），**直接重试即可成功**，
-> 不要当成权限问题去改配置。
+> rdc 推送报 `Failed to authenticate user` 时，**先确认凭据是否真的落盘**（见上），
+> 不要先怀疑权限；凭据已在却仍失败，再原样重试一次。
 
 > **tag 要打在文档修正之后**：`v0.4.3.0` 初次创建时指向 `1df1fa2`，而该提交里的
 > README/手册仍含「`$(cat VERSION).jar` 拼不出真实 jar 名」的错误命令——
