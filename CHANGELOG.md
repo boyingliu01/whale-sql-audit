@@ -21,8 +21,11 @@ All notable changes to whaleAudit will be documented in this file.
 - **样本扫描有界**：解析失败样本只扫描前 4096 字符（输出仍截断到 200），避免超长残缺
   SQL 在持锁路径上被全量扫描；数字掩码补上指数与十六进制形态，并掩码 PostgreSQL
   dollar-quoted 字面量（`$tag$…$tag$` / `$$…$$`，含未闭合时吞到样本末尾）。
-- 新增 15 个回归单测（字面量掩码、CRLF/Unicode 分隔符压平、长 SQL 截断与扫描上界、
-  dollar-quote 掩码与位置参数不误判、
+- **方言未知时 fail-closed**：引号内出现反斜杠即截断样本（MySQL 视其为转义、PostgreSQL
+  标准字符串不是，两种解释都可能让文本逃出引号），dollar-quote 标签不设长度上限——
+  超长标签同样是可构造的「字面量外壳」。
+- 新增 17 个回归单测（字面量掩码、CRLF/Unicode 分隔符压平、长 SQL 截断与扫描上界、
+  dollar-quote 掩码与位置参数不误判、反斜杠歧义 fail-closed、超长 dollar 标签，
   指纹/描述/计划证据/归因/解析原因压平），e2e 基线因指纹压平同步刷新。
 - e2e 报告横幅分隔线前移一格：基线要入版本库，而行首连续等号会被仓库文件卫生检查
   误判为未解决的合并冲突标记；报告内容与判定不变。
@@ -39,14 +42,14 @@ All notable changes to whaleAudit will be documented in this file.
 
 - 在真实 MySQL 8.4.13 / PostgreSQL 16.15 上完成安全日志、病态 SQL、多数据源、
   EXPLAIN 池、高基数缓存、依赖 CVE 六项：**32/32 断言通过**，10 个证据文件同一制品
-  SHA-256（`96910b91…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
+  SHA-256（`e21b96c8…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
   （两库的 `SEC-DOS/long-or`），`summary.json` 的 `cases.cleanPassed=30`、
   `cases.allClean=false`、`openDefects=[D-07]` 是机器可读口径。
-- 证据在代码提交 `dfe5d26` 的干净工作区上采集（`gitDirty=false`），制品 SHA-256 直接
-  对应该提交，无需源码补丁（`sourceBound=false`）；`dfe5d26` 包含在 `v0.8.4.0` 标签内。
+- 证据在代码提交 `91c7b63` 的干净工作区上采集（`gitDirty=false`），制品 SHA-256 直接
+  对应该提交，无需源码补丁（`sourceBound=false`）；`91c7b63` 包含在 `v0.8.4.0` 标签内。
 - 补 D-06 修复前/后同探针 A/B 日志（`d06-probe/`）与全量回归日志
-  （`verification-tests.log`：core 1,593 / demo 17 / e2e 53，共 1,663 例，0 失败）。
-- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.6，Delphi 复审证据见报告 §10；Round 1 的 5 类阻断项已逐项回应）；原始数据与 `summary.json` / `summary.md`
+  （`verification-tests.log`：core 1,595 / demo 17 / e2e 53，共 1,665 例，0 失败）。
+- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.7，Delphi 复审证据见报告 §10；Round 1 的 5 类阻断项已逐项回应）；原始数据与 `summary.json` / `summary.md`
   归档在 `docs/nfr/data/phase-c/2026-11-03/`；复现步骤写临时目录并与归档比对，不覆盖归档。
 - 新增 `analyze-phase-c.py` 与 `analyze-phase-c_test.py`：汇总可由原始数据重算，
   pytest 逐字比对归档版本（`pytest docs` 现为 13 项）。
