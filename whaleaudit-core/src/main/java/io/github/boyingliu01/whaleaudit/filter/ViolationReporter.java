@@ -90,9 +90,6 @@ public class ViolationReporter {
      */
     private static final int SAMPLE_SCAN_MAX = 4096;
 
-    /** dollar-quote 标签的最大长度（PG 实务中远小于此，限制扫描避免长串误判） */
-    private static final int DOLLAR_TAG_MAX_LEN = 64;
-
     /** 窗口表默认容量上限（防指纹基数爆炸时无界增长） */
     public static final int DEFAULT_MAX_WINDOWS = 5000;
 
@@ -138,7 +135,7 @@ public class ViolationReporter {
      *
      * @return true=实际输出日志（首见或窗口过期后的新首条）；false=窗口内被限流抑制
      */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "指纹/表名/描述/计划证据/归因输出前经 flattenControls 压平控制字符；SpotBugs 无法跟踪该方法的数据流")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "唯一可能携带 SQL 文本的参数是 fingerprint/tables/desc/attribution/planEvidence，均在 logViolation 内先经 flattenControls；ruleId/level/dbType/suppressedBefore 来自内部常量与枚举，不来自输入。SpotBugs 无法跟踪该方法的数据流")
     public synchronized boolean report(Violation v) {
         String key = v.getRuleId() + '|' + v.getDbType() + '|' + v.getSqlFingerprint();
         Window prev = windows.get(key);
@@ -296,8 +293,13 @@ public class ViolationReporter {
     private static int appendSanitized(String sql, int i, StringBuilder out) {
         char c = sql.charAt(i);
         if (c == '\'' || c == '"') {
-            out.append(c).append('?').append(c);
-            return skipQuoted(sql, i, c);
+            int end = skipQuoted(sql, i, c);
+            out.append(c).append('?');
+            if (end < 0) {
+                return sql.length();
+            }
+            out.append(c);
+            return end;
         }
         if (isDollarQuoteStart(sql, i)) {
             int afterTag = dollarTagEnd(sql, i);
@@ -340,11 +342,12 @@ public class ViolationReporter {
         if (i >= sql.length() || !isTagStart(sql.charAt(i))) {
             return -1;
         }
-        int limit = Math.min(sql.length(), start + DOLLAR_TAG_MAX_LEN + 2);
-        while (i < limit && isTagChar(sql.charAt(i))) {
+        // 不设标签长度上限：PG 自身限制标签为 63 字符，但这里面对的是已被判为解析失败的
+        // 样本，超长标签同样可能是攻击者构造的「字面量外壳」，截断识别就会把内容原样带出。
+        while (i < sql.length() && isTagChar(sql.charAt(i))) {
             i++;
         }
-        return i < limit && sql.charAt(i) == '$' ? i + 1 : -1;
+        return i < sql.length() && sql.charAt(i) == '$' ? i + 1 : -1;
     }
 
     /** 把 dollar-quoted 内容压成 {@code $tag$?$tag$}；未闭合时吞到样本末尾。 */
@@ -378,8 +381,11 @@ public class ViolationReporter {
         int i = start + 1;
         while (i < sql.length()) {
             char c = sql.charAt(i);
-            if (c == '\\' && i + 1 < sql.length()) {
-                i += 2;
+            if (c == '\\') {
+                // 反斜杠在 MySQL 是转义、在 PostgreSQL 标准字符串里是普通字符；
+                // 解析失败时方言未知，两种解释都会让后续文本可能逃出引号。
+                // 无法判断真实边界时 fail-closed：截断到样本末尾，宁可少留结构也不泄漏字面量。
+                return -1;
             } else if (c == quote) {
                 if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
                     i += 2; // 成对引号是转义，不结束字面量

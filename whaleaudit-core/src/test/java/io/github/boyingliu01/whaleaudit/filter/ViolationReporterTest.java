@@ -318,6 +318,32 @@ class ViolationReporterTest {
     }
 
     @Test
+    void parseFailureSampleFailsClosedOnAmbiguousBackslash() {
+        // PG 标准字符串里反斜杠不是转义符：'C:\' 在反斜杠转义模型下会吞掉收尾引号，
+        // 让后面的 CANARY 落到引号外。方言未知时必须整体截断。
+        String postgres = ViolationReporter.sanitizeSample("SELEC 'C:\\' , 'CANARY_LEAK_7f3a' FORM t");
+        String mysql = ViolationReporter.sanitizeSample("SELEC 'a\\'CANARY_LEAK_7f3a' FORM t");
+
+        assertThat(postgres).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(mysql).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(postgres).startsWith("SELEC '?");
+    }
+
+    @Test
+    void parseFailureSampleMasksOverlongDollarTag() {
+        StringBuilder tagBuilder = new StringBuilder("$");
+        for (int i = 0; i < 70; i++) {
+            tagBuilder.append('a');
+        }
+        String tag = tagBuilder.append('$').toString();
+        String sample = ViolationReporter.sanitizeSample(
+                "SELEC " + tag + "CANARY_LEAK_7f3a" + tag + " FORM t");
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(sample).contains(tag + "?" + tag);
+    }
+
+    @Test
     void parseFailureSampleLeavesPositionalParameterAndDollarIdentifier() {
         String sample = ViolationReporter.sanitizeSample("SELEC a$b FROM t WEHRE id = $1");
 

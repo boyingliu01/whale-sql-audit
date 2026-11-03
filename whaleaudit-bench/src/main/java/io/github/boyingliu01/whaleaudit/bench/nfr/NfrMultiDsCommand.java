@@ -25,6 +25,8 @@ final class NfrMultiDsCommand {
     private static final String METRICS_LOGGER = "io.github.boyingliu01.whaleaudit.metrics.AuditMetrics";
     private static final String[] IDS = {"nfr-a", "nfr-b", "nfr-c"};
     private static final int SCHEMA_ROWS = 200;
+    private static final long RESIDUAL_WAIT_MILLIS = 10000L;
+    private static final long RESIDUAL_POLL_MILLIS = 50L;
 
     private NfrMultiDsCommand() {
     }
@@ -50,15 +52,22 @@ final class NfrMultiDsCommand {
         }
         NfrDb first = null;
         NfrDb second = null;
-        ListAppender<ILoggingEvent> dupLog = NfrLogs.attach(METRICS_LOGGER);
-        Level[] previousLevels = NfrLogs.enableWarn(METRICS_LOGGER);
+        ListAppender<ILoggingEvent> dupLog = null;
+        Level[] previousLevels = null;
         try {
+            // 挂 appender / 调级别也要进 try：任一步抛异常时，前面已改过的环境必须还原
+            dupLog = NfrLogs.attach(METRICS_LOGGER);
+            previousLevels = NfrLogs.enableWarn(METRICS_LOGGER);
             first = open(options, "nfr-dup");
             second = open(options, "nfr-dup");
             cases.add(duplicateId(first, second, dupLog));
         } finally {
-            NfrLogs.detach(dupLog, METRICS_LOGGER);
-            NfrLogs.restore(new String[]{METRICS_LOGGER}, previousLevels);
+            if (dupLog != null) {
+                NfrLogs.detach(dupLog, METRICS_LOGGER);
+            }
+            if (previousLevels != null) {
+                NfrLogs.restore(new String[]{METRICS_LOGGER}, previousLevels);
+            }
             close(second);
             close(first);
         }
@@ -134,7 +143,7 @@ final class NfrMultiDsCommand {
             executeViolation(first);
             executeViolation(second);
             boolean warned = false;
-            for (String message : NfrLogs.messages(appender)) {
+            for (String message : NfrLogs.messages(appender, METRICS_LOGGER)) {
                 warned = warned || message.contains("ObjectName 冲突");
             }
             Long visible = evaluations("nfr-dup");
@@ -156,11 +165,23 @@ final class NfrMultiDsCommand {
     }
 
     private static NfrOut.Case residual() {
+        long start = System.currentTimeMillis();
         long threads = whaleThreads();
         long beans = beanCountQuietly();
+        // 回收是异步的（连接池后台线程、JMX 注销），关完立刻断言会把正常收尾判成残留
+        while ((threads != 0L || beans != 0L)
+                && System.currentTimeMillis() - start < RESIDUAL_WAIT_MILLIS) {
+            if (!pause(RESIDUAL_POLL_MILLIS)) {
+                break;
+            }
+            threads = whaleThreads();
+            beans = beanCountQuietly();
+        }
+        long waited = System.currentTimeMillis() - start;
         NfrJson obs = new NfrJson().beginObject()
                 .field("whaleThreads", threads)
                 .field("metricsBeans", beans)
+                .field("waitedMillis", waited)
                 .endObject();
         boolean passed = threads == 0L && beans == 0L;
         return new NfrOut.Case("MULTIDS/residual", "全部销毁后无遗留线程与 MBean",
@@ -236,6 +257,17 @@ final class NfrMultiDsCommand {
             return NfrJmx.countByType("Metrics");
         } catch (Exception e) {
             return -1L;
+        }
+    }
+
+    /** @return false 表示等待被打断，调用方应停止轮询 */
+    private static boolean pause(long millis) {
+        try {
+            Thread.sleep(millis);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
