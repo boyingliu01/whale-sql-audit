@@ -108,6 +108,7 @@ final class NfrMultiDsCommand {
     private static NfrOut.Case destroyIsolation(List<NfrDb> dbs) {
         try {
             close(dbs.get(1));
+            dbs.set(1, null); // 已在用例内销毁，finally 不再二次 close
             Set<ObjectName> remaining = NfrJmx.beans();
             boolean destroyedGone = !hasDs(remaining, IDS[1]);
             boolean othersAlive = hasDs(remaining, IDS[0]) && hasDs(remaining, IDS[2]);
@@ -156,20 +157,24 @@ final class NfrMultiDsCommand {
 
     private static NfrOut.Case residual() {
         long threads = whaleThreads();
+        long beans = beanCountQuietly();
         NfrJson obs = new NfrJson().beginObject()
                 .field("whaleThreads", threads)
-                .field("metricsBeans", beanCountQuietly())
+                .field("metricsBeans", beans)
                 .endObject();
+        boolean passed = threads == 0L && beans == 0L;
         return new NfrOut.Case("MULTIDS/residual", "全部销毁后无遗留线程与 MBean",
-                threads == 0L && beanCountQuietly() == 0L,
-                threads == 0L ? "线程与 MBean 均已回收" : "存在遗留", obs);
+                passed,
+                passed ? "线程与 MBean 均已回收"
+                        : threads == 0L ? "MBean 有残留" : "存在遗留线程", obs);
     }
 
     // ------------------------------------------------------------ 工具方法
 
     private static NfrDb open(NfrOptions options, String dsId) throws SQLException {
-        options.override("ds-id", dsId);
-        return NfrDb.open(options, NfrDb.Mode.L2);
+        NfrOptions perDs = options.copy();
+        perDs.override("ds-id", dsId);
+        return NfrDb.open(perDs, NfrDb.Mode.L2);
     }
 
     private static String dataSourceId(NfrDb db) {

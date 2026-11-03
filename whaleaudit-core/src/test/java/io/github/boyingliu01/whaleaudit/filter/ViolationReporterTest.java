@@ -301,6 +301,30 @@ class ViolationReporterTest {
     }
 
     @Test
+    void parseFailureSampleMasksDollarQuotedLiterals() {
+        String sample = ViolationReporter.sanitizeSample(
+                "SELEC $tag$CANARY_LEAK_7f3a$tag$ FORM t WEHRE a = $$secret$$");
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a").doesNotContain("secret");
+        assertThat(sample).contains("$tag$?$tag$").contains("$$?$$");
+    }
+
+    @Test
+    void parseFailureSampleSwallowsUnterminatedDollarQuote() {
+        String sample = ViolationReporter.sanitizeSample("SELEC $q$CANARY_LEAK_7f3a FORM t");
+
+        assertThat(sample).doesNotContain("CANARY_LEAK_7f3a");
+        assertThat(sample).isEqualTo("SELEC $q$?");
+    }
+
+    @Test
+    void parseFailureSampleLeavesPositionalParameterAndDollarIdentifier() {
+        String sample = ViolationReporter.sanitizeSample("SELEC a$b FROM t WEHRE id = $1");
+
+        assertThat(sample).contains("a$b").contains("$1");
+    }
+
+    @Test
     void parseFailureSampleScansOnlyBoundedPrefix() {
         // 超长字符串字面量：只扫描前 4096 字符，未闭合引号吞到扫描边界，输出仍是脱敏的
         StringBuilder sql = new StringBuilder("SELEC '");

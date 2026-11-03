@@ -2,6 +2,9 @@ package io.github.boyingliu01.whaleaudit.bench.nfr;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
+import javax.management.MBeanServer;
+import javax.management.ObjectName;
+import java.lang.management.ManagementFactory;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -48,9 +51,10 @@ final class NfrExplainPoolCommand {
             db = NfrDb.open(options, NfrDb.Mode.L2);
             dbVersion = db.databaseVersion();
             db.ensureSchema(SCHEMA_ROWS, false);
+            long sampledBefore = sampledExplains(db);
             warmup(db);
             Load load = runLoad(db, threads);
-            result = judge(db, threads, load);
+            result = judge(db, threads, load, sampledExplains(db) - sampledBefore);
         } finally {
             close(db);
         }
@@ -69,17 +73,21 @@ final class NfrExplainPoolCommand {
         return result.passed ? 0 : 2;
     }
 
-    private static NfrOut.Case judge(NfrDb db, int threads, Load load) {
+    private static NfrOut.Case judge(NfrDb db, int threads, Load load, long sampledDelta) {
         int idlePending = load.idleActive;
         double share = share(load.maxActive, threads, db.maxActive());
         boolean completedAll = load.completed.get() == OPS;
-        boolean passed = load.maxActive > 0 && share <= MAX_SHARE && idlePending == 0
-                && completedAll && !load.timedOut;
+        boolean errorsFree = load.errors.get() == 0;
+        // 正控制：没有 EXPLAIN 执行记录时，"0 条旁路连接"证明不了任何事，不能算通过
+        boolean sidecarRan = sampledDelta > 0;
+        boolean passed = sidecarRan && load.maxActive > 0 && share <= MAX_SHARE && idlePending == 0
+                && completedAll && errorsFree && !load.timedOut;
         NfrJson obs = new NfrJson().beginObject()
                 .field("businessThreads", threads)
                 .field("maxActive", load.maxActive)
                 .field("maxActiveShareOfPool", load.maxActive / (double) db.maxActive())
                 .field("sidecarShare", share)
+                .field("explainSampled", sampledDelta)
                 .field("idleActiveAfterLoad", idlePending)
                 .field("idleWaitMillis", load.idleWaitMillis)
                 .field("poolCapacity", db.maxActive())
@@ -88,7 +96,22 @@ final class NfrExplainPoolCommand {
                 .field("timedOut", load.timedOut)
                 .endObject();
         return new NfrOut.Case("A-EXPLAIN-POOL", "旁路占用的连接比例 ≤ 10% 且负载后归零", passed,
-                passed ? "旁路连接占比在预算内，负载停止后池空闲为 0" : "占比超预算或负载后仍有占用", obs);
+                !sidecarRan ? "未观测到 EXPLAIN 执行，用例无效"
+                        : passed ? "旁路连接占比在预算内，负载停止后池空闲为 0"
+                                : "占比超预算或负载后仍有占用", obs);
+    }
+
+    /** 从 PlanMetrics MBean 读累计 EXPLAIN 执行次数；不可观测时返回 -1。 */
+    private static long sampledExplains(NfrDb db) {
+        try {
+            MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+            ObjectName name = new ObjectName("whale.audit:type=PlanMetrics,ds="
+                    + ObjectName.quote(db.dataSourceId()));
+            Object value = server.getAttribute(name, "Sampled");
+            return value instanceof Number ? ((Number) value).longValue() : -1L;
+        } catch (Exception e) {
+            return -1L;
+        }
     }
 
     /** 旁路连接占比 = (峰值活跃 - 业务线程) / 池容量；分母是池上限而不是峰值，否则分母随旁路自身膨胀。 */
@@ -105,9 +128,13 @@ final class NfrExplainPoolCommand {
         sampler.start();
         ExecutorService pool = Executors.newFixedThreadPool(threads); // NOPMD CloseResource shutdown + awaitTermination 在下方收尾
         CountDownLatch done = new CountDownLatch(threads);
-        int perThread = OPS / threads;
+        int base = OPS / threads;
+        int remainder = OPS % threads;
+        int idStart = 1;
         for (int i = 0; i < threads; i++) {
-            pool.execute(new Worker(db, i, perThread, load, done));
+            int ops = base + (i < remainder ? 1 : 0);
+            pool.execute(new Worker(db, idStart, ops, load, done));
+            idStart += ops;
         }
         boolean finished = done.await(120, TimeUnit.SECONDS);
         load.timedOut = !finished;
@@ -212,14 +239,14 @@ final class NfrExplainPoolCommand {
 
     private static final class Worker implements Runnable {
         private final NfrDb db;
-        private final int offset;
+        private final int idStart;
         private final int ops;
         private final Load load;
         private final CountDownLatch done;
 
-        Worker(NfrDb db, int offset, int ops, Load load, CountDownLatch done) {
+        Worker(NfrDb db, int idStart, int ops, Load load, CountDownLatch done) {
             this.db = db;
-            this.offset = offset;
+            this.idStart = idStart;
             this.ops = ops;
             this.load = load;
             this.done = done;
@@ -229,7 +256,7 @@ final class NfrExplainPoolCommand {
         public void run() {
             try {
                 for (int i = 0; i < ops; i++) {
-                    int id = offset * ops + i + 1;
+                    int id = idStart + i;
                     query(db, id, id % SHAPES);
                     load.completed.incrementAndGet();
                 }

@@ -72,6 +72,13 @@ final class NfrOptions {
         values.put(key, value);
     }
 
+    /** 复制一份参数，供「每个数据源一个 dsId」的场景使用，避免污染调用方的环境指纹。 */
+    NfrOptions copy() {
+        NfrOptions copy = new NfrOptions();
+        copy.values.putAll(values);
+        return copy;
+    }
+
     String jdbcUrl() {
         String explicit = get("url", "");
         if (!explicit.isEmpty()) {
