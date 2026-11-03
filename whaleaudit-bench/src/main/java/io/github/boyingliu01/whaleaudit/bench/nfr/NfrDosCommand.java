@@ -29,6 +29,7 @@ final class NfrDosCommand {
     private static final int WIDE_COLUMNS = 1000;
     private static final int RUNS = 5;
     private static final int SCHEMA_ROWS = 500;
+    private static final int QUERY_TIMEOUT_SECONDS = 60;
 
     private NfrDosCommand() {
     }
@@ -75,25 +76,33 @@ final class NfrDosCommand {
 
     private static NfrOut.Case probe(NfrDb audit, NfrDb baseline, String id, String sql) {
         long heapBefore = usedHeap();
-        Long baselineNs = timed(baseline, sql);
+        Timing baselineTiming = timed(baseline, sql);
         ListAppender<ILoggingEvent> auditLog = NfrLogs.attach(WhaleAuditFilter.class.getName());
-        Long auditNs;
+        Timing auditTiming;
         try {
-            auditNs = timed(audit, sql);
+            auditTiming = timed(audit, sql);
         } finally {
             NfrLogs.detach(auditLog, WhaleAuditFilter.class.getName());
         }
         long heapAfter = usedHeap();
-        if (baselineNs == null || auditNs == null) {
+        Timing failure = baselineTiming.medianNs == null ? baselineTiming : auditTiming;
+        if (failure.medianNs == null) {
+            // 失败也要留下可归档信息：只打印到 stdout 的话，JSON 证据里看不出为什么判负
+            NfrJson obs = new NfrJson().beginObject()
+                    .field("failureSide", baselineTiming.medianNs == null ? "baseline" : "audit")
+                    .field("failureType", failure.failure)
+                    .endObject();
             return new NfrOut.Case(id, "不得逃逸异常，且能给出耗时上界", false,
-                    "执行时逃逸了异常（见 stdout 的 error 行）", null);
+                    "执行时逃逸了异常：" + failure.failure, obs);
         }
         int internalErrors = countInternalErrors(NfrLogs.messages(auditLog));
-        double overheadMs = (auditNs - baselineNs) / 1_000_000.0;
+        double overheadMs = (auditTiming.medianNs - baselineTiming.medianNs) / 1_000_000.0;
         NfrJson obs = new NfrJson().beginObject()
                 .field("sqlBytes", sql.length())
-                .field("baselineMedianMs", baselineNs / 1_000_000.0)
-                .field("auditMedianMs", auditNs / 1_000_000.0)
+                .field("baselineMedianMs", baselineTiming.medianNs / 1_000_000.0)
+                .field("baselineMaxMs", baselineTiming.maxNs / 1_000_000.0)
+                .field("auditMedianMs", auditTiming.medianNs / 1_000_000.0)
+                .field("auditMaxMs", auditTiming.maxNs / 1_000_000.0)
                 .field("overheadMs", overheadMs)
                 .field("heapDeltaBytes", heapAfter - heapBefore)
                 .field("auditInternalErrors", internalErrors)
@@ -115,8 +124,9 @@ final class NfrDosCommand {
         return count;
     }
 
-    /** 一次 warmup 后取 RUNS 次的中位数；任何 Throwable 都返回 null（用例判失败）。 */
-    private static Long timed(NfrDb db, String sql) {
+    /** 一次 warmup 后取 RUNS 次的中位数；任何 Throwable 都不参与统计（用例判失败）。 */
+    private static Timing timed(NfrDb db, String sql) {
+        Timing timing = new Timing();
         try {
             execute(db, sql);
             long[] samples = new long[RUNS];
@@ -126,16 +136,21 @@ final class NfrDosCommand {
                 samples[i] = System.nanoTime() - start;
             }
             Arrays.sort(samples);
-            return Long.valueOf(samples[RUNS / 2]);
+            timing.medianNs = Long.valueOf(samples[RUNS / 2]);
+            timing.maxNs = samples[RUNS - 1];
         } catch (Throwable e) { // NOPMD AvoidCatchingThrowable 判据就是「不得逃逸 Error」，必须连 StackOverflowError 一起接住
-            NfrConsole.print("# expected dos error: " + e.getClass().getName() + ": " + e.getMessage());
-            return null;
+            timing.failure = e.getClass().getName() + ": " + e.getMessage();
+            NfrConsole.print("# expected dos error: " + timing.failure);
         }
+        return timing;
     }
 
     private static void execute(NfrDb db, String sql) throws SQLException {
         try (Connection connection = db.dataSource().getConnection();
              Statement statement = connection.createStatement()) {
+            // 病态 SQL 是为了验证「审计器加了多少开销」，不是验证数据库能算多久；
+            // 没有查询超时时，一条失控语句会让整个跑批挂住而不是留下证据。
+            statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
             statement.execute(sql);
         }
     }
@@ -199,5 +214,12 @@ final class NfrDosCommand {
         if (db != null) {
             db.close();
         }
+    }
+
+    /** 一次计时的结果：成功时带中位数/最大值，失败时只带异常类型。 */
+    private static final class Timing {
+        private Long medianNs;
+        private long maxNs;
+        private String failure;
     }
 }

@@ -45,6 +45,26 @@ final class NfrLogs {
         return out;
     }
 
+    /**
+     * 只取指定 logger 子树的消息。
+     *
+     * <p>同一个 appender 上可能挂着别的 logger（驱动、连接池），把它们的输出
+     * 一并算进安全用例会让「没命中」变成假通过、也会让别的模块的文本混进证据。</p>
+     */
+    static List<String> messages(ListAppender<ILoggingEvent> appender, String... loggerNames) {
+        List<String> out = new ArrayList<String>();
+        for (ILoggingEvent event : appender.list) {
+            String name = event.getLoggerName();
+            for (String prefix : loggerNames) {
+                if (name != null && (name.equals(prefix) || name.startsWith(prefix + "."))) {
+                    out.add(event.getFormattedMessage());
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
     static void clear(ListAppender<ILoggingEvent> appender) {
         appender.list.clear();
     }

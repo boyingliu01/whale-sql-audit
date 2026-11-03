@@ -146,8 +146,8 @@ final class NfrSecurityCommand {
     private static NfrOut.Case jmxExposure() {
         try {
             int beans = NfrJmx.beans().size();
-            List<String> dump = NfrJmx.attributeDump();
-            List<String> offenders = sensitiveEntries(dump);
+            List<NfrJmx.Entry> dump = NfrJmx.attributeDump();
+            List<NfrJmx.Entry> offenders = sensitiveEntries(dump);
             boolean redacted = redactionKeepsLocation();
             // 没注册 MBean 或一个属性都读不到时，"0 命中"没有证明力，不能算通过
             boolean observable = beans > 0 && !dump.isEmpty();
@@ -163,11 +163,11 @@ final class NfrSecurityCommand {
         }
     }
 
-    private static List<String> sensitiveEntries(List<String> dump) {
-        List<String> offenders = new ArrayList<String>();
-        for (String entry : dump) {
-            if (containsAny(Collections.singletonList(entry), CANARY, CANARY_PHONE, CANARY_ID,
-                    RAW_SQL_MARK)) {
+    private static List<NfrJmx.Entry> sensitiveEntries(List<NfrJmx.Entry> dump) {
+        List<NfrJmx.Entry> offenders = new ArrayList<NfrJmx.Entry>();
+        for (NfrJmx.Entry entry : dump) {
+            if (containsAny(Collections.singletonList(entry.render()), CANARY, CANARY_PHONE,
+                    CANARY_ID, RAW_SQL_MARK)) {
                 offenders.add(entry);
             }
         }
@@ -175,11 +175,11 @@ final class NfrSecurityCommand {
     }
 
     private static NfrJson jmxObservations(int beans, int attributes, boolean observable,
-                                           boolean redacted, List<String> offenders) {
+                                           boolean redacted, List<NfrJmx.Entry> offenders) {
         NfrJson matched = new NfrJson().arrayStart();
         for (int i = 0; i < offenders.size() && i < 5; i++) {
             // 值本身可能正是敏感内容，证据里只留属性位置
-            matched.value(NfrJmx.redact(offenders.get(i)));
+            matched.value(offenders.get(i).redacted());
         }
         return new NfrJson().beginObject()
                 .field("beans", beans)
@@ -190,11 +190,16 @@ final class NfrSecurityCommand {
                 .endObject();
     }
 
-    /** 脱敏自检必须用与真实条目同形的字符串（ObjectName 自带 '='），否则测不出截断错误。 */
+    /**
+     * 脱敏自检：值里同时带 {@code /} 与 {@code =}（SQL 除法、URL、日期都会出现），
+     * 若实现是从拼接文本反推分隔符，就会把值的一部分当成定位信息留下来。
+     */
     private static boolean redactionKeepsLocation() {
-        String entry = "whale.audit:type=Probe,name=p/Url=" + CANARY;
-        String redacted = NfrJmx.redact(entry);
-        return !redacted.contains(CANARY) && redacted.startsWith("whale.audit:type=Probe,name=p/Url=");
+        String objectName = "whale.audit:type=Probe,name=p";
+        NfrJmx.Entry entry = new NfrJmx.Entry(objectName, "Url", CANARY + "/" + CANARY + "=1");
+        String redacted = entry.redacted();
+        return !redacted.contains(CANARY)
+                && (objectName + "/Url=<redacted>").equals(redacted);
     }
 
     // ------------------------------------------------------------ 工具方法
@@ -202,7 +207,7 @@ final class NfrSecurityCommand {
     private static List<String> capture(NfrDb db, ListAppender<ILoggingEvent> appender, String sql) {
         NfrLogs.clear(appender);
         execute(db, sql);
-        return NfrLogs.messages(appender);
+        return NfrLogs.messages(appender, LOG_VIOLATION, LOG_PARSE);
     }
 
     /**

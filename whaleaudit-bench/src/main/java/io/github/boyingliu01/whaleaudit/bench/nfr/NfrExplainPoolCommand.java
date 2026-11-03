@@ -74,31 +74,43 @@ final class NfrExplainPoolCommand {
     }
 
     private static NfrOut.Case judge(NfrDb db, int threads, Load load, long sampledDelta) {
-        int idlePending = load.idleActive;
-        double share = share(load.maxActive, threads, db.maxActive());
-        boolean completedAll = load.completed.get() == OPS;
-        boolean errorsFree = load.errors.get() == 0;
-        // 正控制：没有 EXPLAIN 执行记录时，"0 条旁路连接"证明不了任何事，不能算通过
-        boolean sidecarRan = sampledDelta > 0;
-        boolean passed = sidecarRan && load.maxActive > 0 && share <= MAX_SHARE && idlePending == 0
-                && completedAll && errorsFree && !load.timedOut;
+        int capacity = db.maxActive();
+        double share = share(load.maxActive, threads, capacity);
+        boolean passed = withinBudget(load, threads, capacity, sampledDelta);
         NfrJson obs = new NfrJson().beginObject()
                 .field("businessThreads", threads)
                 .field("maxActive", load.maxActive)
-                .field("maxActiveShareOfPool", load.maxActive / (double) db.maxActive())
+                .field("maxActiveShareOfPool", capacity > 0 ? load.maxActive / (double) capacity : -1.0)
                 .field("sidecarShare", share)
                 .field("explainSampled", sampledDelta)
-                .field("idleActiveAfterLoad", idlePending)
+                .field("idleActiveAfterLoad", load.idleActive)
                 .field("idleWaitMillis", load.idleWaitMillis)
-                .field("poolCapacity", db.maxActive())
+                .field("poolCapacity", capacity)
                 .field("operations", load.completed.get())
                 .field("errors", load.errors.get())
                 .field("timedOut", load.timedOut)
                 .endObject();
         return new NfrOut.Case("A-EXPLAIN-POOL", "旁路占用的连接比例 ≤ 10% 且负载后归零", passed,
-                !sidecarRan ? "未观测到 EXPLAIN 执行，用例无效"
-                        : passed ? "旁路连接占比在预算内，负载停止后池空闲为 0"
-                                : "占比超预算或负载后仍有占用", obs);
+                detail(capacity, sampledDelta, passed), obs);
+    }
+
+    private static boolean withinBudget(Load load, int threads, int capacity, long sampledDelta) {
+        // 容量读不到时占比没有分母；没有 EXPLAIN 执行记录时"0 条旁路连接"也没有证明力
+        boolean observable = capacity > 0 && sampledDelta > 0;
+        return observable && load.maxActive > 0
+                && share(load.maxActive, threads, capacity) <= MAX_SHARE
+                && load.idleActive == 0 && load.completed.get() == OPS
+                && load.errors.get() == 0 && !load.timedOut;
+    }
+
+    private static String detail(int capacity, long sampledDelta, boolean passed) {
+        if (capacity <= 0) {
+            return "读不到连接池上限，占比无法计算，用例无效";
+        }
+        if (sampledDelta <= 0) {
+            return "未观测到 EXPLAIN 执行，用例无效";
+        }
+        return passed ? "旁路连接占比在预算内，负载停止后池空闲为 0" : "占比超预算或负载后仍有占用";
     }
 
     /** 从 PlanMetrics MBean 读累计 EXPLAIN 执行次数；不可观测时返回 -1。 */
@@ -117,7 +129,8 @@ final class NfrExplainPoolCommand {
     /** 旁路连接占比 = (峰值活跃 - 业务线程) / 池容量；分母是池上限而不是峰值，否则分母随旁路自身膨胀。 */
     private static double share(int peakActive, int threads, int poolCapacity) {
         int extra = Math.max(0, peakActive - threads);
-        return poolCapacity <= 0 ? 0.0 : extra / (double) poolCapacity;
+        // 容量未知时返回最坏值：判据已经在 capacityKnown 上单独把关，这里不能再返回 0 伪装成「没超」
+        return poolCapacity <= 0 ? 1.0 : extra / (double) poolCapacity;
     }
 
     private static Load runLoad(NfrDb db, int threads) throws InterruptedException {
@@ -260,7 +273,7 @@ final class NfrExplainPoolCommand {
                     query(db, id, id % SHAPES);
                     load.completed.incrementAndGet();
                 }
-            } catch (SQLException e) {
+            } catch (SQLException | RuntimeException e) {
                 load.errors.incrementAndGet();
             } finally {
                 done.countDown();

@@ -33,38 +33,22 @@ final class NfrJmx {
     }
 
     /**
-     * 所有属性的「名称=值」文本；值统一转字符串后再交给扫描器。
+     * 所有属性快照；值统一转字符串后再交给扫描器。
      *
      * <p>域固定为 {@code whale.audit:*}：Druid 自己的数据源 MBean 在
      * {@code com.alibaba.druid:*} 下，不会出现在这里，因此本探针不会读到连接串/账号。
-     * 返回值只用于内存内扫描；<b>任何要写入证据文件的内容都必须先经 {@link #redact}</b>。</p>
+     * 返回值只用于内存内扫描；<b>任何要写入证据文件的内容都必须改用 {@link Entry#redacted}</b>。</p>
      */
-    static List<String> attributeDump() throws Exception {
+    static List<Entry> attributeDump() throws Exception {
         MBeanServer server = ManagementFactory.getPlatformMBeanServer();
-        List<String> dump = new ArrayList<String>();
+        List<Entry> dump = new ArrayList<Entry>();
         for (ObjectName name : beans()) {
             for (MBeanAttributeInfo info : server.getMBeanInfo(name).getAttributes()) {
-                dump.add(name + "/" + info.getName() + "=" + read(server, name, info.getName()));
+                dump.add(new Entry(String.valueOf(name), info.getName(),
+                        read(server, name, info.getName())));
             }
         }
         return dump;
-    }
-
-    /**
-     * 证据落盘前的脱敏：保留「哪个 MBean 的哪个属性」，抹掉值本身。
-     *
-     * <p>命中敏感标记的属性值恰恰是最不该入版本库的东西；探针只需要证明
-     * 「这里有泄漏」以及泄漏位置，不需要把泄漏内容一起归档。</p>
-     */
-    static String redact(String entry) {
-        // 条目形如 "<ObjectName>/<Attr>=<value>"；ObjectName 自身也含 '='，
-        // 必须从最后一个 '/' 之后再找分隔符，否则会把 MBean 定位信息一起抹掉。
-        int slash = entry.lastIndexOf('/');
-        int separator = slash < 0 ? entry.indexOf('=') : entry.indexOf('=', slash);
-        if (separator < 0) {
-            return entry;
-        }
-        return entry.substring(0, separator + 1) + "<redacted>";
     }
 
     private static String read(MBeanServer server, ObjectName name, String attribute) {
@@ -76,6 +60,32 @@ final class NfrJmx {
             return String.valueOf(value);
         } catch (Exception e) {
             return "<unreadable:" + e.getClass().getSimpleName() + ">";
+        }
+    }
+
+    /**
+     * 一条 JMX 属性快照。
+     *
+     * <p>不拼成字符串再解析：属性值里完全可能含 {@code /}、{@code =}（SQL 除法、
+     * 日期、URL），从拼接文本反推分隔符会把值当成定位信息写入证据。</p>
+     */
+    static final class Entry {
+        private final String objectName;
+        private final String attribute;
+        private final String value;
+
+        Entry(String objectName, String attribute, String value) {
+            this.objectName = objectName;
+            this.attribute = attribute;
+            this.value = value;
+        }
+
+        String render() {
+            return objectName + "/" + attribute + "=" + value;
+        }
+
+        String redacted() {
+            return objectName + "/" + attribute + "=<redacted>";
         }
     }
 }

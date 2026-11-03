@@ -68,20 +68,32 @@ final class NfrCardinalityCommand {
         long misses = attribute(db.dataSourceId(), "CacheMisses");
         long hits = attribute(db.dataSourceId(), "CacheHits");
         long errors = attribute(db.dataSourceId(), "InternalErrorCount");
-        boolean passed = evictions > 0 && errors == 0 && heapDelta < HEAP_BUDGET_BYTES;
+        // 每个不同模板首次出现必然是 miss；缓存上限 CACHE_MAX 之外的模板只能靠淘汰腾位置。
+        long expectedMisses = TEMPLATES;
+        long expectedEvictions = (long) TEMPLATES - CACHE_MAX;
+        long expectedHits = REPEATS - 1L; // 洪水后重复语句首次回填是 miss，其余走命中
+        boolean cacheObserved = misses >= expectedMisses && hits >= expectedHits;
+        boolean evicted = evictions >= expectedEvictions;
+        boolean passed = cacheObserved && evicted && errors == 0 && heapDelta < HEAP_BUDGET_BYTES;
         NfrJson obs = new NfrJson().beginObject()
                 .field("templates", TEMPLATES)
                 .field("cacheMaxEntries", CACHE_MAX)
                 .field("cacheMisses", misses)
+                .field("expectedMisses", expectedMisses)
                 .field("cacheHits", hits)
+                .field("expectedHits", expectedHits)
                 .field("cacheEvictions", evictions)
+                .field("expectedEvictions", expectedEvictions)
                 .field("internalErrors", errors)
                 .field("heapDeltaBytes", heapDelta)
                 .field("distinctScanAvgUs", scanNanos / 1000.0 / TEMPLATES)
                 .field("hitAvgUs", hitNanos / 1000.0 / REPEATS)
                 .endObject();
         return new NfrOut.Case("R04/cardinality", "淘汰生效、堆增量有界、无内部异常", passed,
-                passed ? "缓存按上限淘汰，堆增量在预算内" : "未触发淘汰、堆超预算或有内部异常", obs);
+                !cacheObserved ? "缓存计数没达到模板基数（淘汰或命中路径未按预期工作）"
+                        : !evicted ? "淘汰次数低于理论上限差，缓存可能未按上限工作"
+                                : passed ? "缓存按上限淘汰，堆增量在预算内"
+                                        : "堆超预算或有内部异常", obs);
     }
 
     private static long distinctScan(NfrDb db) throws SQLException {
