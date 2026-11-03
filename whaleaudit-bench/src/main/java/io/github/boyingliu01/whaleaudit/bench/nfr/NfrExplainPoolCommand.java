@@ -41,6 +41,9 @@ final class NfrExplainPoolCommand {
     static int run(String[] args) throws Exception {
         NfrOptions options = NfrOptions.parse(args, 1);
         int threads = options.getInt("threads", 8);
+        if (threads <= 0) {
+            throw new IllegalArgumentException("threads 必须为正整数: " + threads);
+        }
         options.override("explain", "true");
         options.override("explain-threshold", "1");
         options.override("explain-rate", "1000");
@@ -51,8 +54,10 @@ final class NfrExplainPoolCommand {
             db = NfrDb.open(options, NfrDb.Mode.L2);
             dbVersion = db.databaseVersion();
             db.ensureSchema(SCHEMA_ROWS, false);
-            long sampledBefore = sampledExplains(db);
             warmup(db);
+            // 基线必须在 warmup 之后取：预热本身会触发 EXPLAIN，放在前面会让"可观测"判据
+            // 被预热产生的计数满足，正控制就证明不了负载期间真的执行过旁路。
+            long sampledBefore = sampledExplains(db);
             Load load = runLoad(db, threads);
             result = judge(db, threads, load, sampledExplains(db) - sampledBefore);
         } finally {
@@ -150,10 +155,10 @@ final class NfrExplainPoolCommand {
             idStart += ops;
         }
         boolean finished = done.await(120, TimeUnit.SECONDS);
-        load.timedOut = !finished;
         running.set(false);
         pool.shutdown();
-        pool.awaitTermination(30, TimeUnit.SECONDS);
+        boolean terminated = pool.awaitTermination(30, TimeUnit.SECONDS);
+        load.timedOut = !finished || !terminated;
         long waitStart = System.currentTimeMillis();
         while (System.currentTimeMillis() - waitStart < IDLE_WAIT_MILLIS) {
             if (db.activeCount() == 0) {

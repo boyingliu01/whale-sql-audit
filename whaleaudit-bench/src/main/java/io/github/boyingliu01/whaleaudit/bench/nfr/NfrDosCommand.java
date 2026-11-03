@@ -38,6 +38,7 @@ final class NfrDosCommand {
         NfrOptions options = NfrOptions.parse(args, 1);
         options.override("threads", "2");
         List<NfrOut.Case> cases = new ArrayList<NfrOut.Case>();
+        List<String> degraded = new ArrayList<String>();
         NfrDb audit = null;
         NfrDb baseline = null;
         String dbVersion = "unknown";
@@ -48,10 +49,10 @@ final class NfrDosCommand {
             baseline = NfrDb.open(options, NfrDb.Mode.BASELINE);
             audit.ensureSchema(SCHEMA_ROWS, false);
             previousLevels = NfrLogs.enableWarn(WhaleAuditFilter.class.getName());
-            cases.add(probe(audit, baseline, "SEC-DOS/long-or", longOr()));
-            cases.add(probe(audit, baseline, "SEC-DOS/deep-nest", deepNest()));
-            cases.add(probe(audit, baseline, "SEC-DOS/big-in", bigIn()));
-            cases.add(probe(audit, baseline, "SEC-DOS/wide-select", wideSelect()));
+            cases.add(probe(audit, baseline, "SEC-DOS/long-or", longOr(), degraded));
+            cases.add(probe(audit, baseline, "SEC-DOS/deep-nest", deepNest(), degraded));
+            cases.add(probe(audit, baseline, "SEC-DOS/big-in", bigIn(), degraded));
+            cases.add(probe(audit, baseline, "SEC-DOS/wide-select", wideSelect(), degraded));
         } finally {
             if (previousLevels != null) {
                 NfrLogs.restore(new String[]{WhaleAuditFilter.class.getName()}, previousLevels);
@@ -59,14 +60,21 @@ final class NfrDosCommand {
             close(audit);
             close(baseline);
         }
+        NfrJson degradedList = new NfrJson().arrayStart();
+        for (String id : degraded) {
+            degradedList.value(id);
+        }
         NfrJson json = new NfrJson().beginObject()
                 .field("kind", "dos-matrix")
                 .raw("env", NfrEnv.fingerprint(options, dbVersion).toString())
+                .field("status", degraded.isEmpty() ? "PASS" : "PASS_WITH_DEFECT")
+                .raw("degradedCases", degradedList.endArray().toString())
                 .raw("scenarios", NfrOut.cases(cases).toString())
                 .objectStart("summary")
                 .field("total", cases.size())
                 .field("passed", NfrOut.passed(cases))
                 .field("allPassed", NfrOut.passed(cases) == cases.size())
+                .field("degraded", degraded.size())
                 .endObject()
                 .endObject();
         NfrOut.write(options, json.toString());
@@ -74,7 +82,8 @@ final class NfrDosCommand {
         return NfrOut.passed(cases) == cases.size() ? 0 : 2;
     }
 
-    private static NfrOut.Case probe(NfrDb audit, NfrDb baseline, String id, String sql) {
+    private static NfrOut.Case probe(NfrDb audit, NfrDb baseline, String id, String sql,
+                                     List<String> degraded) {
         long heapBefore = usedHeap();
         Timing baselineTiming = timed(baseline, sql);
         ListAppender<ILoggingEvent> auditLog = NfrLogs.attach(WhaleAuditFilter.class.getName());
@@ -96,6 +105,11 @@ final class NfrDosCommand {
                     "执行时逃逸了异常：" + failure.failure, obs);
         }
         int internalErrors = countInternalErrors(NfrLogs.messages(auditLog));
+        if (internalErrors > 0) {
+            // 业务没被拖垮，但审计覆盖丢了：单条 case 也必须把 degraded 说清楚，
+            // 只靠汇总层的 cleanPassed 区分，读单个 JSON 的人仍会误读成干净通过。
+            degraded.add(id);
+        }
         double overheadMs = (auditTiming.medianNs - baselineTiming.medianNs) / 1_000_000.0;
         NfrJson obs = new NfrJson().beginObject()
                 .field("sqlBytes", sql.length())
@@ -106,6 +120,7 @@ final class NfrDosCommand {
                 .field("overheadMs", overheadMs)
                 .field("heapDeltaBytes", heapAfter - heapBefore)
                 .field("auditInternalErrors", internalErrors)
+                .field("degraded", internalErrors > 0)
                 .endObject();
         String detail = internalErrors == 0
                 ? "注入后业务 SQL 正常返回，开销已量化"
