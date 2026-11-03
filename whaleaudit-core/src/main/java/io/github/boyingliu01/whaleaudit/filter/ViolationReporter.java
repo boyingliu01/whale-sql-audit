@@ -81,6 +81,15 @@ public class ViolationReporter {
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
 
+    /**
+     * 解析失败样本的最大扫描长度。
+     *
+     * <p>样本最终只保留 200 字符，扫描整条 SQL 没有意义；而 {@code reportParseFailure}
+     * 持有实例锁，恶意超长输入（数百 KB 的残缺语句）会把「扫描全量」变成持锁放大。
+     * 4096 字符足以产出 200 字符样本，超出部分直接丢弃。</p>
+     */
+    private static final int SAMPLE_SCAN_MAX = 4096;
+
     /** 窗口表默认容量上限（防指纹基数爆炸时无界增长） */
     public static final int DEFAULT_MAX_WINDOWS = 5000;
 
@@ -126,7 +135,7 @@ public class ViolationReporter {
      *
      * @return true=实际输出日志（首见或窗口过期后的新首条）；false=窗口内被限流抑制
      */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "指纹/表名/归因输出前经 flattenControls 压平控制字符；SpotBugs 无法跟踪该方法的数据流")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "指纹/表名/描述/计划证据/归因输出前经 flattenControls 压平控制字符；SpotBugs 无法跟踪该方法的数据流")
     public synchronized boolean report(Violation v) {
         String key = v.getRuleId() + '|' + v.getDbType() + '|' + v.getSqlFingerprint();
         Window prev = windows.get(key);
@@ -171,20 +180,21 @@ public class ViolationReporter {
         logWarnAt(v, suppressedBefore);
     }
 
-    /** WARN 级输出：按有无归因选择两条格式之一（四条消息参数完全相同，只差 attribution 一项）。 */
+    /** WARN 级输出：按有无归因选择两条格式之一（五条消息参数完全相同，只差 attribution 一项）。 */
     private static void logWarnAt(Violation v, long suppressedBefore) {
         String attribution = v.getAttribution();
         String fingerprint = flattenControls(v.getSqlFingerprint());
         String tables = flattenControls(String.valueOf(v.getTables()));
+        String desc = flattenControls(v.getViolationDesc());
         if (attribution == null) {
             VIOLATION_LOG.warn(PLAIN_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
                     v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
-                    tables, v.getViolationDesc(), suppressedBefore);
+                    tables, desc, suppressedBefore);
             return;
         }
         VIOLATION_LOG.warn(ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
                 v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
-                tables, v.getViolationDesc(), flattenControls(attribution), suppressedBefore);
+                tables, desc, flattenControls(attribution), suppressedBefore);
     }
 
     /** 降级违规的日志输出（INFO 优先，INFO 被关闭时退回 WARN）。 */
@@ -207,27 +217,29 @@ public class ViolationReporter {
         String attribution = flattenControls(v.getAttribution());
         String fingerprint = flattenControls(v.getSqlFingerprint());
         String tables = flattenControls(String.valueOf(v.getTables()));
+        String desc = flattenControls(v.getViolationDesc());
+        String planEvidence = flattenControls(v.getPlanEvidence());
         if (asInfo) {
             if (attribution == null) {
                 VIOLATION_LOG.info(DOWNGRADED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isInfoEnabled 判断中
                         v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
-                        tables, v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+                        tables, desc, planEvidence, suppressedBefore);
                 return;
             }
             VIOLATION_LOG.info(DOWNGRADED_ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isInfoEnabled 判断中
                     v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
-                    tables, v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
+                    tables, desc, planEvidence, attribution, suppressedBefore);
             return;
         }
         if (attribution == null) {
             VIOLATION_LOG.warn(DOWNGRADED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
                     v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
-                    tables, v.getViolationDesc(), v.getPlanEvidence(), suppressedBefore);
+                    tables, desc, planEvidence, suppressedBefore);
             return;
         }
         VIOLATION_LOG.warn(DOWNGRADED_ATTRIBUTED_PATTERN, // NOPMD GuardLogStatement 守卫在调用方 isWarnEnabled 判断中
                 v.getRuleId(), v.getLevel(), fingerprint, v.getDbType(),
-                tables, v.getViolationDesc(), v.getPlanEvidence(), attribution, suppressedBefore);
+                tables, desc, planEvidence, attribution, suppressedBefore);
     }
 
     /**
@@ -235,7 +247,7 @@ public class ViolationReporter {
      *
      * @return true=实际输出日志；false=窗口内被限流抑制
      */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "sample 经 sanitizeSample 压平控制字符并掩码字面量；SpotBugs 无法跟踪该方法的数据流")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "reason 经 flattenControls、sample 经 sanitizeSample 压平控制字符并掩码字面量；SpotBugs 无法跟踪该方法的数据流")
     public synchronized boolean reportParseFailure(String sql, String reason) {
         String key = NegativeCache.keyOf(sql);
         Window prev = windows.get(key);
@@ -253,7 +265,7 @@ public class ViolationReporter {
 
         if (PARSE_LOG.isWarnEnabled()) {
             PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
-                    reason, sanitizeSample(sql), fresh.lastSuppressed);
+                    flattenControls(reason), sanitizeSample(sql), fresh.lastSuppressed);
         }
         return true;
     }
@@ -267,26 +279,38 @@ public class ViolationReporter {
      * 既能定位方言/语法问题，也不带出数据。</p>
      */
     static String sanitizeSample(String sql) {
-        StringBuilder out = new StringBuilder(Math.min(sql.length(), SAMPLE_SQL_MAX_LEN + 3));
+        String scan = sql.length() > SAMPLE_SCAN_MAX ? sql.substring(0, SAMPLE_SCAN_MAX) : sql;
+        StringBuilder out = new StringBuilder(Math.min(scan.length(), SAMPLE_SQL_MAX_LEN + 3));
         int i = 0;
-        while (i < sql.length() && out.length() <= SAMPLE_SQL_MAX_LEN) {
-            char c = sql.charAt(i);
-            if (c == '\'' || c == '"') {
-                out.append(c).append('?').append(c);
-                i = skipQuoted(sql, i, c);
-            } else if (Character.isDigit(c) && (i == 0 || !isIdentifierChar(sql.charAt(i - 1)))) {
-                out.append('?');
-                i = skipNumber(sql, i);
-            } else {
-                out.append(isControl(c) ? ' ' : c);
-                i++;
-            }
+        while (i < scan.length() && out.length() <= SAMPLE_SQL_MAX_LEN) {
+            i = appendSanitized(scan, i, out);
         }
         return out.length() > SAMPLE_SQL_MAX_LEN
                 ? out.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : out.toString();
     }
 
-    /** 跳过一段引号包裹的内容；未闭合时止于行尾，避免把后续语句一起当成字面量。 */
+    /** 追加当前位置的脱敏片段，返回下一个待扫描下标。 */
+    private static int appendSanitized(String sql, int i, StringBuilder out) {
+        char c = sql.charAt(i);
+        if (c == '\'' || c == '"') {
+            out.append(c).append('?').append(c);
+            return skipQuoted(sql, i, c);
+        }
+        if (Character.isDigit(c) && (i == 0 || !isIdentifierChar(sql.charAt(i - 1)))) {
+            out.append('?');
+            return skipNumber(sql, i);
+        }
+        out.append(isControl(c) ? ' ' : c);
+        return i + 1;
+    }
+
+    /**
+     * 跳过一段引号包裹的内容。
+     *
+     * <p>未闭合时一直吞到样本末尾，而不是止于行尾：解析失败的输入本就是残缺的，
+     * 半个引号之后的内容无法断定是不是字面量，宁可多抹一段，也不能把可能的数据漏出去。
+     * 抹掉的只是日志样本；判定与阻断走的是 AST，不受影响。</p>
+     */
     private static int skipQuoted(String sql, int start, char quote) {
         int i = start + 1;
         while (i < sql.length()) {
@@ -306,9 +330,30 @@ public class ViolationReporter {
         return i;
     }
 
-    /** 跳过数字字面量（含小数与指数），标识符里的数字由调用方的前置字符判断挡掉。 */
+    /**
+     * 跳过数字字面量：十进制小数、指数（{@code 1e10} / {@code 1.5E-3}）与十六进制
+     * （{@code 0x1F}）整体掩码。标识符里的数字由调用方的前置字符判断挡掉。
+     */
     private static int skipNumber(String sql, int start) {
-        int i = start;
+        if (isHexPrefix(sql, start)) {
+            return skipHex(sql, start + 2);
+        }
+        return skipExponent(sql, skipDigitsAndDot(sql, start));
+    }
+
+    private static boolean isHexPrefix(String sql, int start) {
+        return start + 1 < sql.length() && sql.charAt(start) == '0'
+                && (sql.charAt(start + 1) == 'x' || sql.charAt(start + 1) == 'X');
+    }
+
+    private static int skipHex(String sql, int i) {
+        while (i < sql.length() && isHexDigit(sql.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    private static int skipDigitsAndDot(String sql, int i) {
         boolean dot = false;
         while (i < sql.length()) {
             char c = sql.charAt(i);
@@ -324,17 +369,60 @@ public class ViolationReporter {
         return i;
     }
 
+    /** 只有 {@code e/E} 后跟（可带符号的）数字时才吞掉，避免把标识符 {@code e} 一起抹掉。 */
+    private static int skipExponent(String sql, int i) {
+        if (!startsExponent(sql, i)) {
+            return i;
+        }
+        int digits = skipSign(sql, i + 1);
+        if (!startsWithDigit(sql, digits)) {
+            return i;
+        }
+        return skipDigits(sql, digits);
+    }
+
+    private static boolean startsExponent(String sql, int i) {
+        return i < sql.length() && (sql.charAt(i) == 'e' || sql.charAt(i) == 'E');
+    }
+
+    private static int skipSign(String sql, int i) {
+        return i < sql.length() && (sql.charAt(i) == '+' || sql.charAt(i) == '-') ? i + 1 : i;
+    }
+
+    private static boolean startsWithDigit(String sql, int i) {
+        return i < sql.length() && Character.isDigit(sql.charAt(i));
+    }
+
+    private static int skipDigits(String sql, int i) {
+        while (startsWithDigit(sql, i)) {
+            i++;
+        }
+        return i;
+    }
+
+    private static boolean isHexDigit(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    }
+
     private static boolean isIdentifierChar(char c) {
         return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
+    /**
+     * 日志展示用的控制字符：C0（{@code < 0x20}）、DEL/C1（{@code 0x7f–0x9f}，含 NEL
+     * U+0085）、以及 Unicode 行/段分隔符 U+2028 / U+2029。
+     *
+     * <p>只压 ASCII 不够：不少日志收集器与终端会把 U+2028 / U+2029 当换行渲染，
+     * 攻击者用它们同样能伪造出第二条日志行。</p>
+     */
     private static boolean isControl(char c) {
-        return c < 0x20 || c == 0x7f;
+        return c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x2028 || c == 0x2029;
     }
 
     /**
-     * 日志展示用的控制字符压平。指纹/表名/归因都来自 SQL 或调用栈，
-     * 其中的 CR/LF 能伪造整行日志，展示前必须换成空格；无控制字符时原样返回。
+     * 日志展示用的控制字符压平。指纹/表名/描述/计划证据/归因/解析失败原因都可能
+     * 间接携带来自 SQL 的文本，其中的 CR/LF（含 Unicode 行分隔符）能伪造整行日志，
+     * 展示前必须换成空格；无控制字符时原样返回。
      */
     static String flattenControls(String value) {
         if (value == null) {

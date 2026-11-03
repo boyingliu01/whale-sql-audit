@@ -53,10 +53,25 @@ final class NfrLogs {
         return (Logger) LoggerFactory.getLogger(name);
     }
 
-    /** 安全扫描需要 WARN 级审计日志真的被输出；测试进程里把它显式打开。 */
-    static void enableWarn(String... loggerNames) {
-        for (String name : loggerNames) {
-            logger(name).setLevel(Level.WARN);
+    /**
+     * 安全扫描需要 WARN 级审计日志真的被输出；测试进程里把它显式打开。
+     *
+     * @return 各 logger 原来的级别（可能为 null，表示继承父级），交给 {@link #restore} 还原
+     */
+    static Level[] enableWarn(String... loggerNames) {
+        Level[] previous = new Level[loggerNames.length];
+        for (int i = 0; i < loggerNames.length; i++) {
+            Logger logger = logger(loggerNames[i]);
+            previous[i] = logger.getLevel();
+            logger.setLevel(Level.WARN);
+        }
+        return previous;
+    }
+
+    /** 还原 {@link #enableWarn} 改过的级别：探针是进程内的一个阶段，不能改变后续行为的日志口径。 */
+    static void restore(String[] loggerNames, Level[] previous) {
+        for (int i = 0; i < loggerNames.length && i < previous.length; i++) {
+            logger(loggerNames[i]).setLevel(previous[i]);
         }
     }
 }

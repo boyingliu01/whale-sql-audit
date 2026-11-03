@@ -32,7 +32,13 @@ final class NfrJmx {
         return count;
     }
 
-    /** 所有属性的「名称=值」文本；值统一转字符串后再交给扫描器。 */
+    /**
+     * 所有属性的「名称=值」文本；值统一转字符串后再交给扫描器。
+     *
+     * <p>域固定为 {@code whale.audit:*}：Druid 自己的数据源 MBean 在
+     * {@code com.alibaba.druid:*} 下，不会出现在这里，因此本探针不会读到连接串/账号。
+     * 返回值只用于内存内扫描；<b>任何要写入证据文件的内容都必须先经 {@link #redact}</b>。</p>
+     */
     static List<String> attributeDump() throws Exception {
         MBeanServer server = ManagementFactory.getPlatformMBeanServer();
         List<String> dump = new ArrayList<String>();
@@ -42,6 +48,20 @@ final class NfrJmx {
             }
         }
         return dump;
+    }
+
+    /**
+     * 证据落盘前的脱敏：保留「哪个 MBean 的哪个属性」，抹掉值本身。
+     *
+     * <p>命中敏感标记的属性值恰恰是最不该入版本库的东西；探针只需要证明
+     * 「这里有泄漏」以及泄漏位置，不需要把泄漏内容一起归档。</p>
+     */
+    static String redact(String entry) {
+        int separator = entry.indexOf('=');
+        if (separator < 0) {
+            return entry;
+        }
+        return entry.substring(0, separator + 1) + "<redacted>";
     }
 
     private static String read(MBeanServer server, ObjectName name, String attribute) {

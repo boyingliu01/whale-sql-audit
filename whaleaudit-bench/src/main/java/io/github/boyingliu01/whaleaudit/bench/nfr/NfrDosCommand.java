@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter;
@@ -39,17 +40,21 @@ final class NfrDosCommand {
         NfrDb audit = null;
         NfrDb baseline = null;
         String dbVersion = "unknown";
+        Level[] previousLevels = null;
         try {
             audit = NfrDb.open(options, NfrDb.Mode.L2);
             dbVersion = audit.databaseVersion();
             baseline = NfrDb.open(options, NfrDb.Mode.BASELINE);
             audit.ensureSchema(SCHEMA_ROWS, false);
-            NfrLogs.enableWarn(WhaleAuditFilter.class.getName());
+            previousLevels = NfrLogs.enableWarn(WhaleAuditFilter.class.getName());
             cases.add(probe(audit, baseline, "SEC-DOS/long-or", longOr()));
             cases.add(probe(audit, baseline, "SEC-DOS/deep-nest", deepNest()));
             cases.add(probe(audit, baseline, "SEC-DOS/big-in", bigIn()));
             cases.add(probe(audit, baseline, "SEC-DOS/wide-select", wideSelect()));
         } finally {
+            if (previousLevels != null) {
+                NfrLogs.restore(new String[]{WhaleAuditFilter.class.getName()}, previousLevels);
+            }
             close(audit);
             close(baseline);
         }

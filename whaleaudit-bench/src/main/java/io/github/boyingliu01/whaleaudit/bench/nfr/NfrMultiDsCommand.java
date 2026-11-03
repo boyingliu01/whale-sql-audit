@@ -1,5 +1,6 @@
 package io.github.boyingliu01.whaleaudit.bench.nfr;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
@@ -50,13 +51,14 @@ final class NfrMultiDsCommand {
         NfrDb first = null;
         NfrDb second = null;
         ListAppender<ILoggingEvent> dupLog = NfrLogs.attach(METRICS_LOGGER);
-        NfrLogs.enableWarn(METRICS_LOGGER);
+        Level[] previousLevels = NfrLogs.enableWarn(METRICS_LOGGER);
         try {
             first = open(options, "nfr-dup");
             second = open(options, "nfr-dup");
             cases.add(duplicateId(first, second, dupLog));
         } finally {
             NfrLogs.detach(dupLog, METRICS_LOGGER);
+            NfrLogs.restore(new String[]{METRICS_LOGGER}, previousLevels);
             close(second);
             close(first);
         }
