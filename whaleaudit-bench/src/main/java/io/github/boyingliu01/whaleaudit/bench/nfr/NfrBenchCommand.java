@@ -84,6 +84,7 @@ final class NfrBenchCommand {
                     new PhaseStats(overall, perOp));
             long cpuDelta = processCpuNanos() - cpuStart;
             NfrDb.AuditSnapshot after = db.auditSnapshot();
+            NfrDb.PoolSnapshot pool = db.poolSnapshot();
 
             NfrJson json = new NfrJson().beginObject()
                     .field("kind", "l2-ab")
@@ -97,6 +98,9 @@ final class NfrBenchCommand {
                     .field("rows", rows)
                     .field("seed", seed)
                     .field("injectedRttMs", rttMillis)
+                    .field("poolMax", db.maxActive())
+                    .field("poolInitial", Math.min(options.getInt("pool-initial", threads), db.maxActive()))
+                    .field("poolWaitMs", options.getLong("pool-wait-ms", 10000L))
                     .endObject()
                     .raw("result", overall.toJson().toString())
                     .objectStart("ops");
@@ -105,12 +109,13 @@ final class NfrBenchCommand {
             }
             json.endObject();
             json.raw("audit", auditJson(before, after, overall, mode).toString());
+            json.raw("pool", poolJson(pool).toString());
             json.raw("cpu", cpuJson(cpuDelta, overall).toString());
             json.endObject();
 
             write(options, json.toString());
             NfrConsole.print(json.toString());
-            return overall.failures() == 0 && invariantsHold(before, after, overall, mode) ? 0 : 2;
+            return exitCode(overall, before, after, mode, pool);
         } finally {
             if (db != null) {
                 db.close();
@@ -235,6 +240,18 @@ final class NfrBenchCommand {
                 .endObject();
     }
 
+    private static NfrJson poolJson(NfrDb.PoolSnapshot pool) {
+        return new NfrJson().beginObject()
+                .field("active", pool.active)
+                .field("pooling", pool.pooling)
+                .field("maxActive", pool.maxActive)
+                .field("waitingThreads", pool.waiting)
+                .field("connectCount", pool.connectCount)
+                .field("recycleCount", pool.recycleCount)
+                .field("drained", pool.drained())
+                .endObject();
+    }
+
     private static NfrJson cpuJson(long cpuDeltaNanos, NfrStats stats) {
         double elapsedSeconds = stats.elapsedMillis() / 1000.0;
         double cpuSeconds = cpuDeltaNanos / 1_000_000_000.0;
@@ -263,6 +280,19 @@ final class NfrBenchCommand {
         return after.evaluations - before.evaluations >= stats.completed()
                 && after.blocked - before.blocked == 0L
                 && after.internalErrors - before.internalErrors == 0L;
+    }
+
+    /**
+     * 跑批的进程退出码：0 只有三条判据同时成立才给——无失败请求、审计不变量成立、
+     * 压测结束后连接池已排空。写进退出码而不是只写进 JSON，是为了让跑批脚本
+     * 不可能把「泄漏了连接的一轮」当成成功证据归档。
+     */
+    private static int exitCode(NfrStats overall, NfrDb.AuditSnapshot before,
+                                NfrDb.AuditSnapshot after, NfrDb.Mode mode,
+                                NfrDb.PoolSnapshot pool) {
+        return overall.failures() == 0
+                && invariantsHold(before, after, overall, mode)
+                && pool.drained() ? 0 : 2;
     }
 
     private static long processCpuNanos() {

@@ -1,0 +1,124 @@
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java
+index 5e95e94..210d204 100644
+--- a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java
+@@ -84,6 +84,7 @@ final class NfrBenchCommand {
+                     new PhaseStats(overall, perOp));
+             long cpuDelta = processCpuNanos() - cpuStart;
+             NfrDb.AuditSnapshot after = db.auditSnapshot();
++            NfrDb.PoolSnapshot pool = db.poolSnapshot();
+ 
+             NfrJson json = new NfrJson().beginObject()
+                     .field("kind", "l2-ab")
+@@ -97,6 +98,9 @@ final class NfrBenchCommand {
+                     .field("rows", rows)
+                     .field("seed", seed)
+                     .field("injectedRttMs", rttMillis)
++                    .field("poolMax", db.maxActive())
++                    .field("poolInitial", Math.min(options.getInt("pool-initial", threads), db.maxActive()))
++                    .field("poolWaitMs", options.getLong("pool-wait-ms", 10000L))
+                     .endObject()
+                     .raw("result", overall.toJson().toString())
+                     .objectStart("ops");
+@@ -105,12 +109,15 @@ final class NfrBenchCommand {
+             }
+             json.endObject();
+             json.raw("audit", auditJson(before, after, overall, mode).toString());
++            json.raw("pool", poolJson(pool).toString());
+             json.raw("cpu", cpuJson(cpuDelta, overall).toString());
+             json.endObject();
+ 
+             write(options, json.toString());
+             NfrConsole.print(json.toString());
+-            return overall.failures() == 0 && invariantsHold(before, after, overall, mode) ? 0 : 2;
++            return overall.failures() == 0
++                    && invariantsHold(before, after, overall, mode)
++                    && pool.drained() ? 0 : 2;
+         } finally {
+             if (db != null) {
+                 db.close();
+@@ -235,6 +242,18 @@ final class NfrBenchCommand {
+                 .endObject();
+     }
+ 
++    private static NfrJson poolJson(NfrDb.PoolSnapshot pool) {
++        return new NfrJson().beginObject()
++                .field("active", pool.active)
++                .field("pooling", pool.pooling)
++                .field("maxActive", pool.maxActive)
++                .field("waitingThreads", pool.waiting)
++                .field("connectCount", pool.connectCount)
++                .field("recycleCount", pool.recycleCount)
++                .field("drained", pool.drained())
++                .endObject();
++    }
++
+     private static NfrJson cpuJson(long cpuDeltaNanos, NfrStats stats) {
+         double elapsedSeconds = stats.elapsedMillis() / 1000.0;
+         double cpuSeconds = cpuDeltaNanos / 1_000_000_000.0;
+diff --git a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java
+index 20c7a52..63a4fa1 100644
+--- a/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java
++++ b/whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDb.java
+@@ -50,10 +50,14 @@ final class NfrDb {
+         ds.setDriverClassName("mysql".equals(dbType)
+                 ? "com.mysql.cj.jdbc.Driver" : "org.postgresql.Driver");
+         int threads = options.getInt("threads", 8);
+-        ds.setInitialSize(threads);
+-        ds.setMinIdle(threads);
+-        ds.setMaxActive(Math.max(threads + 4, threads * 2));
+-        ds.setMaxWait(10000L);
++        // 并发扫描必须让池容量与线程数解耦：默认 2×threads 在 128 线程时要 256 条连接，
++        // 超过 MySQL 151 / PG 100 的默认上限；显式 --pool-max 让被测并发与库容量各自可控。
++        int poolMax = options.getInt("pool-max", Math.max(threads + 4, threads * 2));
++        int poolInitial = Math.min(options.getInt("pool-initial", threads), poolMax);
++        ds.setInitialSize(poolInitial);
++        ds.setMinIdle(poolInitial);
++        ds.setMaxActive(poolMax);
++        ds.setMaxWait(options.getLong("pool-wait-ms", 10000L));
+         ds.setPoolPreparedStatements(Boolean.parseBoolean(options.get("pool-ps", "true")));
+         ds.setMaxPoolPreparedStatementPerConnectionSize(32);
+         ds.setTestOnBorrow(false);
+@@ -221,6 +225,13 @@ final class NfrDb {
+         connection.setAutoCommit(true);
+     }
+ 
++    /** 读取连接池计数；用于证明压测结束后借出的连接已全部归还。 */
++    PoolSnapshot poolSnapshot() {
++        return new PoolSnapshot(dataSource.getActiveCount(), dataSource.getPoolingCount(),
++                dataSource.getMaxActive(), dataSource.getWaitThreadCount(),
++                dataSource.getConnectCount(), dataSource.getRecycleCount());
++    }
++
+     /** 读取审计 JMX 指标；未启用或读取失败返回 null 值。 */
+     AuditSnapshot auditSnapshot() {
+         if (!auditEnabled) {
+@@ -271,4 +282,28 @@ final class NfrDb {
+             this.internalErrors = internalErrors;
+         }
+     }
++
++    /** 某一时刻的连接池计数。 */
++    static final class PoolSnapshot {
++        final int active;
++        final int pooling;
++        final int maxActive;
++        final int waiting;
++        final long connectCount;
++        final long recycleCount;
++
++        PoolSnapshot(int active, int pooling, int maxActive, int waiting,
++                     long connectCount, long recycleCount) {
++            this.active = active;
++            this.pooling = pooling;
++            this.maxActive = maxActive;
++            this.waiting = waiting;
++            this.connectCount = connectCount;
++            this.recycleCount = recycleCount;
++        }
++
++        boolean drained() {
++            return active == 0 && waiting == 0;
++        }
++    }
+ }

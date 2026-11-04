@@ -1,0 +1,20 @@
+{
+  "capturedAt": "2026-11-03T16:02:00Z",
+  "mysql": {
+    "container": "wa-bench-mysql84",
+    "image": "mysql:8.4",
+    "version": "8.4.13",
+    "maxConnections": 151,
+    "changedForCampaign": false
+  },
+  "postgresql": {
+    "container": "wa-bench-pg16",
+    "image": "postgres:16",
+    "version": "16.15",
+    "maxConnections": 300,
+    "defaultMaxConnections": 100,
+    "changedForCampaign": true,
+    "change": "ALTER SYSTEM SET max_connections = 300 + 容器重启；仅用于让 128 线程各持一条连接的池容量（132）不被默认上限截断"
+  },
+  "note": "两库均为本机 Docker 专用压测容器；并发扫描的池容量由 --pool-max=threads+4 显式给定，与库上限分开记录。"
+}

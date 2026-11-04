@@ -50,10 +50,14 @@ final class NfrDb {
         ds.setDriverClassName("mysql".equals(dbType)
                 ? "com.mysql.cj.jdbc.Driver" : "org.postgresql.Driver");
         int threads = options.getInt("threads", 8);
-        ds.setInitialSize(threads);
-        ds.setMinIdle(threads);
-        ds.setMaxActive(Math.max(threads + 4, threads * 2));
-        ds.setMaxWait(10000L);
+        // 并发扫描必须让池容量与线程数解耦：默认 2×threads 在 128 线程时要 256 条连接，
+        // 超过 MySQL 151 / PG 100 的默认上限；显式 --pool-max 让被测并发与库容量各自可控。
+        int poolMax = options.getInt("pool-max", Math.max(threads + 4, threads * 2));
+        int poolInitial = Math.min(options.getInt("pool-initial", threads), poolMax);
+        ds.setInitialSize(poolInitial);
+        ds.setMinIdle(poolInitial);
+        ds.setMaxActive(poolMax);
+        ds.setMaxWait(options.getLong("pool-wait-ms", 10000L));
         ds.setPoolPreparedStatements(Boolean.parseBoolean(options.get("pool-ps", "true")));
         ds.setMaxPoolPreparedStatementPerConnectionSize(32);
         ds.setTestOnBorrow(false);
@@ -221,6 +225,13 @@ final class NfrDb {
         connection.setAutoCommit(true);
     }
 
+    /** 读取连接池计数；用于证明压测结束后借出的连接已全部归还。 */
+    PoolSnapshot poolSnapshot() {
+        return new PoolSnapshot(dataSource.getActiveCount(), dataSource.getPoolingCount(),
+                dataSource.getMaxActive(), dataSource.getWaitThreadCount(),
+                dataSource.getConnectCount(), dataSource.getRecycleCount());
+    }
+
     /** 读取审计 JMX 指标；未启用或读取失败返回 null 值。 */
     AuditSnapshot auditSnapshot() {
         if (!auditEnabled) {
@@ -269,6 +280,30 @@ final class NfrDb {
             this.blocked = blocked;
             this.shadow = shadow;
             this.internalErrors = internalErrors;
+        }
+    }
+
+    /** 某一时刻的连接池计数。 */
+    static final class PoolSnapshot {
+        final int active;
+        final int pooling;
+        final int maxActive;
+        final int waiting;
+        final long connectCount;
+        final long recycleCount;
+
+        PoolSnapshot(int active, int pooling, int maxActive, int waiting,
+                     long connectCount, long recycleCount) {
+            this.active = active;
+            this.pooling = pooling;
+            this.maxActive = maxActive;
+            this.waiting = waiting;
+            this.connectCount = connectCount;
+            this.recycleCount = recycleCount;
+        }
+
+        boolean drained() {
+            return active == 0 && waiting == 0;
         }
     }
 }

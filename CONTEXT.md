@@ -211,9 +211,10 @@ npx xp-gate gate-3                                          # CCN ratchet（无�
 | Phase A 报告与原始数据 | `docs/nfr/reports/Phase-A-基准与预算冻结-2026-11-02.md`、`docs/nfr/data/phase-a/2026-11-02/`（含 `jmh-wsl2-*` 与 `env-wsl.txt`） |
 | Druid 升级性能说明（面向研发） | `docs/nfr/reports/Druid-1.2.28-升级性能说明-2026-11-02.md` |
 | 可移植压测包 | `scripts/nfr/bench-kit/`（MySQL 8.4 / PG 16 / Toxiproxy） |
-| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.8.md`（v0.1–v0.7 为历史） |
+| 接入决策卡 | `docs/nfr/生产接入决策卡-v0.9.md`（v0.1–v0.8 为历史） |
 | Phase B 报告与原始数据 | `docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md`、`docs/nfr/data/phase-b/2026-11-02/` |
 | Phase C 报告与原始数据 | `docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`、`docs/nfr/data/phase-c/2026-11-03/`（`summary.json` 可复算；证据在代码提交 `de2c736`（含 D-06 修复、探针加固与两轮代码走查修复）上采集，`gitDirty=false`、无需源码补丁；`d06-probe/` 为 D-06 A/B，`verification-tests.log` 为全量回归） |
+| 并发扫描报告与原始数据 | `docs/nfr/reports/并发扫描报告-2026-11-04.md`、`docs/nfr/data/phase-c/2026-11-03/concurrency/`（20 份 JSON 同源，`summary.json` 可复算；脏工作区用 `source-snapshot.patch` 绑定 `de67be2`；`db-settings.json` 记录 PG 100→300） |
 
 **R16 已关闭（0.8.0.0）**：Druid 1.2.28 起 `SQLDialect.of` 改为静态缓存，L2 固定开销由
 约 129.6µs（Windows）/ 106.8µs（WSL2 Linux）降到约 2.1–2.7µs/条；
@@ -234,7 +235,12 @@ L0 门禁真实构建正向 0 / 反向 1；2ms RTT 饱和吞吐 −0.66%（MySQL
 `StackOverflowError`，2 例 degraded，D-07 未关闭）、多数据源 8/8、EXPLAIN 池 6.25%、
 高基数缓存 1.38MiB、依赖 CVE（Critical/High 0，MODERATE 1 条已修复）。32/32 断言通过，
 30 例 clean / 2 例 degraded；汇总由 `analyze-phase-c.py` 生成，`pytest docs` 逐字比对。
-**R14 不能关闭，生产灰度条件不变**；浸泡/并发/K8s/止血演练与目标环境 p99 复测仍未执行。
+**并发扫描（R03 / NFR-02）本地单轮已完成（2026-11-04，R03 PARTIAL）**：1/8/32/64/128 ×
+MySQL/PG × baseline/L2 共 20 组，20/20 验收通过（0 失败、L2 0 阻断、0 内部异常、池借出归零）；
+64/128 线程 L2/baseline 吞吐比 0.906–1.080，未见审计特有拐点。单轮 Windows 回环 30s，
+目标 Linux 多轮复测前 R03 不关闭。
+
+**R14 不能关闭，生产灰度条件不变**；浸泡/K8s/止血演练、R03 目标环境多轮与目标环境 p99 复测仍未执行。
 
 **对外口径**：面向接入方的一句话结论与数据放在
 `docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md`。该报告只引用
