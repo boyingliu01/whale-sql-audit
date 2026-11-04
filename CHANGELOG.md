@@ -5,6 +5,25 @@ All notable changes to whaleAudit will be documented in this file.
 <!-- 本行以下至 legacy-refs:end 之间的旧命名空间字面量是迁移说明的必要引用；
      该哨兵对由 whaleaudit-core 的 ResidualNamespaceTest 门禁校验（成对/不嵌套/未闭合即失败），请勿删除或移作他用 -->
 
+## [Unreleased]
+
+### 非功能证据：并发扫描（R03 / NFR-02，仅台架与证据）
+
+- **台架（`whaleaudit-bench`，不进入发布产物）**：`bench` 新增 `--pool-max` /
+  `--pool-initial` / `--pool-wait-ms`，输出连接池快照（active/pooling/waiting/connect/recycle），
+  并把「测量结束后池借出归零」纳入进程退出码。默认行为不变（仍为 `2×threads`），
+  旧结论不受影响。同一提交内另有一处 Gate 3 驱动的重构：`run` 的退出码判据抽成
+  `exitCode(...)`（圈复杂度 11 → 7），不改变计时与测量语义；归档补丁仍对应采集时的构建输入。
+- **扫描**：MySQL 8.4.13 与 PostgreSQL 16.15，各 1/8/32/64/128 线程，baseline 与 L2 shadow
+  各一轮，闭环饱和 30s；共 20 组。验收 **20/20 通过**：0 SQL 失败、L2 0 阻断、
+  0 审计内部异常、每条 SQL 均被审计、池 `active=0` / `waiting=0`。
+- **扩展性**：64/128 线程 L2/baseline 吞吐比 MySQL `1.080 / 0.915`、PostgreSQL
+  `0.918 / 0.906`，未见随并发放大的审计特有拐点；R03 记 **PARTIAL**，目标 Linux 多轮
+  复测完成前不关闭。
+- 证据：`docs/nfr/data/phase-c/2026-11-03/concurrency/`（20 份 JSON 同源，
+  `summary.json` 可复算）；报告：`docs/nfr/reports/并发扫描报告-2026-11-04.md`。
+  PostgreSQL `max_connections` 在本批从 100 上调到 300，已在 `db-settings.json` 披露。
+
 ## [0.8.4.0] - 2026-11-03
 
 > **本版本包含两处安全修复（D-06 / D-08）与 Phase C 本地六项证据**。产品行为只在
