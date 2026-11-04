@@ -124,17 +124,27 @@ def pick(runs, db, mode, threads):
     raise AssertionError(f"缺少 {db}/{mode}/t{threads}")
 
 
-def acceptance(rows):
-    l2 = [row for row in rows if row["mode"] == "l2"]
+def is_drained(row):
+    return row["poolActive"] == 0 and row["poolWaiting"] == 0 and row["drained"]
+
+
+def l2_acceptance(l2):
+    """L2（shadow）独有的三条判据：不阻断、不内部异常、每条 SQL 都被审计。"""
     return {
-        "noFailures": all(row["failed"] == 0 for row in rows),
         "noBlock": all(row["blockedDelta"] == 0 for row in l2),
         "noInternalError": all(row["internalErrorsDelta"] == 0 for row in l2),
         "allEvaluated": all(row["allEvaluated"] for row in l2),
-        "noLeak": all(
-            row["poolActive"] == 0 and row["poolWaiting"] == 0 and row["drained"]
-            for row in rows
-        ),
+    }
+
+
+def acceptance(rows):
+    l2_ok = l2_acceptance([row for row in rows if row["mode"] == "l2"])
+    return {
+        "noFailures": all(row["failed"] == 0 for row in rows),
+        "noBlock": l2_ok["noBlock"],
+        "noInternalError": l2_ok["noInternalError"],
+        "allEvaluated": l2_ok["allEvaluated"],
+        "noLeak": all(is_drained(row) for row in rows),
         "allExitZero": all(row["exitCode"] == 0 for row in rows),
     }
 
