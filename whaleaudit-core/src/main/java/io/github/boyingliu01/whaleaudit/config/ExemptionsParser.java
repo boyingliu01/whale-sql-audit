@@ -32,7 +32,8 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *
  * <p>语法契约（schema 外任何结构抛 {@link IllegalArgumentException} 带 1-based 行号，绝不放行）：</p>
  * <ul>
- *   <li>值一律双引号标量；内部 {@code \"} 与 {@code \\} 转义合法；冒号/井号在引号内合法</li>
+ *   <li>值一律双引号标量；内部 {@code \"} {@code \\} {@code \n} {@code \r} {@code \t} 转义合法
+ *       （后三者承载 parameterize 多行指纹）；冒号/井号在引号内合法</li>
  *   <li>仅整行 {@code #} 注释；禁行内注释；禁 tab；剥 UTF-8 BOM；CRLF 兼容</li>
  *   <li>rule 先 trim + 转大写再校验 ∈ {@code RuleConfigLoader.knownRuleIds()}（WH001-WH009）</li>
  *   <li>dbType ∈ mysql/postgresql/oracle；reviewBy 若存在必须是合法 ISO 日期</li>
@@ -54,6 +55,14 @@ final class ExemptionsParser {
             "id", "appName", "dbType", "rule", "fingerprint", "reason", "owner", "reviewBy"};
 
     private static final int REQUIRED_COUNT = 7;
+
+    /**
+     * 受限子集支持的转义：源字符（{@code ESCAPE_CHARS}）与解码目标（{@code DECODED_CHARS}）按下标一一对应，
+     * 必须同步增删。{@code \n}/{@code \r}/{@code \t} 把 parameterize 的多行指纹压成单行标量承载，
+     * 解析时逐字符还原，保证与处置点指纹严格相等（REQ-005 字节级闭环）。
+     */
+    private static final String ESCAPE_CHARS = "\"\\nrt";
+    private static final String DECODED_CHARS = "\"\\\n\r\t";
 
     private static final Pattern ENTRY_START = Pattern.compile("^- id: (.*)$");
     private static final Pattern CONTINUATION = Pattern.compile("^  ([A-Za-z]+): (.*)$");
@@ -153,11 +162,12 @@ final class ExemptionsParser {
             throw fail(lineNo, "悬空转义符 \\（转义必须出现在闭合引号前）");
         }
         char e = rest.charAt(backslash + 1);
-        if (e == '"' || e == '\\') {
-            sb.append(e);
-            return backslash + 2;
+        int idx = ESCAPE_CHARS.indexOf(e);
+        if (idx < 0) {
+            throw fail(lineNo, "不支持的转义 \\" + e + "（仅支持 \\\" \\\\ \\n \\r \\t）");
         }
-        throw fail(lineNo, "不支持的转义 \\" + e + "（仅支持 \\\" 与 \\\\）");
+        sb.append(DECODED_CHARS.charAt(idx));
+        return backslash + 2;
     }
 
     private static boolean isKnownKey(String key) {
