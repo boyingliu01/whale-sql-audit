@@ -51,6 +51,8 @@ public final class RuleConfigLoader {
     public static final String KEY_SUMMARY_LOG_ENABLED = "whale.audit.summaryLogEnabled";
     /** 全局治理模式（REQ-G1）：off|baseline，缺省 off，非法值 fail-fast */
     public static final String KEY_GOVERNANCE_MODE = "whale.audit.governance.mode";
+    /** 应用名（REQ-003）：例外四元组的应用身份维；未配置→所有例外不生效（fail-closed） */
+    public static final String KEY_APP_NAME = "whale.audit.appName";
 
     // ---- 归因与染色（v0.5.0）----
     /** 归因总开关（默认 true：只写日志，不改 SQL） */
@@ -252,13 +254,26 @@ public final class RuleConfigLoader {
         boolean summaryLogEnabled = ConfigValueParser.parseBoolean(KEY_SUMMARY_LOG_ENABLED, props, true);
         GovernanceMode governanceMode = ConfigValueParser.parseGovernanceMode(props);
 
-        AuditConfig auditConfig = new AuditConfig(enabled, shadow, env, dbType,
-                cacheMaxEntries, negCacheMaxEntries, negTtlSeconds, parseFailAction,
-                summaryLogEnabled, governanceMode, configVersion,
-                buildAttributionConfig(props));
+        AuditConfig auditConfig = AuditConfig.builder()
+                .enabled(enabled).shadow(shadow).env(env).dbType(dbType)
+                .cacheMaxEntries(cacheMaxEntries).negativeCacheMaxEntries(negCacheMaxEntries)
+                .negativeCacheTtlSeconds(negTtlSeconds).parseFailAction(parseFailAction)
+                .summaryLogEnabled(summaryLogEnabled).governanceMode(governanceMode)
+                .configVersion(configVersion).attributionConfig(buildAttributionConfig(props))
+                .appName(parseAppName(props))
+                .build();
 
         Map<String, RuleConfig> rules = buildRuleConfigs(props, env, governanceMode);
         return new LoadedConfig(auditConfig, rules);
+    }
+
+    /** appName 解析（REQ-003）：trim 后非空才生效；null/空白→null（未配置，fail-closed）。 */
+    private static String parseAppName(Properties props) {
+        String raw = props.getProperty(KEY_APP_NAME);
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        return raw.trim();
     }
 
     /**
