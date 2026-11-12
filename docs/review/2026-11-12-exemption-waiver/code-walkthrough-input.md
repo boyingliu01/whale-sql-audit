@@ -1,7 +1,7 @@
 # Code Walkthrough — 违规例外（豁免/waiver）机制
 
 > code-walkthrough ｜ whale-sql-audit（Java 8 / Maven 多模块 Druid JDBC Filter）
-> 分支 sprint/2026-11-12-01 ｜ 范围 `1b0dba9..HEAD`（8 提交，40 文件，+4507/−124）
+> 分支 sprint/2026-11-12-01 ｜ 范围 `1b0dba9..HEAD`（10 提交，44 文件，+5031/−124，截至测试对齐提交 2936895；本评审输入随之刷新）
 > 因单席位 prompt 预算硬约束（technical 席 ~30KB 实测上限），按重要性呈现**安全关键核心代码原文**，
 > §2 显式列出因体积省略/摘录的文件。代码摘录保留判定逻辑原文，冗长 javadoc 从略（完整源码见仓库）。
 
@@ -26,9 +26,10 @@ REQ：001 数据模型+fail-closed 解析器+不可变匹配集｜002 热加载�
 ```
 00f5542 docs Phase2 设计产物  fa15791 REQ-001  8a08a1b REQ-003  41aafca REQ-002
 08bcbd0 REQ-005  df87fce REQ-004  28db9ad REQ-006  50970b6 fix(接线 appName 守卫+指纹跨 overload 闭环,盲评周期1)
+9145fd8 docs(本评审输入)  2936895 test(REQ-006 文档同源守卫 ExemptionDocConsistencyTest + AC 追溯标注,对齐分 66.4→95.4；仅验证侧,§3 实现不变)
 ```
 
-## 2. 文件清单与呈现状态（40 文件）
+## 2. 文件清单与呈现状态（44 文件）
 
 **核心实现 — §3 呈现安全关键代码原文：**
 ExemptionsParser(新348行,摘录核心)｜ExemptionSet(新95,关键方法)｜ExemptionEntry(新111,关键方法)｜
@@ -37,10 +38,10 @@ RuleConfigLoader(改+139,例外隔离)｜AuditMetrics(改+47,豁免计数)｜Sql
 
 **因体积省略 — 装配/getter（无判定逻辑）：** AuditVerdictMXBean(+17,JMX getter)｜WhaleAuditFilter(+3,装配接线)。
 
-**因体积省略 — 测试 13 文件（核心逻辑验证侧，§4 边界清单+全套件绿独立保证）：** AuditConfigTest / ExemptionAppNameGuardTest /
+**因体积省略 — 测试 16 文件（核心逻辑验证侧，§4 边界清单+全套件绿独立保证）：** AuditConfigTest / ExemptionAppNameGuardTest /
 ExemptionEntryTest / ExemptionSetTest / ExemptionsParserTest / RuleConfigLoaderExemptionTest / RuleConfigLoaderTest /
 SqlFingerprintToolRoundTripTest / ViolationDisposerExemptionTest / ViolationReporterTest / WhaleAuditFilterIntegrationTest /
-SqlFingerprintToolTest / AuditMetricsTest；test/resources/exemptions.yaml。
+SqlFingerprintToolTest / AuditMetricsTest / ArchitectureConstraintTest / DocNumericConsistencyTest / ExemptionDocConsistencyTest(新,REQ-006 文档同源守卫)；test/resources/exemptions.yaml。
 
 **因体积省略 — e2e/文档/构建胶水：** e2e VerifyMain(+177)/WaivedCapture(新72)/README/pom；设计文档(Phase2 已三席 APPROVED)/
 使用手册/审批模板；CHANGELOG/README/VERSION(0.7.0.0)/specification.yaml/各 pom(0.7.0)。
@@ -332,7 +333,7 @@ static String escape(String fingerprint) {   // ExemptionsParser 双引号标量
 ### 3.10 AuditConfig — appName 经 Builder 接入（REQ-003，摘要）
 `private final String appName`(未配置=null→所有例外不生效)。规范构造 `AuditConfig(Builder b)` 唯一入口,`this.appName=b.appName`;既有 4 个 telescoping 公共构造器逐级 delegate,appName 留 null 兼容存量。`Builder.appName(String)`/`getAppName()`。**不扩第 13 参**(遵守 :110 builder 契约)。Loader.build() 经 `KEY_APP_NAME="whale.audit.appName"`(trim 非空才生效,null/空白→null)显式设置。
 
-## 4. 测试覆盖与锁定边界（13 测试文件，全套件绿，TDD 同提交）
+## 4. 测试覆盖与锁定边界（16 测试文件，全套件绿，TDD 同提交）
 
 - **归一后同键**：IN 列表元素个数/注释/大小写/空白归一后四元组同键命中。
 - **WH005 值敏感**(深分页大 OFFSET=warn)：模板级例外=豁免所有绑定值(手册+审批模板显式声明)。
@@ -345,6 +346,7 @@ static String escape(String fingerprint) {   // ExemptionsParser 双引号标量
 - **字节级往返**：escape→台账→decode→match，三方言一致；多行指纹 \n\r\t 承载。
 - **热加载隔离**：坏台账不冻结 rules；不可变原子发布无 torn read；过期扫描 gauge 无流量也暴露腐化。
 - **架构合规**：ArchitectureConstraintTest 6/6(新类归层)；CCN 清零；覆盖率棘轮 line≥0.91/branch≥0.81。
+- **文档同源**(新 ExemptionDocConsistencyTest,REQ-006/AC-006-01/03/04)：手册/审批模板安全声明(威胁模型/0640/PR/UTC/回滚/漂移/WH005 模板级)改文档即红；指标文档⇄MXBean 双向一致。
 
 ## 5. 各席位走查问题
 
