@@ -538,6 +538,29 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
+    // ---------- REQ-003：appName 纳入 configSignature，变更触发缓存清理 ----------
+
+    @Test
+    void appNameChangeReloadClearsCache() throws Exception {
+        Harness h = harness("appname", null, "");
+        initTable(h);
+        Connection conn = h.ds.getConnection();
+        try {
+            try (Statement st = conn.createStatement()) {
+                try (ResultSet ignored = st.executeQuery("SELECT id FROM t WHERE id = 1")) {
+                    // 写入模板缓存
+                }
+                assertThat(h.filter.templateCache().size()).isGreaterThan(0);
+                // 外部文件新增 appName → configSignature 变化 → 缓存整体失效（AC-003-04）
+                writeConfig(h.configFile, "whale.audit.appName=nightly-job");
+                h.filter.reload();
+                assertThat(h.filter.templateCache().size()).isZero();
+            }
+        } finally {
+            conn.close();
+        }
+    }
+
     // ---------- F5：summaryLogEnabled 开关 ----------
 
     @Test

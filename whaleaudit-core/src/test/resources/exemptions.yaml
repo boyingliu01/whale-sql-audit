@@ -58,6 +58,21 @@
   reason: "EMPTY 为 static final 不可变实例（final 字段 + unmodifiable 视图 + 防御性拷贝），类加载期急切初始化，无懒加载竞态/可变状态，empty()/of() getter 无需同步（SpotBugs 误报）"
   reviewBy: "2027-11-12"
 
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "appName 缺失一次性 WARN 实参为固定提示文案与配置键名，均由本类生成，非外部不可信输入，无日志注入面"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+  rule: "SING_SINGLETON_HAS_NONPRIVATE_CONSTRUCTOR"
+  reason: "构造器有意非私有以供单测 new 独立实例（一次性闩锁永久静默、共享单例无法跨用例复位，须独立实例确定性验证去重）；生产恒用 shared() 的 static final 急切初始化单例，无重复告警面。文档化测试取舍，非封装缺陷"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+  rule: "SING_SINGLETON_GETTER_NOT_SYNCHRONIZED"
+  reason: "SHARED 为 static final 急切初始化（类加载期完成），无懒加载竞态；shared() 仅返回共享引用，闩锁并发由 AtomicBoolean.compareAndSet 保证，getter 无需同步（SpotBugs 误报，与 ExemptionSet 同口径）"
+  reviewBy: "2027-11-13"
+
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
   rule: "DoubleCheckedLocking"
   reason: "current 字段已 volatile，DCL 语义正确（PMD 误报）"

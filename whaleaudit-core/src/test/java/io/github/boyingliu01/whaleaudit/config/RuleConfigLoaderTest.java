@@ -62,6 +62,34 @@ class RuleConfigLoaderTest {
         assertThat(loaded.getRuleConfig("WH001").isShadow()).isTrue();
     }
 
+    // ---------- REQ-003：appName 解析 ----------
+
+    @Test
+    void appNameAbsentDefaultsToNull() {
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+        assertThat(loader.load().getAuditConfig().getAppName()).isNull();
+    }
+
+    @Test
+    void appNameParsedFromJdbcParams() {
+        Properties jdbc = new Properties();
+        jdbc.setProperty(RuleConfigLoader.KEY_APP_NAME, "nightly-job");
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        assertThat(loader.load().getAuditConfig().getAppName()).isEqualTo("nightly-job");
+    }
+
+    @Test
+    void appNameTrimmedAndBlankBecomesNull() {
+        Properties padded = new Properties();
+        padded.setProperty(RuleConfigLoader.KEY_APP_NAME, "  nightly-job  ");
+        assertThat(new RuleConfigLoader(NO_CLASSPATH, padded).load().getAuditConfig().getAppName())
+                .isEqualTo("nightly-job");
+
+        Properties blank = new Properties();
+        blank.setProperty(RuleConfigLoader.KEY_APP_NAME, "   ");
+        assertThat(new RuleConfigLoader(NO_CLASSPATH, blank).load().getAuditConfig().getAppName()).isNull();
+    }
+
     // ---------- ① classpath 级 ----------
 
     @Test
