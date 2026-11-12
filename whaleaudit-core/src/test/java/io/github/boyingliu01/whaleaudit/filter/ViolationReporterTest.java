@@ -333,7 +333,7 @@ class ViolationReporterTest {
     }
 
     // ==================================================================
-    // REQ-004：例外命中留痕（WAIVED，INFO 独立流）+ 过期告警（WARN 独立流）
+    // REQ-004 / AC-004-08：例外命中留痕（WAIVED，INFO 独立流）+ 过期告警（WARN 独立流）
     // ==================================================================
 
     private ExemptionEntry exemption(String id, LocalDate reviewBy) {
