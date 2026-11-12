@@ -30,12 +30,12 @@ import javax.sql.DataSource;
  * 目的是验证 whaleAudit 在非单元测试环境下的实际表现 —— 规则是否真能命中、
  * 阻断是否真能拦住、执行计划采集是否真的跑起来。</p>
  *
- * <p>三个阶段各自建一个独立的 Druid 数据源（独立的治理模式），避免状态串扰。</p>
+ * <p>五个阶段各自建一个独立的 Druid 数据源（独立的治理模式），避免状态串扰。</p>
  *
  * <p>运行方式：</p>
  * <pre>
  *   mvn -q package
- *   java -jar target/whaleaudit-verify-1.0.0-jar-with-dependencies.jar
+ *   java -jar target/whaleaudit-e2e-verify-&lt;version&gt;-jar-with-dependencies.jar
  * </pre>
  */
 public final class VerifyMain {
@@ -65,7 +65,7 @@ public final class VerifyMain {
         // 豁免留痕走独立 whale.audit.waived 流，同样须先挂再建数据源（REQ-004）。
         WaivedCapture.install();
 
-        banner("whaleAudit 真实场景验证 · 被测版本 0.6.1");
+        banner("whaleAudit 真实场景验证 · 被测版本 0.7.0");
 
         banner("一、规则命中验证（治理模式 baseline：只告警，不阻断）");
         withDataSource("baseline", VerifyMain::runBaselineSuite);

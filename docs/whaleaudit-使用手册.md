@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.6.1.0（执行计划深度分析 WH009）· 更新日期：2026-10-30
+> 版本：0.7.0.0（违规例外/豁免机制）· 更新日期：2026-11-13
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.6.1/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.7.0/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.6.1.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.7.0.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.6.1</version>
+    <version>0.7.0</version>
 </dependency>
 ```
 
@@ -69,7 +69,7 @@ mvn install -DskipTests
 # （场景 5 = 分阶段治理端到端，场景 6 = dialog-survey 真实 SQL 端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.6.1），而 VERSION 是四段式（0.6.1.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.7.0），而 VERSION 是四段式（0.7.0.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 6 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -402,6 +402,8 @@ whaleAudit 一共只注册 **3 个 ObjectName**（`ds` 值带双引号，见下�
 | `InternalErrorCount` | 应恒为 0 |
 | `ProbeMismatchCount` | 配置方言与真实库不符（如配 mysql 实连 oracle） |
 | `UnknownNodeCounts` | 非 0 = 遍历遇未下钻节点（0.3.1 起语义已收窄，详见 §6.2.1） |
+| `ExemptionHits`（键 `ruleId`） | 例外（豁免）命中放行数（0.7 新增）。与 `ViolationCounts` **互斥**：命中例外的违规不计入违规量，单独计这里。详见 §11 |
+| `ExemptionExpired`（键 `ruleId`） | 例外到期「失效回阻断」的**逐次命中**数（0.7 新增）。非 0 = 有台账条目已过 `reviewBy`，需复核更新或删除。详见 §11 |
 
 > **`ParseRecoveredCount` 怎么读**：它记录「直接解析失败 → 剥离顶层 `RETURNING`
 > 后重试成功」的次数。和 `ParseFailCount` 是**互斥的两个结局**——同一条语句
@@ -908,3 +910,233 @@ WH009 命中数计入既有 `PlanMetrics` MBean 的 `RuleViolations` 属性
 2. **依赖采样**。同一 SQL 模板要被观测到 `sample-threshold` 次后才会采集计划，
    低频 SQL 可能长期采不到。
 3. **只判「全表扫描」一种形态**。`type=index`（全索引扫描）刻意不报（见 §8.4 同理）。
+
+---
+
+## 11. 违规例外/豁免机制（0.7 新功能，默认不启用）
+
+规则一刀切阻断在真实业务里并不现实：半夜跑的 job 就是要遍历全表做批处理，
+「实例表禁止全表扫描」对 OLTP 是金科玉律，对这类 job 却是误伤。例外机制让
+**经人工分析审批确认安全**的特定违规可以放行，而不是把整条规则关掉。
+
+它是 **opt-in** 的：不配 `whale.audit.exemptions.path` 就没有任何例外，行为与 0.6 完全一致。
+规则层零改动——例外只在处置点生效，不改变任何规则的判定。
+
+### 11.1 四元组契约（精确匹配，v1 无通配）
+
+一条例外精确放行「**某个应用**的**某条 SQL**对**某条规则**在**某种数据库**上」的违规，
+四个维度缺一不可、全部必填：
+
+| 维度 | 字段 | 取值 | 归一口径 |
+|---|---|---|---|
+| 应用身份 | `appName` | 各程序注册的有含义应用名（如 `nightly-job`） | trim + 转小写 |
+| SQL 指纹 | `fingerprint` | `SqlFingerprints.parameterize` 的输出**文本**（绑定变量归一为 `?`），**不是哈希** | **严格逐字符相等**，不做额外归一 |
+| 规则编号 | `rule` | `WH001`–`WH009` | trim + 转大写 |
+| 数据库类型 | `dbType` | `mysql` / `postgresql` / `oracle` | trim + 转小写 |
+
+> **为什么是指纹文本而不是哈希**：指纹是参数化后的 SQL 模板（如 `UPDATE orders\nSET status = ?`），
+> 运维能直接读懂、能从违规日志里原样复制。匹配时严格逐字符比较；IN 列表元素个数、注释、
+> 大小写、空白经 parameterize 归一后落到同一模板即同键。
+>
+> **appName 不是安全边界**（威胁模型见 §11.10）：它只是「哪个程序」的归因标签，由配置自报，
+> 不做鉴权——任何能改配置的人都能改 appName。例外的安全性靠**台账审批 + 文件权限**保证，不靠 appName。
+
+### 11.2 两个配置键
+
+```properties
+# 应用身份：每个程序注册自己的有含义应用名（不要用无意义 ID / jar 哈希）
+whale.audit.appName=nightly-job
+# 例外台账路径（独立 YAML 文件）；不配 = 例外特性不启用
+whale.audit.exemptions.path=/etc/whaleaudit/exemptions.yaml
+```
+
+- 两键都走 §4.1 的三级覆盖（classpath → 外部文件 → JDBC 参数），随外部文件 **30s 热加载**，
+  也可 `WhaleAuditFilter.reload()` 立即生效。
+- **未配 `appName`（null/空白）→ 所有例外一律不生效**（fail-closed），并打**一次性 WARN**（见 §11.6）。
+- 台账路径未配 → 空台账，特性 opt-in，非错误。
+
+### 11.3 台账格式：受限 YAML 子集（手写解析器，零新依赖）
+
+台账是**独立 YAML 文件**，但只支持一个**严格受限子集**（项目不引入 SnakeYAML，
+fail-closed by construction）。schema 外任何结构都抛异常带 1-based 行号，**绝不静默放行**：
+
+- 每条以 `- id: "..."` 开头，后续字段**两空格缩进**、**固定键序**：
+  `id → appName → dbType → rule → fingerprint → reason → owner → reviewBy`
+- 值**一律双引号标量**；引号内 `\"` `\\` `\n` `\r` `\t` 转义合法
+  （后三者承载 parameterize 的**多行指纹**，压成单行标量粘贴，解析时逐字符还原）；
+  冒号/井号在引号内合法
+- **仅整行 `#` 注释**；禁行内注释；**禁 tab**；剥 UTF-8 BOM；CRLF 兼容
+- 前 7 字段必填，`reviewBy` 可选
+
+字段表：
+
+| 字段 | 必填 | 含义 |
+|---|---|---|
+| `id` | 是 | 例外唯一编号（台账内唯一，重复=硬错误） |
+| `appName` | 是 | 应用名，须与 `whale.audit.appName` 一致 |
+| `dbType` | 是 | `mysql`/`postgresql`/`oracle` |
+| `rule` | 是 | `WH001`–`WH009`，未知编号=硬错误 |
+| `fingerprint` | 是 | 参数化指纹文本（用 §11.4 工具生成，勿手敲） |
+| `reason` | 是 | 豁免理由（人工审批结论，留痕用） |
+| `owner` | 是 | 责任人/审批人 |
+| `reviewBy` | 否 | ISO 日期 `YYYY-MM-DD`（UTC 口径）；**不填=长期有效**，填了到期失效回阻断 |
+
+示例（一条夜间 job 的全表 UPDATE 豁免）：
+
+```yaml
+# 夜间 job 合法全表 UPDATE，经 DBA 审批豁免
+- id: "EX-2026-001"
+  appName: "nightly-job"
+  dbType: "mysql"
+  rule: "WH001"
+  fingerprint: "UPDATE orders\nSET status = ?"
+  reason: "夜间批处理需遍历全表重置状态，经审批确认安全"
+  owner: "dba"
+  reviewBy: "2027-11-13"
+```
+
+> **四元组重复**：归一后四元组相同的两条 → **first-wins + WARN**（带两 id + 行号，不阻断加载）；
+> `id` 重复 → **硬错误**（整份台账拒绝，保留上一份有效）。
+
+### 11.4 指纹小工具（输入 SQL + dbType，输出可粘贴标量）
+
+指纹是 parameterize 的多行输出，手敲极易因空白/换行差异失配。用工具生成：
+
+```bash
+# 主类 io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool
+# classpath 需含 whaleaudit-core + Druid + commons-lang3 + slf4j-api。
+# 最省事：用 e2e-verify 的 fat jar（已含全部依赖）：
+java -cp e2e-verify/target/whaleaudit-e2e-verify-0.7.0-jar-with-dependencies.jar \
+  io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool \
+  mysql "UPDATE orders SET status = 0"
+# 输出（含外层双引号，可直接粘贴台账 fingerprint 字段）：
+# "UPDATE orders\nSET status = ?"
+```
+
+- 工具输出是 `config.ExemptionsParser` 双引号标量契约的**精确逆**：先翻 `\`→`\\`、
+  再转 `"`→`\"`，并把换行/回车/制表符转 `\n`/`\r`/`\t`。字节级往返由
+  `SqlFingerprintToolRoundTripTest` 守卫（工具输出→台账→解析→match 命中）。
+- **指纹不可得**（SQL 解析失败，parameterize 返回 null）或含受限子集无法表示的控制字符
+  → 工具**显式报错**（fail-loud），不产出标量。指纹不可得的 SQL 不可豁免。
+- 违规日志（`whale.audit.violation`）已带 `ruleId` + `fingerprint` + `dbType`，
+  可直接复制生成台账条目；工具用于从原始 SQL 重新生成或核对。
+
+### 11.5 处置点与顺序（单点收口）
+
+例外匹配在 `ViolationDisposer.dispose` 循环里，是「规则结论 → 处置动作」的唯一收口点。
+顺序固定：
+
+```
+治理封顶（BASELINE 未提升规则 ERROR→WARN）
+  → 执行计划佐证（WH006 降级）
+  → 例外匹配（tryWaive）
+  → 计数 / 上报 / 阻断
+```
+
+`tryWaive` 判定（任一不满足即**不豁免**，维持原处置）：
+
+1. 规则有效级别 `OFF` → 不评估例外（本就不产违规）；
+2. `appName == null` → 不豁免（fail-closed，一次性 WARN 在配置侧）；
+3. 四元组在台账中**找不到** → 不豁免；
+4. 找到但 `reviewBy` **已过期** → **失效回阻断** + `ExemptionExpired` + 过期 WARN；
+5. 找到且有效 → **豁免命中**：不阻断、**不计正常违规指标**、`ExemptionHits`+1、WAIVED 留痕。
+
+> **指纹不可得**（parameterize 失败，ctx 指纹为 null）→ 第 3 步必然不匹配 → 维持阻断（fail-closed）。
+> **豁免不计违规**：命中例外的违规不进 `ViolationCounts`、不进 `whale.audit.violation` 流，
+> 单独计 `ExemptionHits` 并走独立 `whale.audit.waived` 流——违规取证断言不回归。
+
+### 11.6 到期语义（UTC）与 WARN 去重
+
+- `reviewBy` 是 **UTC 口径**的失效日：**当日 inclusive 有效、次日 UTC 失效**。不填 = 长期有效。
+- 处置点按注入 `Clock` **每批算一次「今天」**，整批违规共用同一个今天——
+  批处理跨 UTC 零点不会出现「一批里前后不一致」。
+- **过期 WARN 按 entry 去重**：同一过期条目高频命中只打 1 条 WARN（`whale.audit.exemption` 流），
+  但 `ExemptionExpired` 指标**逐次累加**（去重的是日志噪音，不是观测）。
+- **reload 周期过期扫描**：每次热加载按 UTC 当日统计已过期条目，>0 时打 WARN
+  「N 条 reviewBy 已过期（失效回阻断），请复核并更新或删除条目」，并更新程序化 gauge
+  `RuleConfigLoader.getLastExpiredExemptionCount()`——**过期但无流量的条目也暴露**，避免台账腐化不可见。
+- **appName 缺失一次性 WARN**：per-JVM `AtomicBoolean`，进程内至多一次；
+  置位后永久静默，**appName 配置后再移除不重新告警**（v1 锁定语义）。
+
+### 11.7 留痕日志（WAIVED 不触发告警）
+
+| logger | 级别 | 限流 | 用途 |
+|---|---|---|---|
+| `whale.audit.waived` | **INFO** | **不限流** | 豁免命中留痕（经审批的预期正常路径，非异常） |
+| `whale.audit.exemption` | WARN | entry 级去重 | 过期失效回阻断告警 |
+
+WAIVED 用 **INFO** 而非 WARN：豁免是预期正常路径，INFO 避免触发应用侧 WARN 告警联动。
+独立 logger 保证 `whale.audit.violation` 流语义纯净（被豁免违规不污染阻断类断言）。
+
+WAIVED 格式（与 e2e-verify 取证正则 `ruleId=(WH\d{3})` 兼容；指纹按解码后原文输出，故可跨行）：
+
+```
+whaleAudit waived | ruleId=WH001 | fingerprint="UPDATE orders
+SET status = ?" | dbType=mysql | exemptionId=EX-2026-001 | reason="..." | owner=dba | reviewBy=2027-11-13 | attribution="demo.OrderDao#resetAllOrderStatus"
+```
+
+过期 WARN 格式（末字段固定 `action=失效回阻断`）：
+
+```
+whaleAudit exemption-expired | ruleId=WH001 | fingerprint="..." | dbType=mysql | exemptionId=EX-2026-001 | reviewBy=2026-11-12 | owner=dba | reason="..." | action=失效回阻断
+```
+
+### 11.8 fail-closed 全分支（绝不解析失败即放行）
+
+| 场景 | 行为 |
+|---|---|
+| 台账语法错 / 未知 ruleId / 非法字段 / 非法日期 / id 重复 | 整份拒绝，**保留上一份有效台账** + ERROR（带 path/exceptionType/reusedLastGood/firstLoad）；首次加载失败→空台账。**rules 热加载不受影响**（坏台账爆炸半径仅限例外） |
+| 台账文件缺失 / IO 失败 | 同上隔离（复用旧值或首次空台账 + ERROR），不外抛 |
+| `appName` 未配置 / 与台账不匹配 | 所有例外不生效，维持阻断 + 一次性 WARN |
+| 指纹不可得（parameterize 失败） | 不匹配，维持阻断 |
+| 四元组未命中 | 维持原处置（该阻断阻断） |
+| `reviewBy` 过期 | 失效回阻断 + ExemptionExpired + WARN |
+
+> ERROR 日志结构化字段区分「I/O 瞬时不可达 vs 配置错误」「首次失败 vs 曾成功后退化」，
+> 便于运维判断。**fail-closed 体现在保留旧台账绝不放行，而非冻结整个配置**。
+
+### 11.9 回滚路径（无需 redeploy）
+
+例外随外部文件 30s 热加载，增删例外**无需重启、无需清模板缓存**（匹配在 dispose 阶段，
+不在解析/缓存阶段）：
+
+- **撤销单条豁免**：从台账删除该条目 → 下个 reload 周期该违规恢复阻断。
+- **整体关闭例外**：移除 `whale.audit.exemptions.path`（或置空）→ 空台账，所有违规恢复原处置。
+- **应急止血**：`whale.audit.enabled=false` 热生效（关整个审计），或单规则 `level=off`。
+
+### 11.10 完整性边界与补偿控制（必读）
+
+**威胁模型**：`appName` 由配置自报、不做鉴权，**不是安全边界**；台账是运维配置文件，
+v1 **无校验和/签名**等密码学完整性校验。能改配置/台账的人就能放行违规。因此完整性靠
+**补偿控制**保证，而非技术校验：
+
+- **版本控制 + PR 审批**：台账纳入 Git，每次增删改走 PR 评审（理由/责任人/到期日必填），
+  审批留痕在 commit 历史。审批模板见 `docs/例外豁免审批模板.md`。
+- **文件权限基线 0640 + 属主**：台账文件推荐 `0640`（属主可写、属组可读、其他无权限），
+  属主为审计运维账号，限制谁能改。
+- **parameterize 漂移 fail-safe**：指纹严格逐字符相等。若升级 Druid 导致 parameterize
+  输出形态变化（空白/换行/归一口径），旧台账指纹将**失配 → 维持阻断**（fail-closed），
+  **不会静默放行**。升级后应复核 `ExemptionHits` 是否归零、违规是否重新出现，必要时用工具重新生成指纹。
+- **WH005 模板级豁免 = 豁免该指纹下所有绑定值**：WH005（深分页/大 OFFSET，值敏感）的例外
+  登记在**模板级指纹**上，一旦命中即豁免该模板的**所有绑定值**（不同 OFFSET/LIMIT 值都放行）。
+  审批时须显式确认「豁免的是整条模板，不是某个具体值」。审批模板里有专门勾选项。
+
+### 11.11 指标与观测（JMX）
+
+`whale.audit:type=Metrics,ds="<dsId>"` 新增两个只读属性（Map，键 `ruleId`）：
+
+| 属性 | 含义 | 怎么看 |
+|---|---|---|
+| `ExemptionHits` | 各规则豁免命中放行数 | 与 `ViolationCounts` 互斥；稳步上升说明台账在生效 |
+| `ExemptionExpired` | 各规则过期失效回阻断的逐次命中数 | 非 0 = 有条目过期，需复核 |
+
+另有 reload 周期过期扫描 WARN + 程序化 gauge `getLastExpiredExemptionCount()`（§11.6），
+暴露「过期但无流量」的腐化条目。
+
+### 11.12 已知局限
+
+1. **v1 无通配**：四元组全必填、精确匹配，不支持 `appName=*` 或指纹前缀通配。
+2. **仅覆盖 Druid 程序侧 SQL**：与审计本身同边界（原生 JDBC/CLI/存储过程内部 SQL 不覆盖）。
+3. **appName 自报非鉴权**：见 §11.10，安全性靠台账审批 + 文件权限，不靠 appName。
+4. **无密码学完整性校验**：见 §11.10，靠版本控制 + PR 审批 + 0640 权限补偿。
+5. **指纹依赖 parameterize 稳定性**：Druid 升级可能漂移，fail-safe 回阻断但需人工复核重生成。

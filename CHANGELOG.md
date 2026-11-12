@@ -7,13 +7,51 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0.0] - 2026-11-13
+
+> **本版本核心**：违规例外/豁免机制 —— 经人工分析审批确认安全的 SQL，可按四元组精确放行，
+> 不再一刀切阻断（如夜间 job 的合法全表扫描）。**规则层零改动**；台账 fail-closed 解析；
+> 默认不启用（未配 `appName` 或无台账即维持原阻断行为），可直接替换 jar、零回归。
+
+### 新增：违规例外/豁免机制（适用 WH001–WH009 全部规则）
+- **四元组精确匹配**：应用名 `appName` × SQL 参数化指纹 × 规则编号 × 数据库类型
+  （mysql/postgresql/oracle）。四元组全必填，v1 不做通配——一条例外只放行
+  「某个程序的某条 SQL 触犯的某条规则在某种库上」，爆炸半径最小。
+- **独立 YAML 台账**（`whale.audit.exemptions.path`）：条目含 `id/appName/dbType/rule/
+  fingerprint/reason/owner/reviewBy`。`reason`、`owner` 必填（人工审批留痕）；
+  `reviewBy` 可选到期日（UTC，当日含），不填长期有效，填了到期即**失效回阻断**。
+- **fail-closed 解析**：语法错 / 未知 ruleId / 非法字段 / 非法日期 / id 重复 → 整份拒绝，
+  **保留上一份有效台账** + ERROR（结构化字段区分 I/O 瞬时不可达 vs 配置错误、首次失败 vs 曾成功后退化），
+  **绝不解析失败即放行**。坏台账爆炸半径仅限例外，rules 热加载不受影响。
+- **应用身份 fail-closed**：身份取外部配置 `whale.audit.appName`（各程序注册有含义的应用名，
+  不用无意义 ID / jar 哈希）。未配置或不匹配 → 所有例外一律不生效、维持阻断 + 进程内一次性 WARN。
+- **单点收口**：例外匹配插在 `ViolationDisposer.dispose`（REQ-G8 唯一处置点），
+  顺序＝治理封顶 → 计划佐证 → 例外匹配 → 计数/上报/阻断。命中例外**不阻断、不计正常违规指标**，
+  改记 `ExemptionHits`（按规则）并输出独立 `whale.audit.waived`（INFO，不限流）留痕
+  （带例外 id/reason/owner/指纹/归因）；到期失效回阻断记 `ExemptionExpired` + `whale.audit.exemption`
+  （WARN，entry 级去重）。指纹不可得（parameterize 失败）→ 不匹配、维持阻断。
+- **指纹小工具** `SqlFingerprintTool`：输入 SQL + dbType，输出可直接粘贴进台账的双引号标量
+  （复用 `SqlFingerprints.parameterize`，与运行时指纹字节级一致，往返闭环有测试锁定）；
+  违规日志已带 ruleId + 指纹 + dbType，可直接复制生成条目。
+- **热加载**随现有 `RuleConfigLoader` 30s/JMX 周期，`LoadedConfig` 透传不可变 `ExemptionSet`；
+  增删例外无需清模板缓存、无需重启或重新部署。回滚＝移除台账条目或清空 `appName`，热生效。
+- **值敏感规则 WH005 的模板级语义**：指纹归一绑定值，故对 WH005（深分页）登记例外
+  ＝豁免该模板的**所有** OFFSET 绑定值（手册与审批模板显式声明，避免误以为只放行某个 offset）。
+- 文档：使用手册新增 §11（四元组契约 / YAML 子集 / 指纹工具 / 处置顺序 / 到期语义 /
+  留痕格式 / fail-closed 全分支 / 回滚 / 完整性边界与补偿控制 / 指标 / 已知局限）
+  + 独立[例外豁免审批模板](docs/例外豁免审批模板.md)；README 能力一览/指标清单/日志限流语义同步登记。
+- 测试：core 单元测试 1144 → **1269**（+125），锁定四元组归一（IN 列表/注释/大小写/空白）、
+  到期失效语义（含跨 UTC 零点固定 Clock）、fail-closed 各分支、appName 缺失/不匹配、
+  指纹字节级往返闭环、豁免与违规指标互斥；e2e-verify 增第五阶段（豁免端到端）。
+
 ### 新增：`e2e-verify` 端到端验证程序
 - 新增模块 `e2e-verify`，把 whaleAudit 装进一个「像真实业务」的最小 Java 应用
   （真实 `DruidDataSource` + 手写 DAO + 真实 SQL）跑一遍，验证整个组件装进应用后
   还对不对。单元测试里被 mock 掉的 Druid filter 链、JMX 注册、异步旁路线程，
   在这里全部是真实对象。
-- 四个阶段共 15 条用例 + 16 条断言：规则命中（WH001–WH008）、阻断能力
-  （WH001 enforced）、合规对照（零误报）、执行计划采集（JMX `Sampled > 0`）。
+- 五个阶段共 21 条断言：规则命中（WH001–WH008）、阻断能力（WH001 enforced）、
+  合规对照（零误报）、执行计划采集（JMX `Sampled > 0`）、例外豁免（命中台账放行 +
+  WAIVED 留痕 + `ExemptionHits`，未命中仍阻断）。
 - **断言的是「规则命中」，不只是「SQL 放行」**：挂 logback appender 捕获
   `whale.audit.violation`，从 `ruleId=WHxxx` 提取实际命中的规则集合逐条核对。
   这一条来自开发时的真实教训——把 WH004 样本从字面量 `LIKE '%...%'` 改成
