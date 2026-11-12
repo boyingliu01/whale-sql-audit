@@ -90,6 +90,14 @@ public final class RuleConfigLoader {
         DEFAULT_RULE_LEVELS = Collections.unmodifiableMap(m);
     }
 
+    /**
+     * 已知规则 ID 集合（WH001-WH009，不可变视图）：供例外台账 ruleId 校验复用（REQ-001）。
+     * 与 {@link #buildRuleConfigs} 的「已知规则」口径同源，避免规则集分叉。
+     */
+    static Set<String> knownRuleIds() {
+        return DEFAULT_RULE_LEVELS.keySet();
+    }
+
     private static final String PROP_LEVEL = "level";
     private static final String PROP_ENABLED = "enabled";
     private static final String PROP_SHADOW = "shadow";
