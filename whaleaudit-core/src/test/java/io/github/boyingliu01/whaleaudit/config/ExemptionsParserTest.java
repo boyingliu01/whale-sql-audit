@@ -134,6 +134,16 @@ class ExemptionsParserTest {
                     VALID_ENTRY.replace("夜间 job 合法全表扫描", "含转义引号\\\" 与反斜杠\\\\ 路径 C:\\\\x"));
             assertThat(entries.get(0).reason()).isEqualTo("含转义引号\" 与反斜杠\\ 路径 C:\\x");
         }
+
+        @Test
+        void newlineCarriageReturnTabEscapesDecodeInFingerprint() {
+            // 台账标量内的 \n \r \t 解码为真实 LF/CR/TAB（承载 parameterize 多行指纹，REQ-005 解析侧）；
+            // 标量仍是单物理行（\t 是反斜杠+t 而非裸 tab，不触发禁 tab 词法）
+            List<ExemptionEntry> entries = ExemptionsParser.parseString(
+                    VALID_ENTRY.replace("\"SELECT * FROM t WHERE id = ?\"",
+                            "\"SELECT *\\nFROM t\\rWHERE id = ?\\tTAIL\""));
+            assertThat(entries.get(0).fingerprint()).isEqualTo("SELECT *\nFROM t\rWHERE id = ?\tTAIL");
+        }
     }
 
     @Nested
@@ -165,7 +175,7 @@ class ExemptionsParserTest {
 
         @Test
         void unsupportedEscapeFails() {
-            assertThatThrownBy(() -> ExemptionsParser.parseString("- id: \"EX\\n1\"\n"))
+            assertThatThrownBy(() -> ExemptionsParser.parseString("- id: \"EX\\q1\"\n"))
                     .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("转义");
         }
 
