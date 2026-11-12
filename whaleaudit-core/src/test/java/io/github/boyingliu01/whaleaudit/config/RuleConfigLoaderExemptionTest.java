@@ -1,0 +1,400 @@
+package io.github.boyingliu01.whaleaudit.config;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * RuleConfigLoader 例外台账热加载透传 + 解析失败隔离 + 不可变发布单测/集成（REQ-002）。
+ *
+ * <p>覆盖 AC-002-01..07：坏台账保留上一份 + rules 不冻结、文件缺失/删除/目录 fail-closed、
+ * 台账增删经 reload 生效且 configVersion 不因 YAML 内容递增、ExemptionSet 原子不可变快照、
+ * ERROR 结构化字段（path/exceptionType/reusedLastGood/firstLoad）、reload 过期扫描 gauge/日志、
+ * 解析规模基准。</p>
+ *
+ * <p>台账路径经 jdbcParams（内存 Properties）注入，避开 .properties 文件反斜杠转义；
+ * 规则键亦置 jdbcParams，reload 间可变更以验证「rules 不冻结」。</p>
+ */
+class RuleConfigLoaderExemptionTest {
+
+    private static final String NO_CLASSPATH = "no-such-whale-audit.properties";
+    private static final String LOADER_LOGGER = "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader";
+    private static final String FP = "SELECT * FROM t WHERE id = ?";
+
+    @TempDir
+    Path tmpDir;
+
+    private ListAppender<ILoggingEvent> appender;
+
+    @AfterEach
+    void detachAppender() {
+        if (appender != null) {
+            ((Logger) LoggerFactory.getLogger(LOADER_LOGGER)).detachAppender(appender);
+            appender = null;
+        }
+    }
+
+    // ---------- 默认：未配置台账路径 → 空集合，无 ERROR（特性 opt-in） ----------
+
+    @Test
+    void unconfiguredPathYieldsEmptySetWithoutError() {
+        attachAppender();
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, null);
+        RuleConfigLoader.LoadedConfig loaded = loader.load();
+        assertThat(loaded.getExemptionSet()).isNotNull();
+        assertThat(loaded.getExemptionSet().size()).isZero();
+        assertThat(errorCount()).isZero();
+    }
+
+    @Test
+    void configuredGoodLedgerIsParsedAndExposed() throws IOException {
+        File ledger = ledgerFile("good.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+
+        ExemptionSet set = loader.load().getExemptionSet();
+        assertThat(set.size()).isEqualTo(1);
+        assertThat(set.match("nightly-job", FP, "WH001", "mysql", LocalDate.of(2026, 11, 13))).isPresent();
+    }
+
+    // ---------- AC-002-01：坏台账保留上一份 + rules 仍更新不冻结 ----------
+
+    @Test
+    void badLedgerReusesLastGoodAndRulesStillUpdate() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("reuse.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        Properties jdbc = jdbcWithLedger(ledger);
+        jdbc.setProperty(RuleConfigLoader.RULE_KEY_PREFIX + "WH001.level", "warn");
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+        assertThat(loader.current().getRuleConfig("WH001").getLevel()).isEqualTo(ViolationLevel.WARN);
+
+        // 台账损坏 + 规则级别变更：reload 必须成功（rules 不冻结），台账复用上一份
+        write(ledger, "- id: \"BROKEN\"\n  appName: [this is not a quoted scalar\n");
+        jdbc.setProperty(RuleConfigLoader.RULE_KEY_PREFIX + "WH001.level", "error");
+        assertThat(loader.reload()).isTrue();
+
+        assertThat(loader.current().getRuleConfig("WH001").getLevel())
+                .as("坏台账不得冻结规则热加载").isEqualTo(ViolationLevel.ERROR);
+        assertThat(loader.current().getExemptionSet().size())
+                .as("坏台账保留上一份有效台账（fail-closed，绝不放行）").isEqualTo(1);
+        assertThat(errorCount()).isGreaterThanOrEqualTo(1);
+    }
+
+    // ---------- AC-002-02：文件缺失 / 运行期删除 / 目录 → fail-closed ----------
+
+    @Test
+    void missingFileOnFirstLoadYieldsEmptyAndError() {
+        attachAppender();
+        File absent = tmpDir.resolve("does-not-exist.yaml").toFile();
+        RuleConfigLoader loader = loaderWithLedger(absent);
+
+        assertThat(loader.load().getExemptionSet().size()).isZero();
+        assertThat(errorCount()).isEqualTo(1);
+        assertThat(lastError().getFormattedMessage())
+                .contains("firstLoad=true").contains("reusedLastGood=false");
+    }
+
+    @Test
+    void runtimeDeletedFileReusesLastGoodAndError() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("deleted.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+
+        assertThat(ledger.delete()).isTrue();
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getExemptionSet().size())
+                .as("运行期删除保留上一份（可用性取舍，非撤销语义）").isEqualTo(1);
+        assertThat(lastError().getFormattedMessage())
+                .contains("firstLoad=false").contains("reusedLastGood=true");
+    }
+
+    @Test
+    void directoryPathOnFirstLoadYieldsEmptyAndError() {
+        attachAppender();
+        File dir = tmpDir.toFile();
+        RuleConfigLoader loader = loaderWithLedger(dir);
+
+        assertThat(loader.load().getExemptionSet().size()).isZero();
+        assertThat(errorCount()).isEqualTo(1);
+        assertThat(lastError().getFormattedMessage()).contains("firstLoad=true");
+    }
+
+    // ---------- AC-002-03：台账增删经 reload 生效，configVersion 不因 YAML 内容递增 ----------
+
+    @Test
+    void ledgerContentChangeTakesEffectWithoutVersionBump() throws IOException {
+        File ledger = ledgerFile("hot.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+
+        RuleConfigLoader.LoadedConfig first = loader.load();
+        long v1 = first.getAuditConfig().getConfigVersion();
+        assertThat(first.getExemptionSet().size()).isEqualTo(1);
+
+        // 仅改 YAML 内容（新增一条），properties 不变 → configVersion 不递增，台账即时生效
+        write(ledger, entry("EX-1", FP, "2099-12-31") + entry("EX-2", "SELECT * FROM t2 WHERE id = ?", "2099-12-31"));
+        assertThat(loader.reload()).isTrue();
+
+        RuleConfigLoader.LoadedConfig second = loader.current();
+        assertThat(second.getExemptionSet().size()).as("台账新增经 reload 生效").isEqualTo(2);
+        assertThat(second.getAuditConfig().getConfigVersion())
+                .as("YAML 内容不进 mergedSignature，configVersion 不递增").isEqualTo(v1);
+
+        // 删除一条 → reload 生效
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getExemptionSet().size()).isEqualTo(1);
+        assertThat(loader.current().getAuditConfig().getConfigVersion()).isEqualTo(v1);
+    }
+
+    // ---------- AC-002-04：ExemptionSet 原子不可变快照（结构性验证为主） ----------
+
+    @Test
+    void exemptionSetIsImmutableAtomicSnapshot() throws IOException {
+        File ledger = ledgerFile("snapshot.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+
+        RuleConfigLoader.LoadedConfig first = loader.current();
+        ExemptionSet firstSet = first.getExemptionSet();
+        assertThat(firstSet.size()).isEqualTo(1);
+        assertThatThrownBy(() -> firstSet.entries().clear())
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        write(ledger, entry("EX-1", FP, "2099-12-31") + entry("EX-2", "SELECT * FROM t2 WHERE id = ?", "2099-12-31"));
+        loader.reload();
+        RuleConfigLoader.LoadedConfig second = loader.current();
+
+        // 旧快照不受新加载影响（不可变 + 原子引用替换，旧读者视图一致，无 torn read）
+        assertThat(first.getExemptionSet()).isSameAs(firstSet);
+        assertThat(firstSet.size()).isEqualTo(1);
+        assertThat(second.getExemptionSet()).isNotSameAs(firstSet);
+        assertThat(second.getExemptionSet().size()).isEqualTo(2);
+    }
+
+    @Test
+    void concurrentReadsDuringReloadNeverTear() throws Exception {
+        File ledger = ledgerFile("concurrent.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        final RuleConfigLoader loader = loaderWithLedger(ledger);
+        loader.current();
+
+        final int readers = 4;
+        final ExecutorService pool = Executors.newFixedThreadPool(readers + 1); // NOPMD CloseResource finally 无条件 shutdownNow
+        final CountDownLatch start = new CountDownLatch(1);
+        final AtomicInteger failures = new AtomicInteger();
+        final AtomicInteger badSize = new AtomicInteger();
+        try {
+            for (int i = 0; i < readers; i++) {
+                pool.submit(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            start.await();
+                            for (int k = 0; k < 200; k++) {
+                                ExemptionSet s = loader.current().getExemptionSet();
+                                if (s == null || (s.size() != 1 && s.size() != 2)) {
+                                    badSize.incrementAndGet();
+                                }
+                            }
+                        } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 测试需捕获任何异常并计数
+                            failures.incrementAndGet();
+                        }
+                    }
+                });
+            }
+            pool.submit(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        start.await();
+                        for (int k = 0; k < 50; k++) {
+                            write(ledger, k % 2 == 0
+                                    ? entry("EX-1", FP, "2099-12-31")
+                                    : entry("EX-1", FP, "2099-12-31") + entry("EX-2", "SELECT * FROM t2 WHERE id = ?", "2099-12-31"));
+                            loader.reload();
+                        }
+                    } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 测试需捕获任何异常并计数
+                        failures.incrementAndGet();
+                    }
+                }
+            });
+            start.countDown();
+            pool.shutdown();
+            assertThat(pool.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(failures.get()).as("并发读 + reload 不得抛异常").isZero();
+        assertThat(badSize.get()).as("任何时刻读到的 ExemptionSet 必须是完整快照（size 1 或 2，无 torn read）").isZero();
+    }
+
+    // ---------- AC-002-05：ERROR 结构化字段 + 区分 I/O 失败类型 ----------
+
+    @Test
+    void errorLogCarriesStructuredFieldsForMissingFile() {
+        attachAppender();
+        File absent = tmpDir.resolve("missing-io.yaml").toFile();
+        loaderWithLedger(absent).load();
+
+        String msg = lastError().getFormattedMessage();
+        assertThat(msg).contains("path=" + absent.getAbsolutePath());
+        assertThat(msg).contains("exceptionType=java.nio.file.NoSuchFileException");
+        assertThat(msg).contains("reusedLastGood=false").contains("firstLoad=true");
+    }
+
+    @Test
+    void errorLogDistinguishesParseFailureFromIoFailure() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("parsefail.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        loader.load();
+
+        write(ledger, "- id: \"EX-1\"\n  appName: \"app\"\n  dbType: \"mysql\"\n  rule: \"WH999\"\n"
+                + "  fingerprint: \"x\"\n  reason: \"r\"\n  owner: \"o\"\n");
+        loader.reload();
+
+        String msg = lastError().getFormattedMessage();
+        assertThat(msg).contains("exceptionType=java.lang.IllegalArgumentException")
+                .contains("reusedLastGood=true").contains("firstLoad=false");
+    }
+
+    // ---------- AC-002-06：reload 过期扫描 gauge / 日志 ----------
+
+    @Test
+    void countExpiredBoundary() {
+        LocalDate today = LocalDate.of(2026, 11, 13);
+        ExemptionSet set = ExemptionSet.of(Arrays.asList(
+                new ExemptionEntry("A", "app", "mysql", "WH001", "fpA", "r", "o", null),
+                new ExemptionEntry("B", "app", "mysql", "WH002", "fpB", "r", "o", today),
+                new ExemptionEntry("C", "app", "mysql", "WH003", "fpC", "r", "o", today.minusDays(1))));
+        // null 长期有效、当日 inclusive 有效、次日失效 → 仅 C 过期
+        assertThat(RuleConfigLoader.countExpired(set, today)).isEqualTo(1);
+        assertThat(RuleConfigLoader.countExpired(set, today.plusDays(1))).isEqualTo(2);
+        assertThat(RuleConfigLoader.countExpired(ExemptionSet.empty(), today)).isZero();
+    }
+
+    @Test
+    void reloadScansExpiredEntriesIntoGaugeAndLog() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("expiry.yaml");
+        // 一条已过期（2020-01-01）+ 一条长期有效 → 无流量也暴露台账腐化
+        write(ledger, entry("EX-OLD", FP, "2020-01-01")
+                + entry("EX-NEW", "SELECT * FROM t2 WHERE id = ?", "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        loader.load();
+
+        assertThat(loader.getLastExpiredExemptionCount()).isEqualTo(1);
+        assertThat(appender.list).anyMatch(e -> e.getLevel() == Level.WARN
+                && e.getFormattedMessage().contains("过期"));
+    }
+
+    // ---------- AC-002-07：台账解析规模基准 ----------
+
+    @Test
+    void parseScaleBenchmark() {
+        int n = 2000;
+        StringBuilder sb = new StringBuilder(n * 200);
+        for (int i = 0; i < n; i++) {
+            sb.append(entry("EX-" + i, "SELECT * FROM t" + i + " WHERE id = ?", "2099-12-31"));
+        }
+        String text = sb.toString();
+
+        long startNanos = System.nanoTime();
+        List<ExemptionEntry> parsed = ExemptionsParser.parseString(text);
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        assertThat(parsed).hasSize(n);
+        // 宽松上界（数千条解析应在秒级内，不阻塞 30s reload 周期）；记录耗时供观测
+        assertThat(elapsedMs).as("2000 条台账解析耗时 %d ms", elapsedMs).isLessThan(5000L);
+        System.out.printf("[REQ-002 benchmark] parsed %d exemptions in %d ms%n", n, elapsedMs);
+    }
+
+    // ---------- helpers ----------
+
+    private File ledgerFile(String name) {
+        return tmpDir.resolve(name).toFile();
+    }
+
+    private Properties jdbcWithLedger(File ledger) {
+        Properties jdbc = new Properties();
+        jdbc.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH, ledger.getAbsolutePath());
+        jdbc.setProperty(RuleConfigLoader.KEY_APP_NAME, "nightly-job");
+        return jdbc;
+    }
+
+    private RuleConfigLoader loaderWithLedger(File ledger) {
+        return new RuleConfigLoader(NO_CLASSPATH, jdbcWithLedger(ledger));
+    }
+
+    /** 单条台账 YAML 块（8 字段固定键序，reviewBy 可选；此处恒填）。 */
+    private static String entry(String id, String fingerprint, String reviewBy) {
+        return "- id: \"" + id + "\"\n"
+                + "  appName: \"nightly-job\"\n"
+                + "  dbType: \"mysql\"\n"
+                + "  rule: \"WH001\"\n"
+                + "  fingerprint: \"" + fingerprint + "\"\n"
+                + "  reason: \"夜间 job 合法全表扫描\"\n"
+                + "  owner: \"dba\"\n"
+                + "  reviewBy: \"" + reviewBy + "\"\n";
+    }
+
+    private static void write(File file, String content) throws IOException {
+        try (OutputStream out = new FileOutputStream(file)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    private void attachAppender() {
+        appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        ((Logger) LoggerFactory.getLogger(LOADER_LOGGER)).addAppender(appender);
+    }
+
+    private long errorCount() {
+        return appender.list.stream().filter(e -> e.getLevel() == Level.ERROR).count();
+    }
+
+    private ILoggingEvent lastError() {
+        List<ILoggingEvent> errors = new ArrayList<ILoggingEvent>();
+        for (ILoggingEvent e : appender.list) {
+            if (e.getLevel() == Level.ERROR) {
+                errors.add(e);
+            }
+        }
+        assertThat(errors).as("应至少有一条 ERROR 日志").isNotEmpty();
+        return errors.get(errors.size() - 1);
+    }
+}
