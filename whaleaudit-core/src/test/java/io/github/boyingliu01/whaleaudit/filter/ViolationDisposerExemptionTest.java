@@ -7,6 +7,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.alibaba.druid.DbType;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import io.github.boyingliu01.whaleaudit.config.ExemptionAppNameGuard;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import org.junit.jupiter.api.AfterEach;
@@ -53,6 +54,8 @@ class ViolationDisposerExemptionTest {
     private static final SqlContext CTX = new SqlContext(FP, "sha256:test");
     private static final String APP = "nightly-job";
     private static final LocalDate TODAY = LocalDate.of(2026, 11, 13);
+    private static final String GUARD_LOGGER =
+            "io.github.boyingliu01.whaleaudit.config.ExemptionAppNameGuard";
 
     @TempDir
     Path tmpDir;
@@ -280,6 +283,33 @@ class ViolationDisposerExemptionTest {
         assertThat(metrics.getExemptionHits()).isEmpty();
     }
 
+    @Test
+    @DisplayName("未配置 appName：tryWaive 经守卫触发一次性 WARN（3 次处置只 1 条）+ 维持阻断（AC-003-01/03 接线）")
+    void missingAppNameTriggersGuardWarnOnceAndStillBlocks() throws IOException {
+        File ledger = ledger("guard-warn.yaml", entry("EX-1", "WH001", FP, "2099-12-31"));
+        RuleConfigLoader.LoadedConfig loaded = loadedWithLedger(ledger, null);
+        AuditMetrics metrics = new AuditMetrics("test-ds");
+        // 独立守卫实例：闩锁不被共享单例跨用例污染，可确定性断言「恰一次」（与 Clock 注入同模式）
+        ExemptionAppNameGuard guard = new ExemptionAppNameGuard();
+        ListAppender<ILoggingEvent> guardAppender = attach(GUARD_LOGGER);
+        try {
+            ViolationReporter reporter = new ViolationReporter();
+            for (int i = 0; i < 3; i++) {
+                // disposer 每条 SQL 新建，共享同一守卫（闩锁落在守卫，跨 disposer 去重）
+                ViolationDisposer disposer = disposer(reporter, metrics, TODAY, guard);
+                SQLException block = disposer.dispose(
+                        Collections.singletonList(errorViolation("WH001")),
+                        loaded, loaded.getAuditConfig(), CTX);
+                assertThat(block != null).as("appName 缺失 → 所有例外不生效维持阻断").isTrue();
+            }
+            assertThat(guard.isMissingAppNameWarned()).as("tryWaive 确实 consult 守卫（接线成立）").isTrue();
+            assertThat(warnCount(guardAppender)).as("一次性 WARN：3 次缺失只 1 条").isEqualTo(1);
+            assertThat(metrics.getExemptionHits()).as("缺失分支不产生命中指标").isEmpty();
+        } finally {
+            detach(GUARD_LOGGER, guardAppender);
+        }
+    }
+
     // ---------- AC-004-06：WAIVED 可被 e2e 取证正则提取 ----------
 
     @Test
@@ -302,8 +332,17 @@ class ViolationDisposerExemptionTest {
     // ---------- 夹具 ----------
 
     private ViolationDisposer disposer(ViolationReporter reporter, AuditMetrics metrics, LocalDate today) {
+        return disposer(reporter, metrics, today, new ExemptionAppNameGuard());
+    }
+
+    private ViolationDisposer disposer(ViolationReporter reporter, AuditMetrics metrics, LocalDate today,
+                                       ExemptionAppNameGuard guard) {
         Clock clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC);
-        return new ViolationDisposer(reporter, metrics, null, null, null, null, null, null, clock);
+        return new ViolationDisposer(reporter, metrics, null, null, null, null, null, null, clock, guard);
+    }
+
+    private static long warnCount(ListAppender<ILoggingEvent> appender) {
+        return appender.list.stream().filter(e -> e.getLevel() == Level.WARN).count();
     }
 
     /** 真实 loader 载入：env=dev + shadow=false（阻断真实生效）+ appName + 台账路径。 */

@@ -1,8 +1,10 @@
 package io.github.boyingliu01.whaleaudit.config;
 
 import com.alibaba.druid.DbType;
+import com.alibaba.druid.sql.ast.SQLStatement;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
+import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -37,6 +39,7 @@ class SqlFingerprintToolRoundTripTest {
     private void assertRoundTrip(String sql, DbType dbType, String dbTypeName, String rule) {
         String fp = SqlFingerprints.parameterize(sql, dbType);
         assertThat(fp).as("parameterize 应成功").isNotNull();
+        assertToolMatchesProductionFingerprint(sql, dbType, fp);
         String scalar = SqlFingerprintTool.toLedgerScalar(sql, dbType);
 
         List<ExemptionEntry> entries = ExemptionsParser.parseString(ledger("EX-RT", dbTypeName, rule, scalar));
@@ -78,10 +81,31 @@ class SqlFingerprintToolRoundTripTest {
         for (int i = 0; i < types.length; i++) {
             String fp = SqlFingerprints.parameterize(sql, types[i]);
             assertThat(fp).as("parameterize 应成功").isNotNull();
+            assertToolMatchesProductionFingerprint(sql, types[i], fp);
             String scalar = SqlFingerprintTool.toLedgerScalar(sql, types[i]);
             List<ExemptionEntry> entries = ExemptionsParser.parseString(ledger("EX-D", names[i], "WH001", scalar));
             assertThat(entries).hasSize(1);
             assertThat(entries.get(0).fingerprint()).isEqualTo(fp);
         }
+    }
+
+    /**
+     * 跨 overload 一致性守卫（blind-review Minor-1）：工具走 {@code parameterize(String,DbType)}，
+     * 生产 dispose 指纹走 {@code parameterize(SQLStatement,DbType)}（StatementEvaluator.evaluateOne:163，
+     * 语句经 {@link SqlParser#parseSingleStatement} 解析）。二者必须逐字符相等，否则运维用工具生成的
+     * 台账条目会与生产指纹静默失配（fail-closed 下表现为「审批了却仍阻断」）。本断言把 AC-005-02
+     * 的字节级闭环从「工具↔解析器（同 String overload）」延伸到「工具↔生产（跨 overload）」。
+     */
+    private static void assertToolMatchesProductionFingerprint(String sql, DbType dbType, String toolFp) {
+        SQLStatement st;
+        try {
+            st = SqlParser.parseSingleStatement(sql, dbType);
+        } catch (Exception e) {
+            throw new AssertionError("生产解析路径应成功: " + sql, e);
+        }
+        String productionFp = SqlFingerprints.parameterize(st, dbType);
+        assertThat(toolFp)
+                .as("工具 String overload 指纹须逐字符等于生产 Statement overload 指纹（跨 overload 字节级一致）")
+                .isEqualTo(productionFp);
     }
 }

@@ -64,15 +64,15 @@ public final class ExemptionAppNameGuard {
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
             justification = "CRLF_INJECTION_LOGS 日志实参为固定提示文案与配置键名，均由本类生成，非外部不可信输入，无日志注入面")
     public boolean warnMissingAppNameOnce() {
+        if (!LOG.isWarnEnabled()) {
+            return false;
+        }
         if (!missingAppNameWarned.compareAndSet(false, true)) {
             return false;
         }
-        if (LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 未配置 whale.audit.appName，所有违规例外（豁免）不生效（fail-closed）；"
-                    + "请为每个程序注册有含义的应用名，例外方可按四元组匹配（仅首次提示）");
-            return true;
-        }
-        return false;
+        LOG.warn("whaleAudit 未配置 whale.audit.appName，所有违规例外（豁免）不生效（fail-closed）；"
+                + "请为每个程序注册有含义的应用名，例外方可按四元组匹配（仅首次提示）");
+        return true;
     }
 
     /** 是否已因 appName 缺失告警过（测试与观测口）。 */

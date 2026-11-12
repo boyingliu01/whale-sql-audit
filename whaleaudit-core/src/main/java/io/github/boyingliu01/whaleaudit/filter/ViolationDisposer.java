@@ -6,6 +6,7 @@ import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.attribution.Attribution;
 import io.github.boyingliu01.whaleaudit.attribution.AttributionResolver;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
+import io.github.boyingliu01.whaleaudit.config.ExemptionAppNameGuard;
 import io.github.boyingliu01.whaleaudit.config.ExemptionEntry;
 import io.github.boyingliu01.whaleaudit.config.ExemptionSet;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
@@ -98,6 +99,16 @@ final class ViolationDisposer {
     private final Clock clock;
 
     /**
+     * appName 缺失守卫（默认 {@link ExemptionAppNameGuard#shared()} 的 per-JVM 单例，测试注入独立实例）。
+     *
+     * <p>{@link #tryWaive} 经它判定「appName 是否已配置」：null / 空白 → 所有例外不生效
+     * （fail-closed），并触发进程内至多一次 WARN（AC-003-01/03）。生产恒用 {@code shared()}
+     * 保证一次性语义；测试 {@code new} 独立实例确定性验证「缺失分支确实 consult 守卫」
+     * （与 {@link Clock} 注入同模式，避免共享闩锁跨用例污染）。</p>
+     */
+    private final ExemptionAppNameGuard appNameGuard;
+
+    /**
      * 构造处置器。
      *
      * <p><b>为什么按调用时取值而不是被 Filter 长期持有</b>：这三个协作者
@@ -139,6 +150,7 @@ final class ViolationDisposer {
 
     /**
      * 注入时钟的全参构造（测试用固定 Clock 锁定到期边界，设计 §3.7 / AC-004-04/07）。
+     * appName 守卫默认 {@link ExemptionAppNameGuard#shared()}（per-JVM 一次性 WARN）。
      *
      * @param clock 到期判定时钟，不可为 null（生产路径传 {@link Clock#systemUTC()}）
      */
@@ -147,6 +159,24 @@ final class ViolationDisposer {
                       PlanCorroborator corroborator, PlanMetrics planMetrics,
                       PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
                       AttributionResolver attributionResolver, Clock clock) {
+        this(reporter, metrics, governanceController, corroborator, planMetrics,
+                planRuleEvaluator, planEvidenceQuery, attributionResolver, clock,
+                ExemptionAppNameGuard.shared());
+    }
+
+    /**
+     * 注入时钟 + appName 守卫的全参构造（测试用独立守卫确定性验证缺失分支接线，设计 §3.8）。
+     *
+     * @param clock        到期判定时钟，不可为 null（生产路径传 {@link Clock#systemUTC()}）
+     * @param appNameGuard appName 缺失守卫；null 回退 {@link ExemptionAppNameGuard#shared()}
+     *                     （生产恒用共享单例保证进程内至多一次 WARN，测试 new 独立实例避免闩锁污染）
+     */
+    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
+                      GovernanceController governanceController,
+                      PlanCorroborator corroborator, PlanMetrics planMetrics,
+                      PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
+                      AttributionResolver attributionResolver, Clock clock,
+                      ExemptionAppNameGuard appNameGuard) {
         this.reporter = reporter;
         this.metrics = metrics;
         this.governanceController = governanceController;
@@ -156,6 +186,7 @@ final class ViolationDisposer {
         this.planEvidenceQuery = planEvidenceQuery == null ? PlanEvidenceQuery.none() : planEvidenceQuery;
         this.attributionResolver = attributionResolver;
         this.clock = clock;
+        this.appNameGuard = appNameGuard == null ? ExemptionAppNameGuard.shared() : appNameGuard;
     }
 
     /**
@@ -211,7 +242,8 @@ final class ViolationDisposer {
      * <p>顺序与边界（全部 fail-closed，绝不因缺失而放行）：</p>
      * <ul>
      *   <li>{@code effective == OFF}：规则已关闭，违规本不该存在，<b>不评估例外</b>（AC-004-02）；</li>
-     *   <li>{@code appName == null}：未注册应用身份，所有例外不生效（AC-003-01，一次性 WARN 在配置侧）；</li>
+     *   <li>{@code appName} 缺失（null / 空白）：未注册应用身份，所有例外不生效，并经
+     *       {@link ExemptionAppNameGuard} 触发进程内一次性 WARN（AC-003-01/03，fail-closed）；</li>
      *   <li>四元组无匹配条目（含指纹 null）：维持原处置（AC-004-03）；</li>
      *   <li>有条目但已过期：<b>失效回阻断</b> + WARN（entry 去重）+ ExemptionExpired，返回 false 走原处置（AC-004-04/05）；</li>
      *   <li>有条目且未到期：ExemptionHits + WAIVED 留痕，返回 true（不计数/不阻断，AC-004-01）。</li>
@@ -229,7 +261,7 @@ final class ViolationDisposer {
             return false;
         }
         String appName = auditConfig.getAppName();
-        if (appName == null) {
+        if (!appNameGuard.exemptionsEnabled(appName)) {
             return false;
         }
         String fingerprint = ctx.parameterizedFingerprint();
