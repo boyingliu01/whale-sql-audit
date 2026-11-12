@@ -109,6 +109,16 @@
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "reportWaived 留痕实参为审批台账字段（id/reason/owner/reviewBy）/规则号/指纹/归因，经人工审批与内部生成，非外部不可信输入，无日志注入面（REQ-004）"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "reportExemptionExpired 告警实参为审批台账字段/规则号/指纹，经人工审批与内部生成，非外部不可信输入，无日志注入面（REQ-004）"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
   rule: "CT_CONSTRUCTOR_THROW"
   reason: "构造期 fail-fast 校验，属设计意图"
   reviewBy: "2027-10-20"
@@ -1350,6 +1360,16 @@
   rule: "GuardLogStatement"
   reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
   reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "reportWaived 的 isInfoEnabled 守卫在本方法内早退，PMD 无法识别同方法内的级别门（REQ-004）"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "reportExemptionExpired 的 isWarnEnabled 守卫在本方法内，PMD 无法识别同方法内的级别门（REQ-004）"
+  reviewBy: "2027-11-13"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
   rule: "ParameterNumberCheck"

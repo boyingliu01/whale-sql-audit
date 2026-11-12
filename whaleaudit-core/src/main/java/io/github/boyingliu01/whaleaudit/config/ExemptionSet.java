@@ -64,14 +64,24 @@ public final class ExemptionSet {
      */
     public Optional<ExemptionEntry> match(String appName, String fingerprint, String ruleId,
                                           String dbType, LocalDate today) {
-        if (fingerprint == null) {
+        return find(appName, fingerprint, ruleId, dbType).filter(e -> e.isEffectiveOn(today));
+    }
+
+    /**
+     * 四元组精确匹配，<b>不判到期</b>（纯查询）。
+     *
+     * <p>与 {@link #match} 的区别只在到期：本方法命中即返回条目（哪怕已过期），供处置点
+     * 区分「台账里根本没有这条」（维持原处置）与「有但已到期」（失效回阻断 + WARN + 指标）——
+     * 两者在 {@code match} 里都塌缩成 {@code empty}，无法分辨，而过期是需要单独留痕的运维信号。</p>
+     *
+     * <p>任一键分量为 {@code null}（含 parameterize 失败导致的指纹 null）一律不命中：
+     * 绝不因键缺失而放行（fail-closed，REQ-EX-03）。</p>
+     */
+    public Optional<ExemptionEntry> find(String appName, String fingerprint, String ruleId, String dbType) {
+        if (appName == null || fingerprint == null || ruleId == null || dbType == null) {
             return Optional.empty();
         }
-        ExemptionEntry e = index.get(ExemptionEntry.keyOf(appName, dbType, ruleId, fingerprint));
-        if (e == null || !e.isEffectiveOn(today)) {
-            return Optional.empty();
-        }
-        return Optional.of(e);
+        return Optional.ofNullable(index.get(ExemptionEntry.keyOf(appName, dbType, ruleId, fingerprint)));
     }
 
     /** 全部条目（不可变视图）：供 reload 周期过期扫描（REQ-002 / AC-002-06）遍历。 */
