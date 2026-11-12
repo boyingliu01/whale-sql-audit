@@ -97,6 +97,7 @@ class ViolationDisposerExemptionTest {
         assertThat(metrics.getExemptionHits()).containsEntry("WH001", 1L);
         assertThat(waivedAppender.list).hasSize(1);
         ILoggingEvent ev = waivedAppender.list.get(0);
+        // AC-004-08：WAIVED 日志级别 INFO（豁免是经审批预期正常路径，不触发应用侧 WARN 告警）
         assertThat(ev.getLevel()).as("WAIVED 用 INFO 级，不触发应用侧 WARN 告警").isEqualTo(Level.INFO);
         assertThat(ev.getFormattedMessage())
                 .contains("exemptionId=EX-1")

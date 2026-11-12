@@ -78,7 +78,7 @@ class AuditConfigTest {
         assertThat(nullEnv.isBlockingEffective()).isFalse();
     }
 
-    // ---------- REQ-003：Builder + appName ----------
+    // ---------- REQ-003 / AC-003-02：Builder + appName（Builder 路径 + telescoping delegate 兼容存量调用方；ParameterNumberCheck 0 problem 由静态门禁保证）----------
 
     @Test
     void builderSetsAllFieldsIncludingAppName() {
