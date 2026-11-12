@@ -159,4 +159,39 @@ class ExemptionSetTest {
         assertThat(set.size()).isEqualTo(2);
         assertThat(set.entries()).hasSize(2);
     }
+
+    // ---------- find：不判到期（供处置点区分「无条目」与「有但已过期」，REQ-004） ----------
+
+    @Test
+    void findReturnsExpiredEntryWhileMatchDoesNot() {
+        ExemptionSet set = setOf(entry("WH001", FP, TODAY));
+        // 次日：match 因到期塌缩成 empty，find 仍返回条目——处置点据此发过期 WARN + ExemptionExpired
+        assertThat(set.match("app", FP, "WH001", "mysql", TODAY.plusDays(1))).isEmpty();
+        assertThat(set.find("app", FP, "WH001", "mysql")).isPresent();
+    }
+
+    @Test
+    void findIgnoresExpiryEntirely() {
+        ExemptionSet set = setOf(entry("WH001", FP, LocalDate.of(2000, 1, 1)));
+        assertThat(set.find("app", FP, "WH001", "mysql")).isPresent();
+    }
+
+    @Test
+    void findIsNullSafeOnEveryKeyComponent() {
+        ExemptionSet set = setOf(entry("WH001", FP, null));
+        // 任一键分量 null（含 parameterize 失败的指纹 null）一律不命中：绝不因键缺失放行
+        assertThat(set.find(null, FP, "WH001", "mysql")).isEmpty();
+        assertThat(set.find("app", null, "WH001", "mysql")).isEmpty();
+        assertThat(set.find("app", FP, null, "mysql")).isEmpty();
+        assertThat(set.find("app", FP, "WH001", null)).isEmpty();
+    }
+
+    @Test
+    void findMissesWhenAnyDimensionDiffers() {
+        ExemptionSet set = setOf(entry("WH001", FP, null));
+        assertThat(set.find("other", FP, "WH001", "mysql")).isEmpty();
+        assertThat(set.find("app", "other-fp", "WH001", "mysql")).isEmpty();
+        assertThat(set.find("app", FP, "WH002", "mysql")).isEmpty();
+        assertThat(set.find("app", FP, "WH001", "postgresql")).isEmpty();
+    }
 }

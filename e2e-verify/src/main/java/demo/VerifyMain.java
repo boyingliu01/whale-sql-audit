@@ -1,8 +1,14 @@
 package demo;
 
+import com.alibaba.druid.DbType;
 import com.alibaba.druid.pool.DruidDataSource;
 import io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter;
+import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool;
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -13,6 +19,8 @@ import java.util.Set;
 import javax.management.AttributeNotFoundException;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
+import javax.management.openmbean.CompositeData;
+import javax.management.openmbean.TabularData;
 import javax.sql.DataSource;
 
 /**
@@ -41,6 +49,12 @@ public final class VerifyMain {
     /** 与期望不符的用例（含「该放行却阻断」「该阻断却放行」「意外异常」）。 */
     private static int failed;
 
+    /** 豁免阶段的应用身份（whale.audit.appName）：台账四元组的应用维，与数据源标识无关。 */
+    private static final String WAIVER_APP_NAME = "nightly-job";
+
+    /** 运行时生成的例外台账绝对路径（指纹经 SqlFingerprintTool 计算，避免人工录入漂移）。 */
+    private static String waiverLedgerPath;
+
     private VerifyMain() {
     }
 
@@ -48,6 +62,8 @@ public final class VerifyMain {
         // 必须在任何数据源创建之前挂上：违规日志产生于 SQL 执行时，
         // 挂晚了会漏掉最初几条，断言就会假阴性。
         ViolationCapture.install();
+        // 豁免留痕走独立 whale.audit.waived 流，同样须先挂再建数据源（REQ-004）。
+        WaivedCapture.install();
 
         banner("whaleAudit 真实场景验证 · 被测版本 0.6.1");
 
@@ -62,6 +78,10 @@ public final class VerifyMain {
 
         banner("四、执行计划采集验证（同一 SQL 重复执行以越过采样阈值）");
         withDataSource("baseline", VerifyMain::runPlanSuite);
+
+        banner("五、例外豁免验证（appName + 台账命中 → 放行 + WAIVED 留痕；未命中 → 仍阻断）");
+        waiverLedgerPath = prepareWaiverLedger();
+        withDataSource("waiver", VerifyMain::runWaiverSuite);
 
         reportAndExit();
     }
@@ -86,6 +106,7 @@ public final class VerifyMain {
             out("    - WH001 在 enforced 阶段真实阻断（vendorCode=93001）");
             out("    - 合规写法零告警、零阻断（无误报）");
             out("    - 执行计划采集链路跑通（Sampled > 0）");
+            out("    - 例外豁免：命中台账放行 + WAIVED 留痕 + 指标增长，未命中仍阻断");
             out("");
             out("  局限：本程序跑在 H2(MODE=MySQL) 上，不验证「真实 MySQL 的");
             out("  执行计划判定」。WH009 / WH006 佐证需要真机数据，见");
@@ -153,6 +174,17 @@ public final class VerifyMain {
             p.setProperty("whale.audit.shadow", "false");
             p.setProperty("whale.audit.env", "dev");
             p.setProperty("whale.audit.rule.WH001.governance", "enforced");
+        }
+        if ("waiver".equals(mode)) {
+            // 豁免阶段同样要 WH001 enforced + 可阻断，才能证明「未命中台账的违规仍被拦」。
+            p.setProperty("whale.audit.shadow", "false");
+            p.setProperty("whale.audit.env", "dev");
+            p.setProperty("whale.audit.rule.WH001.governance", "enforced");
+            // dbType 显式钉死 mysql：处置点指纹用 ac.getDbType() 参数化，台账指纹用
+            // SqlFingerprintTool(mysql) 计算，两者同源才能字节级命中（四元组的 dbType 维）。
+            p.setProperty("whale.audit.dbtype", "mysql");
+            p.setProperty("whale.audit.appName", WAIVER_APP_NAME);
+            p.setProperty("whale.audit.exemptions.path", waiverLedgerPath);
         }
         // WH008 默认 OFF，这里显式打开以便验证该规则确实工作
         p.setProperty("whale.audit.rule.WH008.level", "warn");
@@ -273,6 +305,35 @@ public final class VerifyMain {
             return 1;
         });
         run("按主键更新", Expect.ALLOW, () -> dao.updateStatusById(2L, 1));
+    }
+
+    /**
+     * 例外豁免端到端验证（REQ-004 / AC-004-01/05/06）。
+     *
+     * <p>台账只登记「无 WHERE 的 UPDATE」这一条指纹（运行时经 SqlFingerprintTool 计算，
+     * 与处置点 parameterize 同源）。预期：命中台账的 UPDATE 被豁免放行 + WAIVED 留痕 +
+     * ExemptionHits 增长，且<b>不</b>计入正常违规指标；未命中的 DELETE 仍真实阻断——
+     * 证明豁免是「指纹级」而非「规则级一刀切」，违规取证链路不回归。</p>
+     */
+    private static void runWaiverSuite(OrderDao dao) {
+        out("  （预期：命中台账的 WH001 UPDATE 豁免放行；未命中的 WH001 DELETE 仍被阻断）");
+        out("");
+
+        long violationsBefore = readCounter("ViolationCounts", "WH001|ERROR");
+        run("WH001 无 WHERE UPDATE（命中台账 → 豁免放行）", Expect.ALLOW, () -> {
+            dao.resetAllOrderStatus();
+            return 1;
+        });
+        long violationsAfter = readCounter("ViolationCounts", "WH001|ERROR");
+        assertWaivedNotCountedAsViolation(violationsBefore, violationsAfter);
+
+        run("WH001 无 WHERE DELETE（未命中台账 → 仍阻断）", Expect.BLOCK, () -> {
+            dao.purgeAllOrders();
+            return 1;
+        });
+
+        assertWaivedFired("WH001");
+        assertExemptionHits("WH001");
     }
 
     /**
@@ -399,6 +460,116 @@ public final class VerifyMain {
         } catch (Exception e) {
             out("    读取失败: " + e);
         }
+    }
+
+    // -----------------------------------------------------------------
+    // 例外豁免（REQ-004）
+    // -----------------------------------------------------------------
+
+    /**
+     * 运行时生成例外台账：指纹经 {@link SqlFingerprintTool#toLedgerScalar} 计算（与处置点
+     * parameterize 同源、字节级一致），只登记「无 WHERE UPDATE」一条，使未登记的 DELETE 仍被阻断。
+     * 写入临时文件并返回绝对路径，供 {@code whale.audit.exemptions.path} 指向。
+     */
+    private static String prepareWaiverLedger() throws IOException {
+        String fingerprint = SqlFingerprintTool.toLedgerScalar("UPDATE orders SET status = 0", DbType.mysql);
+        String yaml = "# 运行时生成的例外台账（e2e 豁免验证，REQ-004）\n"
+                + "- id: \"E2E-WAIVE-001\"\n"
+                + "  appName: \"" + WAIVER_APP_NAME + "\"\n"
+                + "  dbType: \"mysql\"\n"
+                + "  rule: \"WH001\"\n"
+                + "  fingerprint: " + fingerprint + "\n"
+                + "  reason: \"夜间 job 合法全表 UPDATE，经审批豁免（e2e 验证样本）\"\n"
+                + "  owner: \"dba\"\n";
+        Path file = Files.createTempFile("whaleaudit-e2e-exemptions-", ".yaml");
+        Files.write(file, yaml.getBytes(StandardCharsets.UTF_8));
+        file.toFile().deleteOnExit();
+        out("  [例外台账] 运行时生成 " + file.toAbsolutePath());
+        out("    登记指纹（WH001 / mysql / " + WAIVER_APP_NAME + "）：" + fingerprint);
+        out("");
+        return file.toAbsolutePath().toString();
+    }
+
+    /** 断言 WaivedCapture 观测到指定规则的豁免留痕（WAIVED 日志已输出且 ruleId 可被既有正则提取）。 */
+    private static void assertWaivedFired(String ruleId) {
+        Set<String> waived = WaivedCapture.waivedRuleIds();
+        boolean ok = waived.contains(ruleId);
+        outf("  %-8s %-32s %s%n",
+                ok ? "[通过]" : "[失败!]",
+                "WAIVED 留痕可取证",
+                ok ? "已观测到豁免规则：" + joinSorted(waived)
+                   : "未观测到 " + ruleId + " 的 WAIVED 留痕（豁免未生效或日志格式漂移）");
+        if (ok) {
+            passed++;
+        } else {
+            failed++;
+        }
+    }
+
+    /** 断言 ExemptionHits 指标对指定规则增长（>=1），证明豁免命中被独立计量（不计正常违规）。 */
+    private static void assertExemptionHits(String ruleId) {
+        long hits = readCounter("ExemptionHits", ruleId);
+        boolean ok = hits >= 1;
+        outf("  %-8s %-32s %s%n",
+                ok ? "[通过]" : "[失败!]",
+                "ExemptionHits 指标增长",
+                ok ? ruleId + " 豁免命中计数=" + hits
+                   : "期望 " + ruleId + " ExemptionHits>=1，实际=" + hits);
+        if (ok) {
+            passed++;
+        } else {
+            failed++;
+        }
+    }
+
+    /**
+     * 断言被豁免的 UPDATE 没有计入正常违规指标（豁免与违规互斥，AC-004-01）。
+     * 处置是同步的：executeUpdate 返回时指标已更新，故前/后差值可靠。
+     */
+    private static void assertWaivedNotCountedAsViolation(long before, long after) {
+        boolean ok = after == before;
+        outf("  %-8s %-32s %s%n",
+                ok ? "[通过]" : "[失败!]",
+                "豁免不计正常违规指标",
+                ok ? "WH001|ERROR 违规计数豁免前后一致（=" + before + "）"
+                   : "豁免后违规计数从 " + before + " 增至 " + after + "（豁免污染了违规取证）");
+        if (ok) {
+            passed++;
+        } else {
+            failed++;
+        }
+    }
+
+    /**
+     * 读取 Metrics MBean 的 Map 型指标（MXBean 映射为 TabularData），提取指定键的值并跨 MBean 求和。
+     * 各阶段数据源关闭时注销其 MBean，正常只余当前阶段一个；求和对残留 MBean 也稳健
+     * （豁免计数仅豁免阶段产生，违规计数差值检查对常量残留不敏感）。
+     */
+    private static long readCounter(String attr, String key) {
+        long total = 0;
+        try {
+            MBeanServer srv = ManagementFactory.getPlatformMBeanServer();
+            Set<ObjectName> ns = srv.queryNames(new ObjectName("whale.audit:type=Metrics,*"), null);
+            for (ObjectName n : ns) {
+                total += counterFrom(srv.getAttribute(n, attr), key);
+            }
+        } catch (Exception ignore) {
+            // MBean 未注册 / 属性不存在：返回已累计值（断言据此诚实失败，而非静默通过）
+        }
+        return total;
+    }
+
+    /** 从单个 MXBean Map 属性（TabularData）提取键值；非 TabularData / 无此键 / 非数值一律计 0。 */
+    private static long counterFrom(Object attrValue, String key) {
+        if (!(attrValue instanceof TabularData)) {
+            return 0;
+        }
+        CompositeData row = ((TabularData) attrValue).get(new Object[]{key});
+        if (row == null) {
+            return 0;
+        }
+        Object cell = row.get("value");
+        return cell instanceof Number ? ((Number) cell).longValue() : 0;
     }
 
     // -----------------------------------------------------------------

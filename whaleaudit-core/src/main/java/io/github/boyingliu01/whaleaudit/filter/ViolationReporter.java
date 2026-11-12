@@ -3,13 +3,16 @@ package io.github.boyingliu01.whaleaudit.filter;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
+import io.github.boyingliu01.whaleaudit.config.ExemptionEntry;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 /**
@@ -45,6 +48,25 @@ public class ViolationReporter {
     private static final Logger PARSE_LOG = LoggerFactory.getLogger("whale.audit.parse");
 
     /**
+     * 例外命中留痕（INFO，独立 logger，设计 Fork 4A / DR-007）。
+     *
+     * <p><b>为什么不复用 {@code whale.audit.violation}</b>：豁免是经审批的预期正常路径，
+     * 不是违规。混入 violation 流会污染「规则命中且阻断」类取证断言（e2e 的 ViolationCapture
+     * 只挂 violation，独立 waived 流保证它<b>看不见</b>豁免，违规取证不回归）。级别定 INFO：
+     * 豁免不该触发应用侧 WARN 告警联动。</p>
+     */
+    private static final Logger WAIVED_LOG = LoggerFactory.getLogger("whale.audit.waived");
+
+    /**
+     * 例外过期告警（WARN，独立 logger）。
+     *
+     * <p>过期 = 失效回阻断，是需要运维续期的信号，故用 WARN。但<b>绝不</b>放 waived 流：
+     * 过期的违规并未被豁免（它重新被阻断），若混入 waived 会被 WaivedCapture 误提取成「已豁免」。
+     * 违规本身仍照常走 violation 流，本告警只额外说明「它本可豁免、但例外已到期」。</p>
+     */
+    private static final Logger EXEMPTION_LOG = LoggerFactory.getLogger("whale.audit.exemption");
+
+    /**
      * 降级违规的日志格式（比常规违规多一个 {@code planEvidence} 字段）。
      *
      * <p>提为常量而非内联：INFO 与 WARN 两条退路输出<b>同一份格式</b>，
@@ -78,6 +100,21 @@ public class ViolationReporter {
             + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" "
             + "| planEvidence=\"{}\" | attribution=\"{}\" | suppressedBefore={}";
 
+    /**
+     * 例外命中留痕格式（INFO）。
+     *
+     * <p>{@code ruleId={}} 的形态与 violation 流一致，保证 e2e 取证正则 {@code ruleId=(WH\d{3})}
+     * 能原样提取（AC-004-06）。含 id/reason/指纹/ruleId/dbType（AC-004-01）+ owner/reviewBy/归因
+     * （§3.9 复用 dispose 整批已算的归因，与 violation 同源）。豁免是预期正常路径，<b>不限流</b>：
+     * 每次放行都留痕，审批问责需要完整轨迹（INFO 级不触发 WARN 告警）。</p>
+     */
+    private static final String WAIVED_PATTERN = "whaleAudit waived | ruleId={} | fingerprint=\"{}\" "
+            + "| dbType={} | exemptionId={} | reason=\"{}\" | owner={} | reviewBy={} | attribution=\"{}\"";
+
+    /** 例外过期告警格式（WARN）：失效回阻断，提示运维续期；按 entry 级去重（见 reportExemptionExpired）。 */
+    private static final String EXPIRED_PATTERN = "whaleAudit exemption-expired | ruleId={} | fingerprint=\"{}\" "
+            + "| dbType={} | exemptionId={} | reviewBy={} | owner={} | reason=\"{}\" | action=失效回阻断";
+
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
 
@@ -94,6 +131,16 @@ public class ViolationReporter {
     private final LongSupplier clock;
 
     private long evictions;
+
+    /**
+     * 过期告警去重集（entry 级，AC-004-05）：键 = {@code id|reviewBy}。
+     *
+     * <p>reporter 是<b>长生命周期</b>对象（Filter 持 volatile 字段），而 disposer 每条 SQL 新建，
+     * 故去重状态必须落在这里而非 disposer。键含 reviewBy：条目续期后再次过期视为新的过期事件，
+     * 允许再告警一次（避免「续期→再过期」静默）。同一过期条目的高频命中只 WARN 一次，
+     * 但 ExemptionExpired 指标在 disposer 侧逐次累加，持续可观测。</p>
+     */
+    private final Set<String> expiredWarned = new HashSet<String>();
 
     @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter() {
@@ -252,6 +299,53 @@ public class ViolationReporter {
                     ? sql.substring(0, SAMPLE_SQL_MAX_LEN) + "..." : sql;
             PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
                     reason, sample.replace('\n', ' '), fresh.lastSuppressed);
+        }
+        return true;
+    }
+
+    /**
+     * 例外命中留痕（INFO，独立 {@code whale.audit.waived} 流，<b>不限流</b>）。
+     *
+     * <p>纯日志、无共享状态，故不 synchronized（slf4j Logger 本身线程安全），与 violation
+     * 限流窗口表无关。豁免是经审批的预期正常路径，每次放行都留痕以保审批问责完整；
+     * INFO 级不触发应用侧 WARN 告警。即便 INFO 被关闭，豁免<b>决策</b>不受影响（SQL 照常放行），
+     * 只是不留痕——这与「降级违规绝不能消失」不同，故无需 WARN 退路。</p>
+     *
+     * @param entry       命中的例外条目（提供 id/reason/owner/reviewBy）
+     * @param violation   被豁免的违规（提供 ruleId/dbType）
+     * @param fingerprint 匹配用的参数化指纹（= parameterize 输出）
+     * @param attribution 归因文本（dispose 整批已算，与 violation 同源，可为 null）
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/审批台账字段，非外部不可信输入，无日志注入面")
+    public void reportWaived(ExemptionEntry entry, Violation violation, String fingerprint, String attribution) {
+        if (!WAIVED_LOG.isInfoEnabled()) {
+            return;
+        }
+        WAIVED_LOG.info(WAIVED_PATTERN, // NOPMD GuardLogStatement 守卫在本方法 isInfoEnabled 判断中
+                violation.getRuleId(), fingerprint, violation.getDbType(),
+                entry.id(), entry.reason(), entry.owner(), entry.reviewBy(), attribution);
+    }
+
+    /**
+     * 例外过期告警（WARN，独立 {@code whale.audit.exemption} 流，entry 级去重）。
+     *
+     * <p>过期 = 失效回阻断：违规本身仍由 dispose 照常计数/上报/阻断，本方法只额外发出
+     * 「例外已到期、需续期」的运维信号。同一 entry（{@code id|reviewBy}）进程内至多 WARN 一次，
+     * 避免高频命中刷屏；{@code ExemptionExpired} 指标由 disposer 逐次累加，不受本去重影响
+     * （AC-004-05）。键含 reviewBy：续期后再次过期是新事件，允许再告警。</p>
+     *
+     * @return true=本次实际输出告警；false=该 entry 已告警过（去重抑制）
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/审批台账字段，非外部不可信输入，无日志注入面")
+    public synchronized boolean reportExemptionExpired(ExemptionEntry entry, Violation violation, String fingerprint) {
+        String dedupKey = entry.id() + "|" + entry.reviewBy();
+        if (!expiredWarned.add(dedupKey)) {
+            return false;
+        }
+        if (EXEMPTION_LOG.isWarnEnabled()) {
+            EXEMPTION_LOG.warn(EXPIRED_PATTERN, // NOPMD GuardLogStatement 守卫在本方法 isWarnEnabled 判断中
+                    violation.getRuleId(), fingerprint, violation.getDbType(),
+                    entry.id(), entry.reviewBy(), entry.owner(), entry.reason());
         }
         return true;
     }

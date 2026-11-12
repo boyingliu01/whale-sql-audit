@@ -6,6 +6,8 @@ import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.attribution.Attribution;
 import io.github.boyingliu01.whaleaudit.attribution.AttributionResolver;
 import io.github.boyingliu01.whaleaudit.config.AuditConfig;
+import io.github.boyingliu01.whaleaudit.config.ExemptionEntry;
+import io.github.boyingliu01.whaleaudit.config.ExemptionSet;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.explain.PlanCorroborator;
 import io.github.boyingliu01.whaleaudit.explain.PlanEvidence;
@@ -20,8 +22,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 违规成果的<b>处置</b>：有效级别解析 → 计划佐证降级 → 计数 / 上报 / 阻断。
@@ -84,6 +89,15 @@ final class ViolationDisposer {
     private final AttributionResolver attributionResolver;
 
     /**
+     * 到期判定时钟（默认 {@link Clock#systemUTC()}，测试注入固定 Clock）。
+     *
+     * <p>dispose 每批算一次 {@code LocalDate.now(clock)} 传入 {@link ExemptionSet#match}，
+     * 保证同一批违规用同一个「今天」判定到期（跨 UTC 零点不会一批里前后不一致）。
+     * Clock 不进 AuditConfig（避免再触 Builder 边界，设计 §3.7）。</p>
+     */
+    private final Clock clock;
+
+    /**
      * 构造处置器。
      *
      * <p><b>为什么按调用时取值而不是被 Filter 长期持有</b>：这三个协作者
@@ -109,7 +123,7 @@ final class ViolationDisposer {
     }
 
     /**
-     * 全参构造：额外注入 WH009 判定器与证据查询（生产路径）。
+     * 全参构造：额外注入 WH009 判定器与证据查询（生产路径）。时钟默认 {@link Clock#systemUTC()}。
      *
      * @param planRuleEvaluator  WH009 判定器，可为 null（不产出 WH009）
      * @param planEvidenceQuery  计划证据只读查询，可为 null（等价无证据）
@@ -119,6 +133,20 @@ final class ViolationDisposer {
                       PlanCorroborator corroborator, PlanMetrics planMetrics,
                       PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
                       AttributionResolver attributionResolver) {
+        this(reporter, metrics, governanceController, corroborator, planMetrics,
+                planRuleEvaluator, planEvidenceQuery, attributionResolver, Clock.systemUTC());
+    }
+
+    /**
+     * 注入时钟的全参构造（测试用固定 Clock 锁定到期边界，设计 §3.7 / AC-004-04/07）。
+     *
+     * @param clock 到期判定时钟，不可为 null（生产路径传 {@link Clock#systemUTC()}）
+     */
+    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
+                      GovernanceController governanceController,
+                      PlanCorroborator corroborator, PlanMetrics planMetrics,
+                      PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
+                      AttributionResolver attributionResolver, Clock clock) {
         this.reporter = reporter;
         this.metrics = metrics;
         this.governanceController = governanceController;
@@ -127,6 +155,7 @@ final class ViolationDisposer {
         this.planRuleEvaluator = planRuleEvaluator;
         this.planEvidenceQuery = planEvidenceQuery == null ? PlanEvidenceQuery.none() : planEvidenceQuery;
         this.attributionResolver = attributionResolver;
+        this.clock = clock;
     }
 
     /**
@@ -148,6 +177,8 @@ final class ViolationDisposer {
         // 归因对「本批全部违规」是同一个值（同一条 SQL 由同一个方法发出），
         // 所以整批只解析一次：解析器内部有缓存，但这里再省掉 N 次缓存查询。
         String attribution = resolveAttribution(auditConfig, ctx.parameterizedFingerprint());
+        // 到期判定整批用同一个「今天」（注入 Clock，默认 UTC）：跨零点不会一批里前后不一致。
+        LocalDate today = LocalDate.now(clock);
         List<Violation> work = new ArrayList<Violation>(violations);
         // WH009：基于执行计划的全表扫描告警，在此与 AST 规则结论汇合。
         addPlanRuleViolation(work, loadedConfig, auditConfig, ctx);
@@ -156,6 +187,11 @@ final class ViolationDisposer {
             Corroboration corroboration = corroborateDown(violation,
                     effectiveLevel(violation, ruleConfig, auditConfig), ctx.contentDigest());
             ViolationLevel effective = corroboration.level;
+            // 例外匹配（REQ-G8 单点收口；治理封顶/计划佐证之后、计数之前）：命中即放行——
+            // 不计 incViolation、不上报违规、不阻断，只走 WAIVED 留痕 + ExemptionHits（设计 §3.2）。
+            if (tryWaive(violation, effective, loadedConfig, auditConfig, ctx, today, attribution)) {
+                continue;
+            }
             if (metrics != null) {
                 metrics.incViolation(violation.getRuleId(), effective);
             }
@@ -164,12 +200,85 @@ final class ViolationDisposer {
             countPlanRuleHit(violation, effective);
             Violation enriched = withFingerprint(violation, ctx.parameterizedFingerprint(), effective,
                     corroboration.evidence, attribution);
-            if (isReportable(effective)) {
-                reporter.report(enriched);
-            } else if (effective == ViolationLevel.ERROR && block == null) {
-                block = disposeError(violation, enriched, ruleConfig, auditConfig,
-                        ctx.parameterizedFingerprint());
-            }
+            block = reportOrBlock(block, violation, enriched, ruleConfig, auditConfig, effective, ctx);
+        }
+        return block;
+    }
+
+    /**
+     * 例外匹配（REQ-004 / 设计 §3.2）：在有效级别算出后、计数前判定是否豁免。
+     *
+     * <p>顺序与边界（全部 fail-closed，绝不因缺失而放行）：</p>
+     * <ul>
+     *   <li>{@code effective == OFF}：规则已关闭，违规本不该存在，<b>不评估例外</b>（AC-004-02）；</li>
+     *   <li>{@code appName == null}：未注册应用身份，所有例外不生效（AC-003-01，一次性 WARN 在配置侧）；</li>
+     *   <li>四元组无匹配条目（含指纹 null）：维持原处置（AC-004-03）；</li>
+     *   <li>有条目但已过期：<b>失效回阻断</b> + WARN（entry 去重）+ ExemptionExpired，返回 false 走原处置（AC-004-04/05）；</li>
+     *   <li>有条目且未到期：ExemptionHits + WAIVED 留痕，返回 true（不计数/不阻断，AC-004-01）。</li>
+     * </ul>
+     *
+     * <p>匹配指纹用 {@code ctx.parameterizedFingerprint()}（= parameterize 输出），dbType 用
+     * {@code violation.getDbType()}（与违规日志同源，运维可直接复制日志生成台账条目）。</p>
+     *
+     * @return true=已豁免（调用方跳过计数/上报/阻断）；false=维持原处置
+     */
+    private boolean tryWaive(Violation violation, ViolationLevel effective,
+                             RuleConfigLoader.LoadedConfig loadedConfig, AuditConfig auditConfig,
+                             SqlContext ctx, LocalDate today, String attribution) {
+        if (effective == ViolationLevel.OFF) {
+            return false;
+        }
+        String appName = auditConfig.getAppName();
+        if (appName == null) {
+            return false;
+        }
+        String fingerprint = ctx.parameterizedFingerprint();
+        ExemptionSet exemptions = loadedConfig.getExemptionSet();
+        Optional<ExemptionEntry> found = exemptions.find(
+                appName, fingerprint, violation.getRuleId(), violation.getDbType());
+        if (!found.isPresent()) {
+            return false;
+        }
+        ExemptionEntry entry = found.get();
+        if (!entry.isEffectiveOn(today)) {
+            waiveExpired(entry, violation, fingerprint);
+            return false;
+        }
+        waiveHit(entry, violation, fingerprint, attribution);
+        return true;
+    }
+
+    /** 例外命中：ExemptionHits（按 ruleId）+ WAIVED 留痕；不计数、不阻断（AC-004-01）。 */
+    private void waiveHit(ExemptionEntry entry, Violation violation, String fingerprint, String attribution) {
+        if (metrics != null) {
+            metrics.incExemptionHit(violation.getRuleId());
+        }
+        reporter.reportWaived(entry, violation, fingerprint, attribution);
+    }
+
+    /** 例外过期：ExemptionExpired 逐次累加 + 过期 WARN（reporter 侧 entry 去重）；随后失效回阻断（AC-004-04/05）。 */
+    private void waiveExpired(ExemptionEntry entry, Violation violation, String fingerprint) {
+        if (metrics != null) {
+            metrics.incExemptionExpired(violation.getRuleId());
+        }
+        reporter.reportExemptionExpired(entry, violation, fingerprint);
+    }
+
+    /**
+     * 按有效级别上报或阻断（从 dispose 抽出，保持「首个 ERROR 形成阻断、后续 ERROR 仍计数但不重复上报」语义）。
+     *
+     * @param block 本批已形成的阻断异常（null 表示尚未阻断）
+     * @return 更新后的阻断异常：reportable 分支原样返回；首个真实 ERROR 返回新阻断；其余原样返回
+     */
+    private SQLException reportOrBlock(SQLException block, Violation violation, Violation enriched,
+                                       RuleConfig ruleConfig, AuditConfig auditConfig,
+                                       ViolationLevel effective, SqlContext ctx) {
+        if (isReportable(effective)) {
+            reporter.report(enriched);
+            return block;
+        }
+        if (effective == ViolationLevel.ERROR && block == null) {
+            return disposeError(violation, enriched, ruleConfig, auditConfig, ctx.parameterizedFingerprint());
         }
         return block;
     }

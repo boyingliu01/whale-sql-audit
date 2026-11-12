@@ -6,13 +6,17 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
+import io.github.boyingliu01.whaleaudit.config.ExemptionEntry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,18 +30,24 @@ class ViolationReporterTest {
     private ViolationReporter reporter;
     private ListAppender<ILoggingEvent> violationAppender;
     private ListAppender<ILoggingEvent> parseAppender;
+    private ListAppender<ILoggingEvent> waivedAppender;
+    private ListAppender<ILoggingEvent> exemptionAppender;
 
     @BeforeEach
     void setUp() {
         reporter = new ViolationReporter(clock::get);
         violationAppender = attach("whale.audit.violation");
         parseAppender = attach("whale.audit.parse");
+        waivedAppender = attach("whale.audit.waived");
+        exemptionAppender = attach("whale.audit.exemption");
     }
 
     @AfterEach
     void tearDown() {
         detach("whale.audit.violation", violationAppender);
         detach("whale.audit.parse", parseAppender);
+        detach("whale.audit.waived", waivedAppender);
+        detach("whale.audit.exemption", exemptionAppender);
     }
 
     private ListAppender<ILoggingEvent> attach(String loggerName) {
@@ -320,5 +330,108 @@ class ViolationReporterTest {
 
         assertThat(reporter.report(attributedViolation("com.x.OrderDao#findByUser"))).isFalse();
         assertThat(violationAppender.list).hasSize(1);
+    }
+
+    // ==================================================================
+    // REQ-004：例外命中留痕（WAIVED，INFO 独立流）+ 过期告警（WARN 独立流）
+    // ==================================================================
+
+    private ExemptionEntry exemption(String id, LocalDate reviewBy) {
+        return new ExemptionEntry(id, "nightly-job", "mysql", "WH001",
+                "SELECT * FROM t WHERE id = ?", "夜间 job 合法全表扫描", "dba", reviewBy);
+    }
+
+    @Test
+    void waivedLogsInfoOnIndependentLoggerWithAllFields() {
+        ExemptionEntry entry = exemption("EX-1", LocalDate.of(2099, 12, 31));
+        reporter.reportWaived(entry, violation("WH001"), "SELECT * FROM t WHERE id = ?", "com.x.JobDao#scan");
+
+        assertThat(waivedAppender.list).hasSize(1);
+        ILoggingEvent event = waivedAppender.list.get(0);
+        assertThat(event.getLevel()).as("豁免是预期正常路径，INFO 级不触发 WARN 告警").isEqualTo(Level.INFO);
+        String msg = event.getFormattedMessage();
+        assertThat(msg).contains("whaleAudit waived")
+                .contains("ruleId=WH001")
+                .contains("exemptionId=EX-1")
+                .contains("reason=\"夜间 job 合法全表扫描\"")
+                .contains("dbType=mysql")
+                .contains("owner=dba")
+                .contains("reviewBy=2099-12-31")
+                .contains("attribution=\"com.x.JobDao#scan\"")
+                .contains("fingerprint=\"SELECT * FROM t WHERE id = ?\"");
+        // 取证不回归：WAIVED 绝不进 violation 流（ViolationCapture 只挂 violation）
+        assertThat(violationAppender.list).isEmpty();
+    }
+
+    @Test
+    void waivedRuleIdIsExtractableByE2eRegex() {
+        reporter.reportWaived(exemption("EX-1", null), violation("WH001"), "fp", null);
+
+        String msg = waivedAppender.list.get(0).getFormattedMessage();
+        Matcher m = Pattern.compile("ruleId=(WH\\d{3})").matcher(msg);
+        assertThat(m.find()).as("WAIVED 须能被 e2e 取证正则原样提取").isTrue();
+        assertThat(m.group(1)).isEqualTo("WH001");
+    }
+
+    @Test
+    void waivedIsNotRateLimited() {
+        ExemptionEntry entry = exemption("EX-1", null);
+        for (int i = 0; i < 5; i++) {
+            reporter.reportWaived(entry, violation("WH001"), "fp", null);
+        }
+        // 豁免每次放行都留痕（审批问责需完整轨迹），不像违规那样限流
+        assertThat(waivedAppender.list).hasSize(5);
+    }
+
+    @Test
+    void waivedWithNullAttributionStillLogsAtInfo() {
+        reporter.reportWaived(exemption("EX-1", null), violation("WH001"), "fp", null);
+
+        assertThat(waivedAppender.list).hasSize(1);
+        assertThat(waivedAppender.list.get(0).getLevel()).isEqualTo(Level.INFO);
+        assertThat(waivedAppender.list.get(0).getFormattedMessage()).contains("attribution=");
+    }
+
+    @Test
+    void expiredLogsWarnOnIndependentLoggerWithRenewalAction() {
+        ExemptionEntry entry = exemption("EX-1", LocalDate.of(2026, 11, 12));
+        boolean logged = reporter.reportExemptionExpired(entry, violation("WH001"), "fp");
+
+        assertThat(logged).isTrue();
+        assertThat(exemptionAppender.list).hasSize(1);
+        ILoggingEvent event = exemptionAppender.list.get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+        String msg = event.getFormattedMessage();
+        assertThat(msg).contains("whaleAudit exemption-expired")
+                .contains("ruleId=WH001")
+                .contains("exemptionId=EX-1")
+                .contains("reviewBy=2026-11-12")
+                .contains("action=失效回阻断");
+        // 过期告警绝不进 waived 流（否则 WaivedCapture 会把「已过期未豁免」误提取成「已豁免」）
+        assertThat(waivedAppender.list).isEmpty();
+    }
+
+    @Test
+    void expiredWarnDedupedPerEntryButRenewalReWarns() {
+        ExemptionEntry entry = exemption("EX-1", LocalDate.of(2026, 11, 12));
+        assertThat(reporter.reportExemptionExpired(entry, violation("WH001"), "fp")).isTrue();
+        // 同一 entry（id|reviewBy）高频命中：进程内至多 WARN 一次
+        assertThat(reporter.reportExemptionExpired(entry, violation("WH001"), "fp")).isFalse();
+        assertThat(reporter.reportExemptionExpired(entry, violation("WH001"), "fp")).isFalse();
+        assertThat(exemptionAppender.list).hasSize(1);
+
+        // 续期后再次过期（reviewBy 变化）= 新事件，允许再告警一次
+        ExemptionEntry renewed = exemption("EX-1", LocalDate.of(2027, 1, 1));
+        assertThat(reporter.reportExemptionExpired(renewed, violation("WH001"), "fp")).isTrue();
+        assertThat(exemptionAppender.list).hasSize(2);
+    }
+
+    @Test
+    void expiredDedupIsPerEntryIdNotGlobal() {
+        assertThat(reporter.reportExemptionExpired(
+                exemption("EX-1", LocalDate.of(2026, 11, 12)), violation("WH001"), "fp")).isTrue();
+        assertThat(reporter.reportExemptionExpired(
+                exemption("EX-2", LocalDate.of(2026, 11, 12)), violation("WH001"), "fp")).isTrue();
+        assertThat(exemptionAppender.list).hasSize(2);
     }
 }
