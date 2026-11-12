@@ -12,6 +12,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,6 +56,8 @@ public final class RuleConfigLoader {
     public static final String KEY_GOVERNANCE_MODE = "whale.audit.governance.mode";
     /** 应用名（REQ-003）：例外四元组的应用身份维；未配置→所有例外不生效（fail-closed） */
     public static final String KEY_APP_NAME = "whale.audit.appName";
+    /** 例外台账 YAML 路径（REQ-002）：未配置→例外特性不启用（空台账）；配置后每 reload 周期无条件重读 */
+    public static final String KEY_EXEMPTIONS_PATH = "whale.audit.exemptions.path";
 
     // ---- 归因与染色（v0.5.0）----
     /** 归因总开关（默认 true：只写日志，不改 SQL） */
@@ -114,6 +119,14 @@ public final class RuleConfigLoader {
     private long versionCounter = 0;
     /** 上次成功加载的 merged 配置内容签名（F3：仅内容真实变化时递增 configVersion） */
     private String lastMergedSignature;
+    /**
+     * 上次成功解析的例外台账（REQ-002 / DD-010）：volatile 保证跨线程可见性，
+     * 解析失败时复用此值（fail-closed，绝不放行）。{@code null} 表示从未成功加载过（firstLoad）。
+     * 仅在 reload 单线程写、处置热路径读，配合 {@link ExemptionSet} 不可变实现原子发布无 torn read。
+     */
+    private volatile ExemptionSet lastGoodExemptionSet;
+    /** 最近一次 reload 过期扫描的过期条目数（REQ-002 / AC-002-06 gauge）：无流量也暴露台账腐化。 */
+    private volatile int lastExpiredExemptionCount;
 
     public RuleConfigLoader() {
         this(null);
@@ -194,7 +207,9 @@ public final class RuleConfigLoader {
             versionCounter++;
             lastMergedSignature = signature;
         }
-        return build(merged, versionCounter);
+        LoadedConfig built = build(merged, versionCounter);
+        scanExpiredExemptions(built.getExemptionSet());
+        return built;
     }
 
     /** merged Properties 的内容摘要：键排序后 key=value 逐行拼接（注释/顺序变化不影响） */
@@ -264,7 +279,83 @@ public final class RuleConfigLoader {
                 .build();
 
         Map<String, RuleConfig> rules = buildRuleConfigs(props, env, governanceMode);
-        return new LoadedConfig(auditConfig, rules);
+        ExemptionSet exemptions = resolveExemptionSet(props);
+        return new LoadedConfig(auditConfig, rules, exemptions);
+    }
+
+    /**
+     * 解析例外台账（REQ-002 / Fork3A）：每 reload 周期无条件重读重解析（不做 mtime/签名短路）。
+     *
+     * <p>未配置路径→空台账（特性 opt-in，非错误）；解析成功→更新 {@link #lastGoodExemptionSet}；
+     * 解析/IO 失败→{@link #handleExemptionLoadFailure} 隔离（复用旧值或首次空台账 + ERROR），
+     * <b>不外抛 doLoad</b>，故 rules 仍正常更新不冻结（fail-closed 体现在保留旧台账绝不放行）。</p>
+     */
+    private ExemptionSet resolveExemptionSet(Properties props) {
+        String path = parseExemptionsPath(props);
+        if (path == null) {
+            return ExemptionSet.empty();
+        }
+        try {
+            ExemptionSet parsed = ExemptionSet.of(ExemptionsParser.parse(Paths.get(path)));
+            this.lastGoodExemptionSet = parsed;
+            return parsed;
+        } catch (IOException | RuntimeException e) {
+            return handleExemptionLoadFailure(path, e);
+        }
+    }
+
+    /** 台账路径解析：trim 后非空才生效；null/空白→null（未配置，例外特性不启用）。 */
+    private static String parseExemptionsPath(Properties props) {
+        String raw = props.getProperty(KEY_EXEMPTIONS_PATH);
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        return raw.trim();
+    }
+
+    /**
+     * 台账加载失败隔离（REQ-002 / AC-002-05 / DD-010）：复用上一份有效台账（首次→空台账），
+     * ERROR 带 path/exceptionType/reusedLastGood/firstLoad 结构化字段，区分 I/O 失败类型与首次/退化。
+     * 绝不外抛——坏台账爆炸半径仅限例外，rules 热加载不受影响。
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为台账路径（运维配置）/内部异常类型名/布尔标志，非外部不可信输入，无日志注入面")
+    private ExemptionSet handleExemptionLoadFailure(String path, Exception e) {
+        ExemptionSet lastGood = this.lastGoodExemptionSet;
+        boolean firstLoad = lastGood == null;
+        ExemptionSet result = firstLoad ? ExemptionSet.empty() : lastGood;
+        if (LOG.isErrorEnabled()) {
+            LOG.error("whaleAudit 例外台账加载失败（fail-closed，绝不放行）path={} exceptionType={} reusedLastGood={} firstLoad={}",
+                    path, e.getClass().getName(), !firstLoad, firstLoad, e);
+        }
+        return result;
+    }
+
+    /**
+     * reload 周期过期扫描（REQ-002 / AC-002-06 / DD-008）：对当前台账按 UTC 当日统计已过期条目，
+     * 更新 gauge 并 WARN（过期但无流量的条目也暴露，避免台账腐化不可见）。
+     */
+    private void scanExpiredExemptions(ExemptionSet set) {
+        int expired = countExpired(set, LocalDate.now(ZoneOffset.UTC));
+        this.lastExpiredExemptionCount = expired;
+        if (expired > 0 && LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit 例外台账过期扫描：{} 条 reviewBy 已过期（失效回阻断），请复核并更新或删除条目", expired);
+        }
+    }
+
+    /** 统计台账中相对 {@code today} 已过期（reviewBy 非空且 today 晚于 reviewBy）的条目数（纯函数，供测试固定 today）。 */
+    static int countExpired(ExemptionSet set, LocalDate today) {
+        int n = 0;
+        for (ExemptionEntry e : set.entries()) {
+            if (!e.isEffectiveOn(today)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** 最近一次 reload 过期扫描的过期条目数（gauge）：供指标/运维暴露台账腐化（REQ-002 / AC-002-06）。 */
+    public int getLastExpiredExemptionCount() {
+        return lastExpiredExemptionCount;
     }
 
     /** appName 解析（REQ-003）：trim 后非空才生效；null/空白→null（未配置，fail-closed）。 */
@@ -504,15 +595,17 @@ public final class RuleConfigLoader {
         return params;
     }
 
-    /** 一次成功加载的不可变结果：全局配置 + 规则配置表 */
+    /** 一次成功加载的不可变结果：全局配置 + 规则配置表 + 例外台账（REQ-002） */
     public static final class LoadedConfig {
 
         private final AuditConfig auditConfig;
         private final Map<String, RuleConfig> rules;
+        private final ExemptionSet exemptionSet;
 
-        private LoadedConfig(AuditConfig auditConfig, Map<String, RuleConfig> rules) {
+        private LoadedConfig(AuditConfig auditConfig, Map<String, RuleConfig> rules, ExemptionSet exemptionSet) {
             this.auditConfig = auditConfig;
             this.rules = Collections.unmodifiableMap(rules);
+            this.exemptionSet = exemptionSet;
         }
 
         public AuditConfig getAuditConfig() {
@@ -525,6 +618,11 @@ public final class RuleConfigLoader {
 
         public RuleConfig getRuleConfig(String ruleId) {
             return rules.get(ruleId);
+        }
+
+        /** 例外台账（不可变，原子引用发布，沿 current volatile 模式）；恒非 null（未配置/失败→空台账）。 */
+        public ExemptionSet getExemptionSet() {
+            return exemptionSet;
         }
     }
 }

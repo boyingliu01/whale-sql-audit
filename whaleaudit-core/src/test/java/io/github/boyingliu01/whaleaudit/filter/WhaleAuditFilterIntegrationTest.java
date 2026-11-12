@@ -121,6 +121,23 @@ class WhaleAuditFilterIntegrationTest {
         Files.write(file.toPath(), all, StandardCharsets.UTF_8);
     }
 
+    /** 写例外台账 YAML（每 id 一条，指纹按序号互异避免四元组去重）；供 REQ-002 缓存隔离用例。 */
+    private static void writeLedger(File file, String... ids) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        int i = 0;
+        for (String id : ids) {
+            sb.append("- id: \"").append(id).append("\"\n")
+                    .append("  appName: \"nightly-job\"\n")
+                    .append("  dbType: \"mysql\"\n")
+                    .append("  rule: \"WH001\"\n")
+                    .append("  fingerprint: \"SELECT * FROM t").append(i++).append(" WHERE id = ?\"\n")
+                    .append("  reason: \"夜间 job 合法全表扫描\"\n")
+                    .append("  owner: \"dba\"\n")
+                    .append("  reviewBy: \"2099-12-31\"\n");
+        }
+        Files.write(file.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
     private void initTable(Harness h) throws SQLException {
         Connection conn = h.ds.getConnection();
         try {
@@ -555,6 +572,36 @@ class WhaleAuditFilterIntegrationTest {
                 writeConfig(h.configFile, "whale.audit.appName=nightly-job");
                 h.filter.reload();
                 assertThat(h.filter.templateCache().size()).isZero();
+            }
+        } finally {
+            conn.close();
+        }
+    }
+
+    // ---------- REQ-002：台账变更不清模板缓存（configSignature 排除 ExemptionSet） ----------
+
+    @Test
+    void ledgerChangeReloadDoesNotClearCache() throws Exception {
+        File ledger = tmpDir.resolve("wa-ledger.yaml").toFile();
+        writeLedger(ledger, "EX-1");
+        Properties overrides = new Properties();
+        // 正斜杠避开 .properties 反斜杠转义； Paths.get 在 Windows 同样接受
+        overrides.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH, ledger.getAbsolutePath().replace('\\', '/'));
+        Harness h = harness("ledger", overrides, "");
+        initTable(h);
+        Connection conn = h.ds.getConnection();
+        try {
+            try (Statement st = conn.createStatement()) {
+                try (ResultSet ignored = st.executeQuery("SELECT id FROM t WHERE id = 1")) {
+                    // 写入模板缓存
+                }
+                int sizeBefore = h.filter.templateCache().size();
+                assertThat(sizeBefore).isGreaterThan(0);
+                // 仅改台账 YAML 内容（新增条目），properties 不变 → configSignature 不变 → 缓存不清（AC-002-03）
+                writeLedger(ledger, "EX-1", "EX-2");
+                h.filter.reload();
+                assertThat(h.filter.templateCache().size())
+                        .as("台账增删不清模板缓存（configSignature 排除 ExemptionSet）").isEqualTo(sizeBefore);
             }
         } finally {
             conn.close();
