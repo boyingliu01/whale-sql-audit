@@ -12,7 +12,10 @@
 #   - 维护责任：whaleaudit-core 模块 owner；reviewBy 到期前逐条复核（保留者更新 reviewBy，失效者删条目并移除源码标记）
 #   - file 路径为仓库根相对路径、正斜杠分隔（与 git ls-files 输出一致）
 #
-# 上次盘点：2026-10-13（NOPMD x26、@SuppressFBWarnings x12、-@cs x1，共 39 处）
+# 上次盘点：2026-11-02（NOPMD 标记 203 处、@SuppressFBWarnings 注解 108 处、-@cs 标记 6 处；
+#   清单条目共 326 条 —— 条目数多于标记数，因为数组形态的 @SuppressFBWarnings 一处覆盖多条规则）
+#   同批追加：Phase B 压测台架与 L0 样本工程 17 条（NOPMD 9 处 + @SuppressFBWarnings 8 处）。
+#   绝对数只在盘点时刻有效，逐刻的正确性由 ExemptionReviewTest 的双向核对保证。
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
   rule: "ParameterNumberCheck"
   reason: "保留 11 参公共构造器以兼容 0.1/0.2 API，builder 规划中"
@@ -988,6 +991,16 @@
   reason: "日志实参为异常消息，内部生成"
   reviewBy: "2027-10-20"
 
+- file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/PostgresDialectDemoHarness.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "demo 语料为预置 SQL 常量，无外部输入"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/PostgresDialectDemoHarness.java"
+  rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  reason: "demo 语料为预置 SQL 常量，无外部输入"
+  reviewBy: "2027-10-31"
+
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java"
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
@@ -1021,6 +1034,22 @@
   rule: "REC_CATCH_EXCEPTION"
   reason: "解析器的契约即把驱动层异常（SQLException 与已关闭 ResultSet 的 IllegalStateException）统一收敛为 fail-open 的 unknown()，收窄到具体类型不可行（HC-1）"
   reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PostgresExplainPlanParser.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "PG 解析器的契约即把驱动层异常（SQLException 与已关闭 ResultSet 的 IllegalStateException）统一收敛为 fail-open 的 unknown()，收窄到具体类型不可行（HC-1）"
+  reviewBy: "2027-10-22"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PgPlanJsonParserTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PgPlanNormalizerTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresExplainPlanParserTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidenceTest.java"
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
@@ -1105,13 +1134,18 @@
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnostics.java"
   rule: "CRLF_INJECTION_LOGS"
-  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 1/2 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
+  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 1/3 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
   reviewBy: "2027-10-22"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnostics.java"
   rule: "CRLF_INJECTION_LOGS"
-  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 2/2 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
+  reason: "失败日志参数为错误码与分类文本，且每条消息实参都先过 sanitizeForLog（CR/LF 替换为空格）；不含原始 SQL 与口令（同因第 2/3 处；原先登记在 PlanCollector，日志口径重构后随代码迁到本类）"
   reviewBy: "2027-10-22"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanFailureDiagnostics.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "查询超时不受驱动支持的一次性告警参数为超时秒数与驱动消息，驱动消息先过 sanitizeForLog；不含原始 SQL 与口令（同因第 3/3 处）"
+  reviewBy: "2027-10-31"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
   rule: "CT_CONSTRUCTOR_THROW"
@@ -1524,3 +1558,310 @@
   rule: "AvoidCatchingThrowable"
   reason: "端到端验证程序取证：执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
   reviewBy: "2027-10-30"
+
+- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "PG 模式执行计划采集阶段单次执行异常记为「第 N 次异常」并停止重复，不中断整个验证流程"
+  reviewBy: "2027-10-31"
+
+- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "引擎能力探测失败即视为「本次环境不能执行 EXPLAIN (FORMAT JSON)」，探测本身不得打断整轮验证"
+  reviewBy: "2027-11-01"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CloseResource"
+  reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CloseResource"
+  reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CloseResource"
+  reason: "Mockito mock 的 Connection/Statement/ResultSet 无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "CheckResultSet"
+  reason: "Mockito mock 无游标语义，next() 恒 true 用于单行结果集"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "OBL_UNSATISFIED_OBLIGATION"
+  reason: "Mockito mock 对象无真实资源需关闭"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "测试中为固定常量 SQL，无外部输入拼接"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java"
+  rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  reason: "executeQuery 参数为编译期常量 \"SELECT version()\""
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingAnchorTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "被测代码生成的染色 SQL（业务 SQL + 归因注释），无外部输入拼接"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingAnchorTest.java"
+  rule: "SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"
+  reason: "executeQuery 参数为被测代码生成的染色 SQL，非编译期常量但无外部输入"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresRealSmokeTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresRealSmokeTest.java"
+  rule: "CheckResultSet"
+  reason: "EXPLAIN 结果集的 next() 返回值已被 assertThat(...).isTrue() 断言消费，PMD 无法识别 AssertJ 用法"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresRealSmokeTest.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "executeQuery 实参只有两个编译期常量 EXPLAIN 语句，运行期外部输入仅连接串且不进 SQL 文本"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/EffectiveDialectTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanAdmissionPgTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorPgTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainH2PgIntegrationTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresPlanMappingTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PostgresFullScanRuleTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-10-31"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（本条对应第 1/2 处：Probe.main 里 System.out.println(MARKER) 之前、注释为 the probe must write to the real stdout stream 的 -@cs[RegexpSinglelineJava] 压制标记）"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "探针程序必须写 JVM 默认的 System.out/System.err，才能证明 -Dstdout.encoding 与 -Dstderr.encoding 真的作用到这两条流上；改用自建 UTF-8 PrintStream 会绕开该属性，断言将恒绿（本条对应第 2/2 处：Probe.main 里 System.err.println(MARKER) 之前、注释为 the probe must write to the real stderr stream 的 -@cs[RegexpSinglelineJava] 压制标记）"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/SubprocessEncodingTest.java"
+  rule: "COMMAND_INJECTION"
+  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入。压制点见本文件 childStreamsAreUtf8 方法上的 @SuppressFBWarnings；命令表的三个来源见同方法内的 javaBinary()、MySqlReportBaseline.encodingFlags()、MySqlReportBaseline.classpath()"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaseline.java"
+  rule: "COMMAND_INJECTION"
+  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入，路径含空格由参数列表语义天然正确处理。压制点见本文件 MySqlReportBaseline.runProgram 方法上的 @SuppressFBWarnings；命令表的三个来源见同文件 command()、javaBinary()、classpath() 三个方法。已评估改写方案：改写为「显式白名单校验 + 手工拼接命令行」并不能去掉告警（拼接字符串反而真的引入 shell 解析面与注入面），改写为「校验 java.home 与 classpath 必须是合法绝对路径」只是把告警搬家、并不降低风险，成本与收益不划算，故保留豁免"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "CloseResource"
+  reason: "该流由被测方法的旁路关流线程关闭（额度内放行），本用例只断言「close() 被调用」这一事实，不持有该流的所有权；关流线程的创建与配额正是本用例的被测对象"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "CloseResource"
+  reason: "该流由被测方法的旁路关流线程关闭（额度内放行），本用例只断言「close() 被调用」这一事实，不持有该流的所有权；关流线程的创建与配额正是本用例的被测对象"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/MySqlReportBaselineTest.java"
+  rule: "CloseResource"
+  reason: "该流被故意不关，用于断言「额度用尽即不再创建关流线程」：它从未被放行，因而不存在需要关闭的资源"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器，PMD WhyNoUtilityClass 对测试类固有误报"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "CloseResource"
+  reason: "该流的 close() 按设计永久阻塞（用于确定性地复现「关流永不返回」这一最坏情况），调用它等于把测试自己挂住，因此刻意不关。压制点见本文件 blockingCloseNeverBlocksTheCallingThread 方法里 BlockingCloseStream 局部变量声明行末的 NOPMD 注释"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "CloseResource"
+  reason: "该流的 close() 按设计永久阻塞（用于确定性地复现「关流永不返回」这一最坏情况），调用它等于把测试自己挂住，因此刻意不关。压制点见本文件 blockedCloserRunsOnADaemonThread 方法里 BlockingCloseStream 局部变量声明行末的 NOPMD 注释"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "字符化观测结果必须打到标准输出才能成为可复核的实测记录（关流在观测窗口内是否返回、耗时多久、读取线程有没有被唤醒）；它只进 surefire 输出，不进断言。压制点见本文件 closeDuringBlockedReadIsCharacterized 方法里 System.out.println 之前的 -@cs[RegexpSinglelineJava] 标记"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "RegexpSinglelineJava"
+  reason: "探针程序必须写 JVM 默认的 System.out，读取线程才能真的读到数据、进而阻塞在 read 上（这是被观测的前提）；改用自建 PrintStream 会绕开这条真实路径。压制点见本文件 Probe.main 里 System.out.println 之前的 -@cs[RegexpSinglelineJava] 标记"
+  reviewBy: "2027-11-02"
+
+- file: "e2e-verify/src/test/java/demo/CloseReadConcurrencyTest.java"
+  rule: "COMMAND_INJECTION"
+  reason: "子进程命令以参数列表形式交给 ProcessBuilder，不经过 shell，无命令解析与参数注入面；参数值取自 JVM 自身系统属性（java.home 与 surefire 暴露的 classpath），非外部输入。压制点见本文件 closeDuringBlockedReadIsCharacterized 方法上的 @SuppressFBWarnings；命令表的来源见同文件 probeCommand() 方法"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuardTest.java"
+  rule: "AvoidUsingHardCodedIP"
+  reason: "1.2.28.1 是 Druid 四段式版本号，用于覆盖缺段比较语义，不是 IP 地址；PMD 按 x.x.x.x 形态误判"
+  reviewBy: "2027-11-02"
+
+# ---- Phase B 真库压测台架与 L0 门禁样本工程（2026-11-02 批次，随证据入库）----
+# 台架只在本机回环上跑测量代码，不接入任何生产链路；以下豁免逐条对应一个源码出现点。
+- file: "scripts/release-gate/fixtures/consumer-app/src/main/java/io/github/boyingliu01/nfr/gate/GateApp.java"
+  rule: "CloseResource"
+  reason: "反射取到的 System.out 是进程级标准输出，门禁脚本还要继续读这份启动日志，关闭会截断证据"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "工作线程兜住 Throwable 后回传主线程；只 catch Exception 会漏掉 Error 并静默少一条并发样本"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java"
+  rule: "PREDICTABLE_RANDOM"
+  reason: "负载序列由 --seed 显式给定的 Random 生成，可复现是刻意的测量条件，非安全用途"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrBenchCommand.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "语句全部是内置压测模板，可变参数走占位符，无外部字符串进入 SQL"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrEnv.java"
+  rule: "COMMAND_INJECTION"
+  reason: "exec 的命令表全部是内置 git 常量 argv，参数不经 shell 解析"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（shadowForced）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（explainQueueLoad）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（explainDialect）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "故障注入用例（blockingWorks）的任一异常都要落成 FAIL 行，抛出会中断整批 16 个用例"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrOptions.java"
+  rule: "AvoidUsingHardCodedIP"
+  reason: "默认本机回环目标，可被 --host / --url 覆盖；压测链路刻意不依赖 DNS 解析"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "监听套接字在 start() 里创建后立即登记，端口句柄由 close() 统一释放"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "accept 得到的客户端套接字加入 sockets 集合，由 close() 或转发线程 finally 释放"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "对端目标套接字与客户端套接字成对登记，任一端关闭时两个一起关闭"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "getInputStream 返回的是套接字视图，转发线程 finally 里随所属套接字关闭"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "getOutputStream 同上，单独关闭会切断同一套接字上的反向转发"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "CloseResource"
+  reason: "close() 遍历集合的循环变量，本行即在其上调用 closeQuietly，不存在泄漏路径"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrProxy.java"
+  rule: "UNENCRYPTED_SOCKET"
+  reason: "本机回环压测链路，明文是刻意的测量条件；库侧连接串本身就是 useSSL=false"
+  reviewBy: "2027-11-02"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java"
+  rule: "DM_GC"
+  reason: "堆增量基线必须显式回收后再采样，属基准测量的刻意行为；只影响压测进程"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrCardinalityCommand.java"
+  rule: "DoNotCallGarbageCollectionExplicitly"
+  reason: "同上：System.gc 仅用于建立可比较的堆基线，不进入产品代码"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "SEC-DOS 判据就是不得逃逸 Error（含 StackOverflowError），必须捕获 Throwable 才能判定"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
+  rule: "DM_GC"
+  reason: "病态 SQL 的内存增量基线需先回收再采样，属基准测量的刻意行为"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java"
+  rule: "DoNotCallGarbageCollectionExplicitly"
+  reason: "同上：System.gc 仅用于建立可比较的堆基线，不进入产品代码"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java"
+  rule: "CloseResource"
+  reason: "线程池在 runLoad 内 shutdown + awaitTermination 收尾，Worker 自行捕获 SQLException 并 countDown"
+  reviewBy: "2027-11-03"
+
+- file: "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrExplainPoolCommand.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "旁路占用的探针 SQL：拼接项只有循环生成的 int 与常量列名，无外部字符串。必须写字面量而非占位符，因为 EXPLAIN 旁路要把原 SQL 前缀拼成 EXPLAIN 后直接执行，未绑定的 ? 会被判语法错误，测量即失效"
+  reviewBy: "2027-11-03"

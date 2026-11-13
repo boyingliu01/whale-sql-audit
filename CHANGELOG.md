@@ -7,7 +7,24 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
-## [0.7.0.0] - 2026-11-13
+### 非功能证据：并发扫描（R03 / NFR-02，仅台架与证据）
+
+- **台架（`whaleaudit-bench`，不进入发布产物）**：`bench` 新增 `--pool-max` /
+  `--pool-initial` / `--pool-wait-ms`，输出连接池快照（active/pooling/waiting/connect/recycle），
+  并把「测量结束后池借出归零」纳入进程退出码。默认行为不变（仍为 `2×threads`），
+  旧结论不受影响。同一提交内另有一处 Gate 3 驱动的重构：`run` 的退出码判据抽成
+  `exitCode(...)`（圈复杂度 11 → 7），不改变计时与测量语义；归档补丁仍对应采集时的构建输入。
+- **扫描**：MySQL 8.4.13 与 PostgreSQL 16.15，各 1/8/32/64/128 线程，baseline 与 L2 shadow
+  各一轮，闭环饱和 30s；共 20 组。验收 **20/20 通过**：0 SQL 失败、L2 0 阻断、
+  0 审计内部异常、每条 SQL 均被审计、池 `active=0` / `waiting=0`。
+- **扩展性**：64/128 线程 L2/baseline 吞吐比 MySQL `1.080 / 0.915`、PostgreSQL
+  `0.918 / 0.906`，未见随并发放大的审计特有拐点；R03 记 **PARTIAL**，目标 Linux 多轮
+  复测完成前不关闭。
+- 证据：`docs/nfr/data/phase-c/2026-11-03/concurrency/`（20 份 JSON 同源，
+  `summary.json` 可复算）；报告：`docs/nfr/reports/并发扫描报告-2026-11-04.md`。
+  PostgreSQL `max_connections` 在本批从 100 上调到 300，已在 `db-settings.json` 披露。
+
+## [0.8.5.0] - 2026-11-13
 
 > **本版本核心**：违规例外/豁免机制 —— 经人工分析审批确认安全的 SQL，可按四元组精确放行，
 > 不再一刀切阻断（如夜间 job 的合法全表扫描）。**规则层零改动**；台账 fail-closed 解析；
@@ -40,18 +57,329 @@ All notable changes to whaleAudit will be documented in this file.
 - 文档：使用手册新增 §11（四元组契约 / YAML 子集 / 指纹工具 / 处置顺序 / 到期语义 /
   留痕格式 / fail-closed 全分支 / 回滚 / 完整性边界与补偿控制 / 指标 / 已知局限）
   + 独立[例外豁免审批模板](docs/例外豁免审批模板.md)；README 能力一览/指标清单/日志限流语义同步登记。
-- 测试：core 单元测试 1144 → **1269**（+125），锁定四元组归一（IN 列表/注释/大小写/空白）、
-  到期失效语义（含跨 UTC 零点固定 Clock）、fail-closed 各分支、appName 缺失/不匹配、
-  指纹字节级往返闭环、豁免与违规指标互斥；e2e-verify 增第五阶段（豁免端到端）。
+- 测试：新增 core 单元测试锁定四元组归一（IN 列表/注释/大小写/空白）、到期失效语义
+  （含跨 UTC 零点固定 Clock）、fail-closed 各分支、appName 缺失/不匹配、指纹字节级往返闭环、
+  豁免与违规指标互斥；e2e-verify 增第五阶段（豁免端到端）。
+
+## [0.8.4.0] - 2026-11-03
+
+> **本版本包含两处安全修复（D-06 / D-08）与 Phase C 本地六项证据**。产品行为只在
+> 日志输出与依赖版本上变化，不改变 SQL 判定与阻断语义。
+
+### 安全：日志不再输出原始 SQL 字面量，统一压平控制字符（D-06，P1）
+
+- **解析失败日志**不再原样打印 SQL：`sample` 保留结构、把字符串/数字字面量掩码为 `?`、
+  压平 `\r`/`\n` 并截断到 200 字符。此前 `reportParseFailure` 直接输出整条 SQL，
+  会把手机号、证件号等字面量写进日志。
+- **违规日志**的指纹、表名、描述、计划证据与 `attribution` 统一压平控制字符，封堵通过
+  引号标识符注入伪造日志行（`\r\nwhaleAudit violation | ...`）的路径；解析失败日志的
+  `reason` 同样压平。控制字符口径补齐 C1（含 NEL）与 Unicode 行/段分隔符 U+2028/U+2029。
+- **样本扫描有界**：解析失败样本只扫描前 4096 字符（输出仍截断到 200），避免超长残缺
+  SQL 在持锁路径上被全量扫描；数字掩码补上指数与十六进制形态，并掩码 PostgreSQL
+  dollar-quoted 字面量（`$tag$…$tag$` / `$$…$$`，含未闭合时吞到样本末尾）。
+- **方言未知时 fail-closed**：引号内出现反斜杠即截断样本（MySQL 视其为转义、PostgreSQL
+  标准字符串不是，两种解释都可能让文本逃出引号），dollar-quote 标签不设长度上限——
+  超长标签同样是可构造的「字面量外壳」。
+- 新增 17 个回归单测（字面量掩码、CRLF/Unicode 分隔符压平、长 SQL 截断与扫描上界、
+  dollar-quote 掩码与位置参数不误判、反斜杠歧义 fail-closed、超长 dollar 标签，
+  指纹/描述/计划证据/归因/解析原因压平），e2e 基线因指纹压平同步刷新。
+- e2e 报告横幅分隔线前移一格：基线要入版本库，而行首连续等号会被仓库文件卫生检查
+  误判为未解决的合并冲突标记；报告内容与判定不变。
+
+### 安全：升级 commons-lang3 3.12.0 → 3.18.0（D-08，P2）
+
+- OSV 扫描（`GHSA-j288-q9x7-2f5v` / `CVE-2025-48924`，MODERATE）在 3.12.0 命中，
+  `ClassUtils.getClass` 可被超长输入触发 `StackOverflowError`；升级后复扫 0 条。
+- 兼容性：3.18.0 的 OSGi `Require-Capability` 仍为 `JavaSE 1.8`，运行期 Java 下限与
+  Java 8 字节码目标都不变；本仓库只使用 `Pair` 等稳定 API，无 API 迁移。
+- 运行时依赖仍只有 Druid 1.2.28、commons-lang3 3.18.0、slf4j-api 1.7.36。
+
+### 新增：Phase C 本地六项证据与报告
+
+- 在真实 MySQL 8.4.13 / PostgreSQL 16.15 上完成安全日志、病态 SQL、多数据源、
+  EXPLAIN 池、高基数缓存、依赖 CVE 六项：**32/32 断言通过**，10 个证据文件同一制品
+  SHA-256（`a8229b0c…`）。总体状态为 **`PASS_WITH_DEFECT`**——30 例 clean、2 例 degraded
+  （两库的 `SEC-DOS/long-or`），`summary.json` 的 `cases.cleanPassed=30`、
+  `cases.allClean=false`、`openDefects=[D-07]` 是机器可读口径。
+- 证据在代码提交 `de2c736` 的干净工作区上采集（`gitDirty=false`），制品 SHA-256 直接
+  对应该提交，无需源码补丁（`sourceBound=false`）；`de2c736` 包含在 `v0.8.4.0` 标签内。
+  `de2c736` 收紧了基准探针：EXPLAIN 采样基线移到预热之后（否则正控制可被预热满足），
+  DoS 用例级与顶层输出 `degraded` 标记；源码变更后 10 个探针与汇总整批重采。
+- 补 D-06 修复前/后同探针 A/B 日志（`d06-probe/`）与全量回归日志
+  （`verification-tests.log`：core 1,595 / demo 17 / e2e 53，共 1,665 例，0 失败）。
+- 报告：`docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md`（v0.8，Delphi 复审证据见报告 §10；Round 1 的 5 类阻断项已逐项回应）；原始数据与 `summary.json` / `summary.md`
+  归档在 `docs/nfr/data/phase-c/2026-11-03/`；复现步骤写临时目录并与归档比对，不覆盖归档。
+- 新增 `analyze-phase-c.py` 与 `analyze-phase-c_test.py`：汇总可由原始数据重算，
+  pytest 逐字比对归档版本（`pytest docs` 现为 13 项）。
+- 基准工具修正：EXPLAIN 池占比分母改为池容量、避免计划缓存压成一次 EXPLAIN、
+  归零改为轮询；DoS 探针挂 logback appender 记录审计器内部异常；多数据源计数改为增量。
+
+### 已知缺口（未做即不宣称）
+
+- **D-07（P1，未关闭）**：20,000 个 `OR` 项（268,931 字节）使审计解析每次执行都抛
+  `StackOverflowError`；fail-open 保住业务，但该 SQL 进入审计盲区并按次写 WARN，
+  代码中无显式长度/深度上限。
+- 72h 浸泡、并发扫描、K8s/CFS、止血演练、目标环境 p99 复测（D-04）仍未执行；
+  生产灰度条件不变。
+
+## [0.8.3.0] - 2026-11-03
+
+> **本版本无产品行为变更**：`whaleaudit-core` 的主代码与 0.8.2.0 逐字相同（只随版本号文件改
+> pom 版本）。本次交付的是**非功能证据**与一份面向接入方的性能报告。
+
+### 新增：Phase B 真库非功能证据入库（可机器复算）
+
+- 真库 A/B 跑批原始数据（MySQL 8.4.13 / PostgreSQL 16.15，48 轮有效）、fail-open 故障矩阵
+  16 例、JDBC 语义契约 16 项、资源生命周期 10×30s 循环、L0 发布门禁真实构建与反向自测，
+  全部归档在 `docs/nfr/data/phase-b/2026-11-02/`。
+- 报告：`docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md`（经 Delphi 三专家 external
+  评审 5 轮收敛，Round 5 3/3 APPROVED）。结论边界：**支撑研发内部试用，不支撑生产灰度**。
+- 新增面向开发同学的 `docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md`：
+  L2 兜底实测 TPS −0.7%、CPU +1.3 个百分点以内；未达标项（p99 未结案 D-04、同机部署无结论）
+  写在报告里而不是藏在脚注。
+
+### 新增：汇总数字的可复现性测试
+
+- `analyze-phase-b.py` 增 `out_dir` 参数（只影响写文件位置，读取仍锁证据目录），
+  配套 `analyze-phase-b_test.py` 用同批原始数据重算 `summary.json` / `summary.md` 并逐字比对归档版本。
+  此后任何"手改汇总"或"改坏生成器却没重跑"都会让测试红。
+- 新增根 `pyproject.toml`：把 Python 覆盖率分母限定在 `docs`（xp-gate Gate 5 读取该配置），
+  替代默认的全仓 `--cov=.`。
+- L0 门禁的三份控制台原文（`gate-*.log`）不入库：门禁横幅的连续等号会被文件卫生检查误判为
+  合并冲突标记，而重跑 `run-real-gate.sh` 会 `rm -rf` 整个证据目录并换掉 fat jar 哈希。
+  改为在 `l0/ARTIFACT-MANIFEST.md` 登记 SHA-256，机器可读的判定结果 JSON 照常入库。
+
+### 修复：静态扫描拦到的一处真问题（仅测试台架）
+
+- Semgrep 在 `whaleaudit-bench` 的 `NfrDb.count(String table)` 报
+  `formatted-sql-string`（表名拼进 SQL）。全仓确认该方法无任何调用者，**直接删除**，
+  并撤掉对应豁免条目（本批豁免登记由 18 条降为 17 条）。
+
+### 已知缺口（Phase C，未做即不宣称）
+
+72 小时浸泡、并发扫描、安全预算（字面量泄漏 / CRLF / JMX / CVE / 病态 SQL）、
+K8s 与 CFS CPU 限流、EXPLAIN 池占用比、止血演练、生产 shadow 试点。
+
+## [0.8.2.0] - 2026-11-02
+
+> **本版本仍无产品行为变更**：补修第二处发布流水线偶发失败。
+> 0.8.1.0 的 Release 在 `ExplainSidecarTest.submitNeverBlocksWhenQueueFull` 失败，
+> 因此 **v0.8.0.0 与 v0.8.1.0 都没有产出 GitHub Release**；对外交付以 v0.8.2.0 为准。
+
+### 修复：队列满用例不再依赖消费者速度
+
+- **现象**：`submitNeverBlocksWhenQueueFull` 断言 `Dropped > 0`，CI 上偶发为 0。
+- **根因**：容量 2 且 `start()` 拉起了采样线程；flood 提交 50 条期间消费者可能把队列
+  抽空，`offer` 永远不会遇到满队列。
+- **修复**：改用 `startWithoutSamplingLoopForTest()`，无消费者时容量才是确定上界，
+  `Dropped` 恒为 48；「若 `offer` 被换成 `put` 就会卡死」的断言强度不变。
+- 版本号升至 0.8.2.0（`VERSION` 四段 / 五个 pom 三段 `0.8.2`），活文档同步。
+
+## [0.8.1.0] - 2026-11-02
+
+> **本版本无产品行为变更**：只修 0.8.0.0 发布流水线里的测试断言。审计判定、
+> 指纹口径、配置键、JMX 属性名、Druid 下限（1.2.28）全部不变。
+> 0.8.0.0 的 tag 已推送但 Release 工作流在 `Build and verify` 失败，因此**没有
+> 产出 v0.8.0.0 的 GitHub Release**。
+> 本版本自身的 Release 又在另一个时序敏感用例
+> （`ExplainSidecarTest.submitNeverBlocksWhenQueueFull`）失败，同样**没有产出
+> GitHub Release**；对外交付版本以 v0.8.2.0 为准。
+
+### 修复：e2e 基线对采样漏斗计数的断言不再依赖执行时序
+
+- **现象**：GitHub Actions 上 `MySqlReportBaselineTest` 失败——基线记
+  `Eligible=6, Sampled=6, CacheHits=5`，CI 实测 `8, 8, 7`。
+- **根因**：`ExplainSidecar.process()` 在**处理时**读取该指纹的累计执行次数来决定
+  是否越过采样阈值（10 次）；主线程先跑完 15 次、队列后消费时，队首几条也会被判为
+  Eligible。因此 `Eligible/Sampled/CacheHits/CacheMisses` 四个计数天然随机器/discard 时序
+  浮动，不属于「逐字可复现」的基线内容。
+- **修复**：这四行改为「计数等价比较」（两者都是漏斗计数即可，数值不比），其余
+  行与其余计数仍逐字比较；新增 `assertPlanFunnelConsistent` 守住真正的不变量
+  （`Submitted ≥ Eligible ≥ Sampled ≥ Succeeded`、缓存拆分、零计数项、行内摘要与
+  分块计数一致），并新增 2 个用例证明等价比较不会放宽到其他计数。
+- **未改产品代码**：采集口径本身（处理时判定）是既有语义，本次只收口测试断言；
+  是否改成「提交时判定」另开 issue 评估。
+
+## [0.8.0.0] - 2026-11-02
+
+> **依赖升级 + 指纹契约保持**：Druid 1.2.25 → 1.2.28。
+> 审计判定语义、配置键、JMX 属性名与 Filter 短名不变；升级说明见下。
+
+### 变更：Druid 最低版本 1.2.28
+
+- **`druid.version` 升至 1.2.28**：`SQLDialect.of` 改为静态缓存，指纹阶段的方言
+  解析从约 130µs/句降到约 2µs/句（Windows 参考环境）。L2 兜底场景「性能损耗 ≤5%」
+  所需的临界 DB RTT 从 2.46ms 降到 0.04ms；WSL2 Linux 参考值见 `docs/nfr/`。
+- **运行时下限写进代码**：新增 `config.DruidVersionGuard`，启用态启动时检查实际
+  Druid 版本，低于 1.2.28 打印 WARN（不阻断连接池）；README / CONTRIBUTING 同步
+  声明「运行时要求 ≥1.2.28」。告警是**每 Filter 实例一次**，多 DataSource 各自
+  打印一条，条数约等于启用审计的 DataSource 数。
+- **保持「染色不改变指纹」契约**：1.2.28 起 PG/Oracle 的参数化输出会保留注释。
+  新增 `sql.OwnMarkerStripper`，在解析与指纹入口剥离本工具自己的染色标记；
+  业务 SQL 字面量、行注释与其他注释不受影响。
+- **PG 解析矩阵重基线**：数组切片 `arr[1:2]` 由盲区变为可解析（直接解析 30→31，
+  失败 6→5，盲区 7→6）；嵌套块注释形态也可直接解析。其余盲区（`UPDATE ONLY`、
+  `AT TIME ZONE`、`BETWEEN SYMMETRIC`、CROSS JOIN LATERAL 函数、CTE 内 DELETE
+  RETURNING、DELETE RETURNING 列清单）结论不变。
+- **测试**：新增 `OwnMarkerStripperTest`（17 例）与 `DruidVersionGuardTest`（4 例，
+  含「实际解析到的 Druid 版本必须 ≥1.2.28」）；`PgDollarQuoteRewriterTest` 增加
+  5 例归一化链路用例（改写后再剥离标记）；更新 `PostgresParseMatrixTest` 与
+  `WhaleAuditFilterIntegrationTest` 的期望值。
+- **走查加固（Delphi 第 2 轮）**：标记剥离改为按方言判定词法——MySQL 的
+  `#` 行注释与反斜杠转义、PG 的嵌套块注释与 `E''` 字符串；`--` 在 MySQL 中须跟空白
+  才算注释；新增「染色前后指纹一致」契约测试（MySQL/PG/Oracle）、嵌套 dollar tag
+  用例、Druid 参数化保注释的三方言断言、规则命中对照断言，以及版本告警在
+  init、热重载、「启动关闭→热加载开启」三条路径上的幂等测试。
+  全量 1643 例全绿，core 覆盖率 93.56% / 84.86%。
+- **非功能测试证据链**：Phase A 的 JMH 基准、WSL2 参考值、L0 发布门禁与可移植压测包
+  一并归档到 `docs/nfr/`；L0 门禁 `scripts/release-gate/check-l0.sh` 附 30 项反向自测。
+
+## [0.7.1.0] - 2026-11-02
+
+> **本版本无产品行为变更**：0.7.0.0 合入后，三席 Delphi 代码走查连续 5 轮收敛
+> （3/3 席 APPROVED、consensus 100%），本版本是走查暴露问题的加固与口径修正。
+> 审计判定结果、JMX 属性名、配置键与 `ObjectName` 全部不变。
+
+### 修复：报告口径与可观测性
+
+- **汇总行的规则条数**：「9 条规则全部命中」→「8 条规则全部命中」。正文只观测到 8 条
+  ——WH009 要靠真实 MySQL 的执行计划判定，H2(MODE=MySQL) 上结构上命中不了；
+  汇总行与正文自此各说各话的局面结束（[#24](https://github.com/boyingliu01/whale-sql-audit/issues/24)）。
+- **采集漏斗口径**：报告 `[JMX 指标]` 段新增 4 行说明 `Submitted → Eligible → Sampled →
+  Succeeded` 的逐级过滤关系；采集断言行由 `Sampled=6, Succeeded=1` 扩为
+  `Submitted=717, Eligible=6, Sampled=6, Succeeded=1`
+  （[#26](https://github.com/boyingliu01/whale-sql-audit/issues/26)）。
+- **读取失败文本不再污染 stdout**：子进程读取失败时，失败文本走 stderr，不混入
+  被测程序的输出通道。
+- **`waitFor` 返回值不再丢失**：子进程超时路径显式判断等待结果，不再把「超时后的
+  返回」当成「已结束」。
+
+### 修复：构建与门禁
+
+- **`.mvn/jvm.config` 的 `#` 注释行导致 `mvn` 全面不可用**：删除注释行，并新增
+  `JvmConfigGuardTest` 守住「每一非空行必须以 `-` 开头」，防止复发
+  （[#25](https://github.com/boyingliu01/whale-sql-audit/issues/25)）。
+- **覆盖率棘轮在非 ASCII 工程路径下从未生效**：JaCoCo agent 在路径含中文时静默不写
+  执行数据（退出码 0、无 stderr、无文件），`jacoco:check` 因此静默跳过。执行数据改落
+  ASCII 目录（`${java.io.tmpdir}/whaleaudit-jacoco/<模块>.exec`），棘轮由
+  「静默跳过」变为「真实判定」；报告输出仍在 `target/site/jacoco/`
+  （[#33](https://github.com/boyingliu01/whale-sql-audit/issues/33)）。
+- **构建期编码固定为 UTF-8**：避免平台默认编码影响源码与测试资源。
+- **构建 JDK ≥ 9 的约束写进 README**：JDK 8 上的失败点是 `javac` 的
+  「无效的标记: --release」，只提标记不提 JDK；文档现在显式写明前置版本要求
+  （[#35](https://github.com/boyingliu01/whale-sql-audit/issues/35)，自动化前置检查待裁定）。
+
+### 测试加固
+
+- **MySQL 染色金样矩阵**：`MySqlMarkingGoldenTest` 以 15 行
+  `(shape, sql, paramSql, expected, anchorMoves, swallowedByLineComment)` 金样
+  固化归因锚点形态；未闭合块注释作为 fail-open 样例单独覆盖。
+- **方言门的反向断言**：PG 侧新增「标记不落在尾注释内」的反向断言——PG 输出 ≠ MySQL
+  输出**且**标记位置正确，避免「PG 退化回末尾追加」时测试仍绿。
+- **归一化幂等**：新增「已归一化文本再归一化逐字不变」断言，期望值用独立字面量，
+  不引用被测常量；版本占位符与时间戳占位符与被测类显式互校，漂移即红。
+- **关流线程硬上限**：`closeAsync` 增加进程级上限 `CloserBudget`（累计 8 个），
+  超限不再创建线程，并把「已创建数 / 被拒数」写进失败理由。
+- **超时路径纯函数化**：抽出 `timeoutMessage(...)` / `cappedNote(...)`，失败文本逐字
+  钉在测试里，使「失败理由」可被机器断言。
+- **子进程编码契约**：显式钉住父进程传给子进程的编码属性，避免平台默认编码漂移。
+- **并发约定与注释词法可执行断言**：把「关流救不了阻塞读」的实测结论、以及
+  `-- + DEL(0x7F)` 不被 Druid 认作行注释的分歧显式写成断言
+  （[#34](https://github.com/boyingliu01/whale-sql-audit/issues/34)）。
+
+### 非功能性变更（下游知悉）
+
+- **e2e MySQL 模式 stdout**：除首行版本标识（`被测版本 0.7.1`）外，仅有三处口径修正
+  （见上文「报告口径」两条 + 「局限」段一行措辞）。基线已重新生成，diff 恰 5 增 1 改，
+  并由 `MySqlReportBaselineTest` 机器断言守着。
+
+### 已知约束（已登记，非阻断）
+
+- [\#34](https://github.com/boyingliu01/whale-sql-audit/issues/34) Druid 不认 `-- + DEL` 为行注释 —— 已钉进断言。
+- [\#35](https://github.com/boyingliu01/whale-sql-audit/issues/35) 构建 JDK ≥9 无自动化前置检查 —— 离线 `.m2` 缺 enforcer。
+- [\#36](https://github.com/boyingliu01/whale-sql-audit/issues/36) PG 跨大版本字节数口径无 CI 机器强制。
+- [\#37](https://github.com/boyingliu01/whale-sql-audit/issues/37) 测试辅助 `skipQuoted` 不感知 `NO_BACKSLASH_ESCAPES`（只影响测试预言机）。
+- [\#38](https://github.com/boyingliu01/whale-sql-audit/issues/38) `CloseReadConcurrencyTest` 用一次性 30s 硬等待，低配 CI 可能误报（走查第 5 轮唯一 major）。
+- [\#39](https://github.com/boyingliu01/whale-sql-audit/issues/39) 走查材料三处措辞与仓库现状相反。
+- [\#40](https://github.com/boyingliu01/whale-sql-audit/issues/40) 金样矩阵未覆盖「尾随空白」「多语句」。
+- [\#41](https://github.com/boyingliu01/whale-sql-audit/issues/41) `skipQuoted` 反引号分支零覆盖。
+- [\#42](https://github.com/boyingliu01/whale-sql-audit/issues/42) `joinQuietly` 的线程存活判据有竞态（方向保守）。
+- [\#43](https://github.com/boyingliu01/whale-sql-audit/issues/43) 漏斗口径说明两处独立维护。
+
+## [0.7.0.0] - 2026-11-01
+
+> **本版本核心**：PostgreSQL 成为**一等公民方言**——静态规则、指纹、染色、
+> 执行计划采集（WH006 佐证 / WH009 全表扫描）、demo / e2e / 文档端到端可用。
+> MySQL/MariaDB 行为**逐字不变**（无参数 e2e 报告除首行版本标识外与 0.6.1 基线逐字一致）。
+>
+> 真实机验证只覆盖 **PostgreSQL 14.24**；PG 13 / 15 / 16 的逐版真机验证尚未执行。
+> 手工程序与逐项记录见 `docs/验证清单-真实PG-2026-10-31.md`。
+
+### 新增：PostgreSQL 静态审计支持（M1）
+
+> M1（静态能力）与 M2（执行计划侧）在本版本合并发布，`VERSION` 统一为 `0.7.0.0`。
+> 若只需要静态能力、暂不启用计划采集，PG 数据源保持
+> `whale.audit.explain.enabled=false` 即可，行为与 M1 试用阶段一致。
+
+- **WH001–WH008 在 PG 语法下按 PG 语义判定**：方言配置与探测（`whale.audit.dbtype=postgresql`）、
+  指纹缓存键的方言隔离、CTE 与数据修改型 CTE、PG 的 `RETURNING` 投影、
+  `LATERAL` 子查询下钻、`$$...$$` dollar-quote 指纹归一化。
+- **PG 的 `DELETE ... RETURNING *` 纳入检查**：此前因 Druid 的 `PGDeleteStatement`
+  没有结构化 RETURNING 访问器而被列为盲区；现以 `isReturning()` 布尔位为判定依据
+  构造裸 `*` 占位投影，走与 SELECT/RETURNING 列表同一判定路径。
+- **SQL 染色锚点（PG 生效，MySQL 维持原样）**：标记不再无脑拼在 SQL 末尾——尾注释收尾的 SQL
+  （`SELECT 1 -- c`）此前会把标记整段吞掉、慢日志看不到归因；尾分号收尾的 SQL（`SELECT 1;`）
+  会让标记落到分号之外。现按「尾分号之前 → 尾部注释之前 → 末尾」的锚点规则插入，分号与注释
+  按词法判断（字符串字面量与注释里的 `;` 都不是语句分隔符）。
+  **该锚点规则按方言为门**：只有 PostgreSQL 走新锚点，MySQL/MariaDB 继续沿用 0.6.x 的
+  「标记追加在 SQL 末尾」，其标记文本、幂等判定与参数化指纹逐字节不变
+  （护栏：`MySqlBehaviourBaselineTest` + `SqlMarkingAnchorTest` 的 MySQL 金样用例）。
+- **解析矩阵固化**：逐形态固化 PG 解析结论（成功 / 剥离恢复 / 失败），
+  Druid 升级导致形状变化时会**显式变红**，而不是静默误报。
+- **边界（明确不宣称覆盖）**：表值函数（`FROM generate_series(...)`）不下降；
+  `WITH x AS (DELETE ... RETURNING id) SELECT ...` 的 RETURNING 不参与判定
+  （观测信号是 `ParseRecoveredCount` +1，而非 `ParseFailCount`）；
+  **PG 13 / 15 / 16 的真机验证尚未执行**（本版本真机只覆盖 PG 14.24）。
+
+### 新增：PostgreSQL 执行计划支持（M2）
+
+- **PG 的 `EXPLAIN (FORMAT JSON)` 采集**：复用既有的旁路异步采集链路
+  （`explain.enabled=true` 才注册，不开则零 I/O / 零线程 / 零连接）。
+  计划文本以 **JSON 节点树**形态解析（内置解析器，**不新增 JSON 依赖**），
+  与 MySQL 的多列表格形态解析为两套并列适配器，同一套语义口径：
+  `Node Type` / `Index Name` / `Index Cond` / `Plan Rows`。
+- **WH006 佐证与 WH009 全表扫描在 PG 上可用**：
+  WH009 以 PG 的 `Seq Scan` 判定全表扫描（对应 MySQL 的 `type=ALL`），
+  `Index Scan` / `Index Only Scan` / `Bitmap Index Scan` 判定走索引；
+  行数阈值 `whale.audit.rule.full-scan-rows-threshold` 与 MySQL 侧共用。
+- **有效方言自动推导**：`whale.audit.explain.dialect` **未显式配置**时按
+  `whale.audit.dbtype` 推导（`postgresql` → PG 采集），无需额外配置。
+  显式配置且与 `dbtype` 冲突时计 `DialectMismatch`（**与 `UnsupportedDialect`
+  是两回事**：前者是配置冲突，后者是「该方言本来就不支持采集」）。
+- **多语句保护**：PG 的 `EXPLAIN (FORMAT JSON)` 只接受单语句，多语句 SQL 在
+  **提交前**跳过（计 `MultiStatementSkipped`），不发起采集、不产生虚假失败。
+- **查询超时**：`whale.audit.explain.query-timeout-seconds`（默认 `0` = 驱动默认，
+  有效范围 1..86400）。非法值回落 `0` 并计 `QueryTimeoutInvalid` + 一条 WARN。
+  该键**不支持热加载**，改后需重建数据源。
+- **失败分类按 SQLState 而非错误文案**：PG `42501`（insufficient_privilege）
+  归为 `PERMISSION_DENIED`（一次性 WARN），`57014`（query_canceled）归为
+  `COLLECT_ERROR`。
+- **既有 JMX 属性不重命名、不删除**：本次只**新增**三个计数器
+  （`DialectMismatch` / `MultiStatementSkipped` / `QueryTimeoutInvalid`），
+  原有属性名与 `ObjectName` 保持不变（由 `MetricsDocConsistencyTest` 门禁锁定）。
+- **真实 PG 验证**：`docs/验证清单-真实PG-2026-10-31.md` 记录了 P0 九项的
+  **真机实测**结果（JSON 采集、权限、超时、Seq Scan 阈值、索引证据、连接归还、
+  dollar-quote、RETURNING、大计划规模观测），每项含命令与预期。
+  清单结构由 `PostgresChecklistConsistencyTest` 门禁锁定（P0 恰好九项、
+  总条目 ≥ 18、每项含命令与预期、fixture 来源登记完整）。
 
 ### 新增：`e2e-verify` 端到端验证程序
 - 新增模块 `e2e-verify`，把 whaleAudit 装进一个「像真实业务」的最小 Java 应用
   （真实 `DruidDataSource` + 手写 DAO + 真实 SQL）跑一遍，验证整个组件装进应用后
   还对不对。单元测试里被 mock 掉的 Druid filter 链、JMX 注册、异步旁路线程，
   在这里全部是真实对象。
-- 五个阶段共 21 条断言：规则命中（WH001–WH008）、阻断能力（WH001 enforced）、
-  合规对照（零误报）、执行计划采集（JMX `Sampled > 0`）、例外豁免（命中台账放行 +
-  WAIVED 留痕 + `ExemptionHits`，未命中仍阻断）。
+- 四个阶段共 15 条用例 + 16 条断言：规则命中（WH001–WH008）、阻断能力
+  （WH001 enforced）、合规对照（零误报）、执行计划采集（JMX `Sampled > 0`）。
 - **断言的是「规则命中」，不只是「SQL 放行」**：挂 logback appender 捕获
   `whale.audit.violation`，从 `ruleId=WHxxx` 提取实际命中的规则集合逐条核对。
   这一条来自开发时的真实教训——把 WH004 样本从字面量 `LIKE '%...%'` 改成
@@ -65,6 +393,20 @@ All notable changes to whaleAudit will be documented in this file.
   **验证不了真实 MySQL 上的执行计划判定**——WH009 在 H2 上结构上命中不了。
   它能证明的是「采集链路端到端连通」与「缺列时诚实降级为 UNKNOWN」，
   真机判定仍需按 `docs/验证清单-真实MySQL-2026-10-22.md` 人工执行。
+- **`--mode mysql|pg`**：PG 模式用自建的 PG 方言数据源
+  （`whale.audit.dbtype=postgresql`）跑同一套用例，逐条断言命中规则集合。
+  未知参数以退出码 2 结束（不静默回落 MySQL 模式）。
+- **非功能性变更（需下游知悉）**：报告首行的版本标识由 `被测版本 0.6.1`
+  改为 `被测版本 0.7.0`（它标的是「被测版本」，随发布版本走）。
+  MySQL 模式其余输出（汇总行、成功明细、局限说明、退出码）逐字不变；
+  若有脚本按首行做版本断言，需同步更新该字符串。
+- **非功能性变更（需下游知悉）**：计划采集的**周期汇总日志行**新增四个计数字段
+  （`dialectMismatch` / `multiStatement` / `queryTimeoutInvalid` /
+  `timeoutGuardrailDisabled`）。该行是诊断日志（`INFO` 级、logger 名不在
+  `whale.audit.*` 下），0.6.x 本就以「按需追加跳过类计数器」的方式演进
+  （`unsupportedDialect` / `nonSelect` / `sqlUnavailable` 即 0.6.1 已有字段）；
+  审计判定结果、JMX 属性名与 `ObjectName` 均不变，仅日志文本变宽。
+  若有日志采集规则按该行的字段数或顺序解析，需同步更新。
 
 ### 修复：真实工程接入时暴露的三处干扰信号
 - `dbType 探测不匹配` 日志级别 `ERROR` → `WARN`。原实现用 ERROR 输出一条明写

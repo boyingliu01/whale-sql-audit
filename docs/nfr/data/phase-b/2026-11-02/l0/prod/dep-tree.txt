@@ -1,0 +1,4 @@
+io.github.boyingliu01.nfr:l0-consumer:jar:1.0.0
++- com.mysql:mysql-connector-j:jar:8.4.0:runtime
+|  \- com.google.protobuf:protobuf-java:jar:3.25.1:runtime
+\- com.alibaba:druid:jar:1.2.28:compile

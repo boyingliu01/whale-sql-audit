@@ -23,6 +23,7 @@ package io.github.boyingliu01.whaleaudit.gate;
  * ═══════════════════════════════════════════════════════════════════════════
  */
 
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -129,5 +130,268 @@ class MetricsDocConsistencyTest {
         }
         throw new AssertionError("repo-root 解析失败：自 " + start
                 + " 向上未找到同时含 whaleaudit-core 与 whaleaudit-demo 的祖先目录");
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // 【AC-019 M2：PostgreSQL 计划侧新增计数器 / 配置键的文档⇄代码同源守卫】
+    //
+    // 守三件「改错了也不会有运行时报错」的事：
+    //   ① M2 新增的三个计数器必须在使用手册里有名字、有出处；
+    //   ② M2 新增的配置键必须在手册里出现，且键名与 ExplainConfig 的常量绑定；
+    //   ③ M2 之前的既有 JMX 属性一个都不许改名或删除——运维的看板、告警规则
+    //      与采集脚本都是按属性名写的，改名等于静默断链（真机表现是「指标还在，
+    //      但看板不响了」）。
+    //
+    // ④ 补一条 README 的属性总数守卫：README 写着「N 个只读属性」，这个 N
+    //    之前就已经过期过（写着 20、实际 22）。属性表是运维的抄写对象，
+    //    数字错一次就会被抄进告警规则。
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    private static final String EXPLAIN_DIR_RELATIVE =
+            "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain";
+    private static final String README_RELATIVE = "README.md";
+
+    /** M2 新增的三个 JMX 只读属性名。 */
+    private static final String[] M2_NEW_ATTRIBUTES = {
+            "DialectMismatch", "MultiStatementSkipped", "QueryTimeoutInvalid"};
+
+    /** M2 之前（0.6.1.0 基线）已有的 22 个 JMX 属性：只许保留，不许改名/删除。 */
+    private static final String[] PRE_EXISTING_ATTRIBUTES = {
+            "Submitted", "Dropped", "Eligible", "Sampled",
+            "Succeeded", "Failed", "FailedByKind",
+            "CacheHits", "CacheMisses",
+            "CircuitOpen", "RateLimited", "UnsupportedDialect", "NonSelectSkipped", "SqlUnavailable",
+            "FingerprintTableEvicted", "FingerprintCountsDiscarded",
+            "CollectLatencyCount", "LastCollectLatencyMillis", "AverageCollectLatencyMillis",
+            "P95CollectLatencyMillis", "Downgraded", "RuleViolations"};
+
+    /** M2 新增的三个 sink 入口（指标写入侧的方法名）。 */
+    private static final String[] M2_SINK_METHODS = {
+            "planDialectMismatch", "planMultiStatementSkipped", "planQueryTimeoutInvalid"};
+
+    /**
+     * MXBean 只读属性：同一行内 {@code getXxx();} 形式的声明。
+     *
+     * <p>用「整行不跨行 + 以 {@code ;} 收尾」而不是「返回类型白名单」，是因为返回类型
+     * 形态会变（{@code long} / {@code Map<String, Long>}），而「无参 getter 且以分号结尾」
+     * 这个契约在接口里是稳定的。</p>
+     */
+    private static final Pattern MXBEAN_GETTER = Pattern.compile(
+            "(?m)^[^\\n]*?\\b(get[A-Z]\\w*)\\s*\\(\\s*\\)\\s*;");
+
+    /** 配置键常量与其字面量后缀：`KEY_X = PREFIX + "xxx"`。 */
+    private static final Pattern KEY_CONSTANT = Pattern.compile(
+            "(\\w+)\\s*=\\s*PREFIX\\s*\\+\\s*\"([^\"]+)\"");
+
+    /** README 里「PlanMetricsMXBean（N 个只读属性）」。 */
+    private static final Pattern README_ATTRIBUTE_COUNT = Pattern.compile(
+            "PlanMetricsMXBean`[^\\n]{0,40}?（(\\d+) 个只读属性）");
+
+    @Test
+    @DisplayName("AC-019 M2：新增的三个计划计数器在手册里有名字")
+    void m2PlanCountersAreDocumentedInManual() throws IOException {
+        Path repoRoot = resolveRepoRoot();
+        String manual = readText(repoRoot.resolve(MANUAL_RELATIVE));
+
+        for (String attribute : M2_NEW_ATTRIBUTES) {
+            assertThat(manual)
+                    .as("使用手册必须记录 M2 新增的 JMX 属性 `%s`（运维按名字建看板）。"
+                            + "补录位置：§8.5「全部属性」表与 §8.8 排障表。", attribute)
+                    .contains(attribute);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-019 M2：超时配置键在手册里出现，且与 ExplainConfig 的常量绑定")
+    void m2QueryTimeoutKeyIsDocumentedAndBoundToCode() throws IOException {
+        Path repoRoot = resolveRepoRoot();
+        Path explainDir = repoRoot.resolve(Paths.get(EXPLAIN_DIR_RELATIVE));
+        String manual = readText(repoRoot.resolve(MANUAL_RELATIVE));
+
+        String prefix = extractPrefix(explainDir.resolve("ExplainConfig.java"));
+        String keySuffix = extractKeySuffix(explainDir.resolve("ExplainConfig.java"),
+                "KEY_QUERY_TIMEOUT_SECONDS");
+        String fullKey = prefix + keySuffix;
+
+        assertThat(manual)
+                .as("使用手册必须给出超时配置键的完整名称 `%s`（照抄的人拼错就是静默失效）。", fullKey)
+                .contains(fullKey);
+    }
+
+    @Test
+    @DisplayName("AC-019 M2：三个 sink 入口在代码里存在，且与 JMX 属性名一一对应")
+    void m2SinkMethodsExistAndMapToAttributes() throws IOException {
+        Path repoRoot = resolveRepoRoot();
+        Path explainDir = repoRoot.resolve(Paths.get(EXPLAIN_DIR_RELATIVE));
+
+        String sinkInterface = readText(explainDir.resolve("PlanDiagnosticsMetricsSink.java"));
+        String planMetrics = readText(explainDir.resolve("PlanMetrics.java"));
+        String noop = readText(explainDir.resolve("NoopPlanMetricsSink.java"));
+        String adapter = readText(explainDir.resolve("PlanMetricsSinkAdapter.java"));
+
+        for (String method : M2_SINK_METHODS) {
+            assertThat(sinkInterface)
+                    .as("指标 sink 接口必须声明 `%s`", method)
+                    .contains(method + "(long delta)");
+            assertThat(planMetrics)
+                    .as("PlanMetrics 必须实现 `%s`", method)
+                    .contains(method + "(long delta)");
+            assertThat(noop)
+                    .as("NoopPlanMetricsSink 必须实现 `%s`（否则关闭态会 NPE）", method)
+                    .contains(method + "(long delta)");
+            assertThat(adapter)
+                    .as("PlanMetricsSinkAdapter 必须实现 `%s`", method)
+                    .contains(method + "(long delta)");
+        }
+
+        // sink 入口名 → JMX 属性名：去 plan 前缀 + 首字母大写。改了映射，属性名就变了。
+        Set<String> attributes = collectMxBeanAttributes(explainDir);
+        for (String method : M2_SINK_METHODS) {
+            String attribute = method.substring("plan".length());
+            attribute = Character.toUpperCase(attribute.charAt(0)) + attribute.substring(1);
+            assertThat(attributes)
+                    .as("sink 入口 `%s` 对应的 JMX 属性 `%s` 必须仍在 PlanMetricsMXBean 上", method, attribute)
+                    .contains(attribute);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-019 M2：M2 之前的既有 JMX 属性既没改名也没被删，且手册仍在")
+    void preExistingJmxAttributesAreNotRenamedNorDeleted() throws IOException {
+        Path repoRoot = resolveRepoRoot();
+        Path explainDir = repoRoot.resolve(Paths.get(EXPLAIN_DIR_RELATIVE));
+        Set<String> attributes = collectMxBeanAttributes(explainDir);
+        String manual = readText(repoRoot.resolve(MANUAL_RELATIVE));
+
+        Set<String> missingInCode = new TreeSet<String>();
+        for (String attribute : PRE_EXISTING_ATTRIBUTES) {
+            if (!attributes.contains(attribute)) {
+                missingInCode.add(attribute);
+            }
+        }
+        assertThat(missingInCode)
+                .as("M2 之前的既有 JMX 属性从 PlanMetricsMXBean 上消失了。"
+                        + "改名或删除会让运维看板/告警规则静默失效——要改名必须走 breaking change 流程。")
+                .isEmpty();
+
+        Set<String> missingInDoc = new TreeSet<String>();
+        for (String attribute : PRE_EXISTING_ATTRIBUTES) {
+            if (!manual.contains(attribute)) {
+                missingInDoc.add(attribute);
+            }
+        }
+        assertThat(missingInDoc)
+                .as("使用手册丢失了对既有 JMX 属性的说明")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC-019 M2：README 声明的只读属性数量与代码一致")
+    void readmeAttributeCountMatchesCode() throws IOException {
+        Path repoRoot = resolveRepoRoot();
+        Path explainDir = repoRoot.resolve(Paths.get(EXPLAIN_DIR_RELATIVE));
+        Set<String> attributes = collectMxBeanAttributes(explainDir);
+
+        String readme = readText(repoRoot.resolve(README_RELATIVE));
+        Matcher m = README_ATTRIBUTE_COUNT.matcher(readme);
+        if (!m.find()) {
+            throw new AssertionError("README.md 里找不到「PlanMetricsMXBean（N 个只读属性）」的表述"
+                    + "（改写该段后请同步本守卫，否则属性总数守卫会静默失去对象）");
+        }
+        int documented = Integer.parseInt(m.group(1));
+        assertThat(documented)
+                .as("README 写 %d 个只读属性，代码里实际是 %d 个（%s）。"
+                        + "属性表是运维的抄写对象，数字错一次就会被抄进告警规则。",
+                        documented, attributes.size(), attributes)
+                .isEqualTo(attributes.size());
+    }
+
+    // ------------------------------------------------------------------
+    // 提取辅助
+    // ------------------------------------------------------------------
+
+    /** 沿 extends 链解析出某个 MXBean 接口暴露的全部只读属性名（去 get 前缀）。 */
+    private static Set<String> collectMxBeanAttributes(Path explainDir) throws IOException {
+        Set<String> attributes = new LinkedHashSet<String>();
+        collectMxBeanAttributes(explainDir, "PlanMetricsMXBean", attributes,
+                new LinkedHashSet<String>());
+        return attributes;
+    }
+
+    private static void collectMxBeanAttributes(Path explainDir, String interfaceName,
+            Set<String> attributes, Set<String> visited) throws IOException {
+        if (!visited.add(interfaceName)) {
+            return;
+        }
+        String src = readText(explainDir.resolve(interfaceName + ".java"));
+        Matcher getter = MXBEAN_GETTER.matcher(src);
+        while (getter.find()) {
+            String name = getter.group(1);
+            attributes.add(name.substring("get".length()));
+        }
+        String parents = parseParentInterfaces(src, interfaceName);
+        if (parents == null) {
+            return;
+        }
+        for (String parent : parents.split(",")) {
+            String trimmed = parent.trim();
+            if (!trimmed.isEmpty()) {
+                collectMxBeanAttributes(explainDir, trimmed, attributes, visited);
+            }
+        }
+    }
+
+    /**
+     * 取出接口声明里的父接口列表（{@code extends A, B, C}）。
+     *
+     * <p>用字符串定位而不是一条正则：{@code extends} 与 {@code &#123;} 之间的片段里
+     * {@code \w} 与 {@code \s} 都可能出现，写成 {@code [\w,\s]+?} 就构成重叠量词
+     * （SpotBugs 报 REDOS）。这里只做两次 indexOf，语义更直白。</p>
+     */
+    private static String parseParentInterfaces(String src, String interfaceName) {
+        int decl = src.indexOf("interface " + interfaceName);
+        if (decl < 0) {
+            throw new AssertionError("找不到接口声明 " + interfaceName
+                    + "（重构后请同步本守卫的解析契约）");
+        }
+        int brace = src.indexOf('{', decl);
+        if (brace < 0) {
+            throw new AssertionError("接口 " + interfaceName + " 的声明未闭合");
+        }
+        String header = src.substring(decl, brace);
+        int ext = header.indexOf("extends");
+        if (ext < 0) {
+            return null;
+        }
+        return header.substring(ext + "extends".length()).trim();
+    }
+
+    /** 取出 {@code PREFIX = "..."} 的字面量前缀。 */
+    private static String extractPrefix(Path explainConfigJava) throws IOException {
+        String src = readText(explainConfigJava);
+        Matcher m = Pattern.compile("String\\s+PREFIX\\s*=\\s*\"([^\"]+)\"").matcher(src);
+        if (!m.find()) {
+            throw new AssertionError("ExplainConfig.java 中找不到 PREFIX 字面量"
+                    + "（常量改名后请同步本守卫的提取契约）");
+        }
+        return m.group(1);
+    }
+
+    /** 取出 {@code KEY_XXX = PREFIX + "..."} 里 PREFIX 之后的那段字面量。 */
+    private static String extractKeySuffix(Path explainConfigJava, String constantName)
+            throws IOException {
+        String src = readText(explainConfigJava);
+        Matcher m = KEY_CONSTANT.matcher(src);
+        while (m.find()) {
+            if (constantName.equals(m.group(1))) {
+                return m.group(2);
+            }
+        }
+        throw new AssertionError("ExplainConfig.java 中找不到 " + constantName
+                + " 的 PREFIX + \"...\" 声明（常量改名后请同步本守卫的提取契约）");
+    }
+
+    private static String readText(Path file) throws IOException {
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
     }
 }

@@ -1,0 +1,6 @@
+
+The following files have been resolved:
+   com.alibaba:druid:jar:1.2.28:compile -- module druid (auto)
+   org.apache.commons:commons-lang3:jar:3.18.0:compile -- module org.apache.commons.lang3
+   org.slf4j:slf4j-api:jar:1.7.36:compile -- module org.slf4j [auto]
+

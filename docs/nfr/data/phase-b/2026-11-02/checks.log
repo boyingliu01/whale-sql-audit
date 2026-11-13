@@ -1,0 +1,411 @@
+warning: untracked cache is disabled on this system or location
+== fault mysql ==
+15:00:50.268 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.273 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.273 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.274 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.274 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.274 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.274 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.274 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.274 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.891 WARN  whale.audit.violation - whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE nfr_fault
+SET flag = ?" | dbType=mysql | tables=[nfr_fault] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [nfr_fault]" | suppressedBefore=0
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:50.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.137 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.147 WARN  i.g.b.w.explain.PlanCollectorFactory - whaleAudit 计划采集方言配置冲突：显式 postgresql 与数据源 dbType mysql 不一致，已按显式配置采集（若与实际不符请修正配置）
+15:00:51.208 WARN  i.g.b.w.e.PlanFailureDiagnostics - whaleAudit 计划采集失败 errorCode=1064 sqlState=42000 kind=COLLECT_ERROR: You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near 'FORMAT JSON) SELECT id FROM nfr_fault WHERE id = 1' at line 1
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 外部配置文件不存在，跳过: /tmp/whaleaudit-nfr-missing-298030919050929.properties
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.212 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.253 ERROR i.g.b.w.filter.WhaleAuditFilter - whaleAudit filter 初始化失败，所有 SQL 直接放行（fail-open）
+java.lang.IllegalArgumentException: whale.audit.governance.mode 非法值: bogus（支持 off/baseline）
+	at io.github.boyingliu01.whaleaudit.config.ConfigValueParser.parseGovernanceModeStrict(ConfigValueParser.java:117)
+	at io.github.boyingliu01.whaleaudit.config.ConfigValueParser.parseGovernanceMode(ConfigValueParser.java:98)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.build(RuleConfigLoader.java:245)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.doLoad(RuleConfigLoader.java:187)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.load(RuleConfigLoader.java:124)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current(RuleConfigLoader.java:155)
+	at io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter.init(WhaleAuditFilter.java:186)
+	at com.alibaba.druid.pool.DruidDataSource.init(DruidDataSource.java:698)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrDb.open(NfrDb.java:67)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrDb.open(NfrDb.java:39)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.configInvalidStartup(NfrFaultCommand.java:232)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.run(NfrFaultCommand.java:39)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrMain.main(NfrMain.java:19)
+15:00:51.259 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:00:51.264 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:00:51.270 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:00:51.277 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:00:51.283 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:00:51.288 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 配置热加载失败，保留旧配置 (version=1)
+java.lang.IllegalArgumentException: fail-closed: whale.audit.env=prod 禁止 whale.audit.shadow=false，拒绝启动（如需观测期灰度请使用 dev/test 环境）
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.resolveShadow(RuleConfigLoader.java:349)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.build(RuleConfigLoader.java:238)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.doLoad(RuleConfigLoader.java:187)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.reload(RuleConfigLoader.java:135)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.configReloadKeepsLast(NfrFaultCommand.java:263)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.run(NfrFaultCommand.java:40)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrMain.main(NfrMain.java:19)
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.289 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:51.343 WARN  whale.audit.violation - whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE nfr_fault
+SET flag = ?" | dbType=mysql | tables=[nfr_fault] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [nfr_fault]" | suppressedBefore=0
+{"kind":"fault-matrix","env":{"capturedAt":"2026-11-02T15:00:51.348770833Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"mysql","dbVersion":"n/a-per-scenario","injectedRttMs":0.0,"loadSeed":20261102},"scenarios":[{"id":"FI-SHADOW-FORCED","expected":"env=prod 下 error 级违规只记录不阻断","passed":true,"detail":"违规被记为 shadow，业务 SQL 正常返回","observations":{"threw":false,"error":"","blockedDelta":0,"shadowDelta":1}},{"id":"FI-EXPLAIN-QUEUE","expected":"EXPLAIN 队列饱和不阻塞、不影响业务结果","passed":true,"detail":"队列满时 submit 仍立即返回","observations":{"attempts":300,"businessFailures":0,"blockedDelta":0,"internalErrorsDelta":0,"elapsedMicros":189354}},{"id":"FI-EXPLAIN-DIALECT","expected":"不支持的 EXPLAIN 方言只关闭旁路，不影响主 SQL","passed":true,"detail":"在 mysql 上配置 postgresql 方言，主查询正常","observations":{"queryOk":true,"internalErrors":0}},{"id":"FI-CONFIG-MISSING","expected":"外部配置不存在时跳过并继续审计","passed":true,"detail":"缺失文件只告警，审计链路正常","observations":{"configPath":"/tmp/whaleaudit-nfr-missing-298030919050929.properties","queryOk":true,"jmxAvailable":true}},{"id":"FI-CONFIG-INVALID","expected":"配置非法导致 Filter 初始化失败时整体 fail-open","passed":true,"detail":"配置被拒绝，连接池与业务 SQL 仍可用","observations":{"queryOk":true,"filterInitialized":false}},{"id":"FI-CONFIG-RELOAD-KEEP-LAST","expected":"损坏配置 reload 失败时保留旧配置","passed":true,"detail":"reload 返回 false，旧配置与版本号不变","observations":{"reloadReturned":false,"enabledBefore":true,"enabledAfter":true,"versionBefore":1,"versionAfter":1}},{"id":"FI-DB-ERROR","expected":"数据库错误原样抛给业务，不被审计吞掉","passed":true,"detail":"SQLState 42S02 正常传播","observations":{"sqlExceptionThrown":true,"sqlState":"42S02","evaluationsDelta":1}},{"id":"A-BLOCK-WORKS","expected":"env=dev + shadow=false + error 时违规确实被阻断","passed":true,"detail":"违规抛 SQLException，合规 SQL 不受影响","observations":{"violationThrew":true,"sqlState":"WA001","cleanQueryOk":true,"blockedDelta":1}}],"summary":{"total":8,"passed":8,"allPassed":true}}
+== contract mysql ==
+15:00:53.196 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:53.201 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+{"kind":"jdbc-contract","env":{"capturedAt":"2026-11-02T15:00:53.814651651Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"mysql","dbVersion":"8.4.13","injectedRttMs":0.0,"loadSeed":20261102},"checks":[{"check":"queryRows","baseline":"rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553","l2":"rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553","same":true},{"check":"metadata","baseline":"columns=3;id:BIGINT:0;order_no:VARCHAR:0;amount:DECIMAL:0","l2":"columns=3;id:BIGINT:0;order_no:VARCHAR:0;amount:DECIMAL:0","same":true},{"check":"parameterCount","baseline":"2","l2":"2","same":true},{"check":"updateCount","baseline":"3","l2":"3","same":true},{"check":"generatedKeys","baseline":"generatedKeys=3","l2":"generatedKeys=3","same":true},{"check":"batchCounts","baseline":"statements=50;knownSum=0;successNoInfo=50","l2":"statements=50;knownSum=0;successNoInfo=50","same":true},{"check":"rollback","baseline":"before=50;after=50","l2":"before=50;after=50","same":true},{"check":"errorSqlState","baseline":"sqlState=23000;vendorCode=1062","l2":"sqlState=23000;vendorCode=1062","same":true}],"summary":{"total":8,"matched":8,"parity":true}}
+== lifecycle mysql ==
+15:00:55.280 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.284 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.681 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.681 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.681 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.681 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.681 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.681 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.682 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.682 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.682 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.729 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.771 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.820 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.820 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.820 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.821 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.821 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.821 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.821 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.821 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.821 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.862 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.863 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.905 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.905 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.905 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.905 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.905 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.906 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.951 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.990 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.990 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.990 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.990 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.990 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.990 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.991 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.991 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:55.991 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.031 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.075 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:00:56.076 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:25.675 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+{"kind":"resource-lifecycle","env":{"capturedAt":"2026-11-02T15:01:25.700173123Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"mysql","dbVersion":"8.4.13","injectedRttMs":0.0,"loadSeed":20261102},"config":{"cycles":10,"steadySeconds":30},"observations":{"threadsBefore":0,"threadsAfterCycles":0,"threadsAfterSteady":0,"mbeansBefore":0,"mbeansAfterCycles":0,"mbeansAfterSteady":0,"maxThreadsDuringSteady":1,"minThreadsDuringSteady":1,"maxMbeansDuringSteady":3,"destroyMillisMax":0,"destroyMillisAvg":0,"queryFailures":0},"invariants":{"threadsReturnToBaseline":true,"mbeansReturnToBaseline":true,"destroyUnder1s":true,"noThreadGrowthInSteady":true},"passed":true}
+== fault postgresql ==
+15:01:26.845 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.849 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.849 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.849 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.849 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.849 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.850 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.850 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:26.850 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.439 WARN  whale.audit.violation - whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE nfr_fault
+SET flag = ?" | dbType=postgresql | tables=[nfr_fault] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [nfr_fault]" | suppressedBefore=0
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.446 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.447 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.618 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.627 WARN  i.g.b.w.explain.PlanCollectorFactory - whaleAudit 计划采集方言配置冲突：显式 oracle 与数据源 dbType postgresql 不一致，已按显式配置采集（若与实际不符请修正配置）
+15:01:27.651 WARN  i.g.b.w.e.PlanFailureDiagnostics - whaleAudit 计划采集不支持方言 dialect='oracle'（仅支持 mysql/mariadb 与 postgresql），采集不会发生；这不等于「计划显示没有问题」
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 外部配置文件不存在，跳过: /tmp/whaleaudit-nfr-missing-298067775250229.properties
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.665 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.666 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.666 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.694 ERROR i.g.b.w.filter.WhaleAuditFilter - whaleAudit filter 初始化失败，所有 SQL 直接放行（fail-open）
+java.lang.IllegalArgumentException: whale.audit.governance.mode 非法值: bogus（支持 off/baseline）
+	at io.github.boyingliu01.whaleaudit.config.ConfigValueParser.parseGovernanceModeStrict(ConfigValueParser.java:117)
+	at io.github.boyingliu01.whaleaudit.config.ConfigValueParser.parseGovernanceMode(ConfigValueParser.java:98)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.build(RuleConfigLoader.java:245)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.doLoad(RuleConfigLoader.java:187)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.load(RuleConfigLoader.java:124)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current(RuleConfigLoader.java:155)
+	at io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter.init(WhaleAuditFilter.java:186)
+	at com.alibaba.druid.pool.DruidDataSource.init(DruidDataSource.java:698)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrDb.open(NfrDb.java:67)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrDb.open(NfrDb.java:39)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.configInvalidStartup(NfrFaultCommand.java:232)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.run(NfrFaultCommand.java:39)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrMain.main(NfrMain.java:19)
+15:01:27.704 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:01:27.705 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:01:27.708 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:01:27.711 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:01:27.713 WARN  i.g.b.w.filter.WhaleAuditFilter - whaleAudit 审计器内部异常，fail-open 放行: java.lang.NullPointerException: Cannot invoke "io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.current()" because "this.loader" is null
+15:01:27.716 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 配置热加载失败，保留旧配置 (version=1)
+java.lang.IllegalArgumentException: fail-closed: whale.audit.env=prod 禁止 whale.audit.shadow=false，拒绝启动（如需观测期灰度请使用 dev/test 环境）
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.resolveShadow(RuleConfigLoader.java:349)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.build(RuleConfigLoader.java:238)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.doLoad(RuleConfigLoader.java:187)
+	at io.github.boyingliu01.whaleaudit.config.RuleConfigLoader.reload(RuleConfigLoader.java:135)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.configReloadKeepsLast(NfrFaultCommand.java:263)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrFaultCommand.run(NfrFaultCommand.java:40)
+	at io.github.boyingliu01.whaleaudit.bench.nfr.NfrMain.main(NfrMain.java:19)
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.718 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:27.755 WARN  whale.audit.violation - whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="UPDATE nfr_fault
+SET flag = ?" | dbType=postgresql | tables=[nfr_fault] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [nfr_fault]" | suppressedBefore=0
+{"kind":"fault-matrix","env":{"capturedAt":"2026-11-02T15:01:27.758724482Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"n/a-per-scenario","injectedRttMs":0.0,"loadSeed":20261102},"scenarios":[{"id":"FI-SHADOW-FORCED","expected":"env=prod 下 error 级违规只记录不阻断","passed":true,"detail":"违规被记为 shadow，业务 SQL 正常返回","observations":{"threw":false,"error":"","blockedDelta":0,"shadowDelta":1}},{"id":"FI-EXPLAIN-QUEUE","expected":"EXPLAIN 队列饱和不阻塞、不影响业务结果","passed":true,"detail":"队列满时 submit 仍立即返回","observations":{"attempts":300,"businessFailures":0,"blockedDelta":0,"internalErrorsDelta":0,"elapsedMicros":137907}},{"id":"FI-EXPLAIN-DIALECT","expected":"不支持的 EXPLAIN 方言只关闭旁路，不影响主 SQL","passed":true,"detail":"在 postgresql 上配置 oracle 方言，主查询正常","observations":{"queryOk":true,"internalErrors":0}},{"id":"FI-CONFIG-MISSING","expected":"外部配置不存在时跳过并继续审计","passed":true,"detail":"缺失文件只告警，审计链路正常","observations":{"configPath":"/tmp/whaleaudit-nfr-missing-298067775250229.properties","queryOk":true,"jmxAvailable":true}},{"id":"FI-CONFIG-INVALID","expected":"配置非法导致 Filter 初始化失败时整体 fail-open","passed":true,"detail":"配置被拒绝，连接池与业务 SQL 仍可用","observations":{"queryOk":true,"filterInitialized":false}},{"id":"FI-CONFIG-RELOAD-KEEP-LAST","expected":"损坏配置 reload 失败时保留旧配置","passed":true,"detail":"reload 返回 false，旧配置与版本号不变","observations":{"reloadReturned":false,"enabledBefore":true,"enabledAfter":true,"versionBefore":1,"versionAfter":1}},{"id":"FI-DB-ERROR","expected":"数据库错误原样抛给业务，不被审计吞掉","passed":true,"detail":"SQLState 42P01 正常传播","observations":{"sqlExceptionThrown":true,"sqlState":"42P01","evaluationsDelta":1}},{"id":"A-BLOCK-WORKS","expected":"env=dev + shadow=false + error 时违规确实被阻断","passed":true,"detail":"违规抛 SQLException，合规 SQL 不受影响","observations":{"violationThrew":true,"sqlState":"WA001","cleanQueryOk":true,"blockedDelta":1}}],"summary":{"total":8,"passed":8,"allPassed":true}}
+== contract postgresql ==
+15:01:29.213 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.217 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.218 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:29.611 WARN  whale.audit.parse - whaleAudit parse-fail | reason="syntax error, error in :'IDENTITY PRIMARY KEY, payload VARCHAR(3', expect ), actual PRIMARY, pos 82, line 1, column 76, token PRIMARY" | sample="CREATE TABLE nfr_contract_keys (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, payload VARCHAR(32) NOT NULL)" | suppressedBefore=0
+{"kind":"jdbc-contract","env":{"capturedAt":"2026-11-02T15:01:29.662617059Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":0.0,"loadSeed":20261102},"checks":[{"check":"queryRows","baseline":"rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553","l2":"rows=200;sha256=5e7a71dec75ef0ef9d72ed4a99c98a33565c691c4d9bbc81de40815b1840d553","same":true},{"check":"metadata","baseline":"columns=3;id:int8:0;order_no:varchar:0;amount:numeric:0","l2":"columns=3;id:int8:0;order_no:varchar:0;amount:numeric:0","same":true},{"check":"parameterCount","baseline":"2","l2":"2","same":true},{"check":"updateCount","baseline":"3","l2":"3","same":true},{"check":"generatedKeys","baseline":"generatedKeys=3","l2":"generatedKeys=3","same":true},{"check":"batchCounts","baseline":"statements=50;knownSum=50;successNoInfo=0","l2":"statements=50;knownSum=50;successNoInfo=0","same":true},{"check":"rollback","baseline":"before=50;after=50","l2":"before=50;after=50","same":true},{"check":"errorSqlState","baseline":"sqlState=23505;vendorCode=0","l2":"sqlState=23505;vendorCode=0","same":true}],"summary":{"total":8,"matched":8,"parity":true}}
+== lifecycle postgresql ==
+15:01:31.115 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.122 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.123 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.536 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.569 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.569 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.570 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.602 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.603 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.632 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.632 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.632 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.632 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.632 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.633 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.633 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.633 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.633 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.663 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.694 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.695 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.695 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.695 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.695 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.695 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.728 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.758 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.758 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.759 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.789 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:01:31.824 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.380 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH001 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.380 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH002 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.380 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH003 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.380 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH004 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.380 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH005 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.380 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH006 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.381 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH007 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.381 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH008 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+15:02:01.381 WARN  i.g.b.w.config.RuleConfigLoader - whaleAudit 规则 WH009 配置的 shadow=false 在 prod 环境被强制为 true（fail-closed）
+{"kind":"resource-lifecycle","env":{"capturedAt":"2026-11-02T15:02:01.416620427Z","commit":"b446338b64ae95c708ace17b482edd58ba69d030","gitDirty":true,"artifactSha256":"d59a5f1ad1da9e91394f6839a373c9f765df1cab4e28af818d7a7068ab3796ce","druidVersion":"1.2.28","jdkVersion":"17.0.20.1","javaVm":"OpenJDK 64-Bit Server VM 17.0.20.1+1","jvmArgs":"-Xms1g -Xmx1g -XX:+AlwaysPreTouch","os":"Linux 6.18.33.1-microsoft-standard-WSL2 amd64","processors":8,"maxHeapBytes":1073741824,"db":"postgresql","dbVersion":"PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit","injectedRttMs":0.0,"loadSeed":20261102},"config":{"cycles":10,"steadySeconds":30},"observations":{"threadsBefore":0,"threadsAfterCycles":0,"threadsAfterSteady":0,"mbeansBefore":0,"mbeansAfterCycles":0,"mbeansAfterSteady":0,"maxThreadsDuringSteady":1,"minThreadsDuringSteady":1,"maxMbeansDuringSteady":3,"destroyMillisMax":0,"destroyMillisAvg":0,"queryFailures":0},"invariants":{"threadsReturnToBaseline":true,"mbeansReturnToBaseline":true,"destroyUnder1s":true,"noThreadGrowthInSteady":true},"passed":true}
+done

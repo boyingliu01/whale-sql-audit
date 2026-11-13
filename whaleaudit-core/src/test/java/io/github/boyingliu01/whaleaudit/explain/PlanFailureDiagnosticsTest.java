@@ -72,9 +72,13 @@ class PlanFailureDiagnosticsTest { // NOPMD UseUtilityClass JUnit 测试类须�
         PlanFailureDiagnostics diag = new PlanFailureDiagnostics();
         SQLException withNewline = new SQLException("Syntax error\nnear 'SELECT'");
         SQLException nullMessage = new SQLException((String) null);
+        EffectiveDialect mysql = EffectiveDialect.of(EffectiveDialect.MYSQL);
+        EffectiveDialect postgres = EffectiveDialect.of(EffectiveDialect.POSTGRESQL);
 
-        assertThatCode(() -> diag.logSqlFailure(withNewline)).doesNotThrowAnyException();
-        assertThatCode(() -> diag.logSqlFailure(nullMessage)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(withNewline, mysql)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(nullMessage, mysql)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(withNewline, postgres)).doesNotThrowAnyException();
+        assertThatCode(() -> diag.logSqlFailure(nullMessage, postgres)).doesNotThrowAnyException();
         assertThatCode(() -> diag.logBorrowFailure(withNewline)).doesNotThrowAnyException();
         assertThatCode(() -> diag.logBorrowFailure(nullMessage)).doesNotThrowAnyException();
         assertThatCode(() -> diag.logUnexpected(new IllegalStateException("boom")))
@@ -92,5 +96,30 @@ class PlanFailureDiagnosticsTest { // NOPMD UseUtilityClass JUnit 测试类须�
         assertThat(diag.isPermissionWarned())
                 .as("初始不应处于已告警状态")
                 .isFalse();
+    }
+
+    @Test
+    @DisplayName("查询超时设置失败只告警一次（护栏静默失效必须可见，但不刷屏）")
+    void queryTimeoutUnsupportedWarnsOnlyOnce() {
+        PlanFailureDiagnostics diag = new PlanFailureDiagnostics();
+        SQLException notSupported = new SQLException("setQueryTimeout is not supported");
+
+        assertThat(diag.isQueryTimeoutWarned()).as("初始未告警").isFalse();
+        assertThat(diag.warnQueryTimeoutUnsupportedOnce(30, notSupported))
+                .as("首次应告警并返回 true")
+                .isTrue();
+        assertThat(diag.isQueryTimeoutWarned()).as("已标记为告警过").isTrue();
+        assertThat(diag.warnQueryTimeoutUnsupportedOnce(30, notSupported))
+                .as("第二次不得重复告警")
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("查询超时告警在异常消息为 null 时也不抛")
+    void queryTimeoutWarningSurvivesNullMessage() {
+        PlanFailureDiagnostics diag = new PlanFailureDiagnostics();
+
+        assertThatCode(() -> diag.warnQueryTimeoutUnsupportedOnce(30, new SQLException((String) null)))
+                .doesNotThrowAnyException();
     }
 }

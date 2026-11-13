@@ -49,6 +49,19 @@ final class SqlLexicalSkipper {
         return -1;
     }
 
+    /**
+     * 位置 i 是否为<b>注释</b>起始（行注释或块注释）。
+     *
+     * <p>{@link #skipNonStructural} 把注释、引号串、美元引用一并跳过，调用方因此无法区分
+     * 「跳过的是注释」与「跳过的是字符串」——而尾部锚点必须区分：字符串字面量里的
+     * {@code ;} 是数据，注释里的 {@code ;} 是装饰，两者都不该被当成语句分隔符，
+     * 但只有前者算「代码」。</p>
+     */
+    static boolean isCommentStart(String sql, int i) {
+        char c = sql.charAt(i);
+        return isLineCommentStart(sql, i, c) || isBlockCommentStart(sql, i, c);
+    }
+
     /** from 起是否存在非空白字符。 */
     static boolean hasNonWhitespaceAfter(String sql, int from) {
         for (int j = from; j < sql.length(); j++) {
@@ -126,6 +139,23 @@ final class SqlLexicalSkipper {
      * 反引号标识符（MySQL，双写转义）。同时处理<b>反斜杠转义</b>（{@code \'} / {@code \"}）
      * ——覆盖 PG {@code E'...'} 字符串与通用转义写法，避免转义引号被误判为字符串结束、
      * 进而把串内的 RETURNING 字样误当关键字剥离（假阳性）。未闭合跳到末尾。
+     *
+     * <p><b>已知边界（PG 的 {@code standard_conforming_strings}）</b>：本方法对
+     * <b>所有</b>引号一律把 {@code \} 当作转义符，即假定「反斜杠开启转义」。
+     * PG 侧这个假设只对 {@code E'...'} 成立：普通字面量 {@code '...'} 是否把
+     * {@code \} 当转义，取决于会话参数 {@code standard_conforming_strings}
+     * （PG 9.1 起的默认值是 {@code on}，即普通字面量里 {@code \} 只是一个普通字符）。</p>
+     *
+     * <p><b>后果与方向</b>：在 {@code standard_conforming_strings = on} 下，
+     * {@code 'a\'} 是「值为 {@code a\} 的字符串」，本方法却会越过那个收尾引号，
+     * 把余下文本一并当成串内容——从而漏剥顶层 RETURNING、漏判串外的分号。
+     * 漏剥 RETURNING 只影响「Druid 解析失败后的恢复路径」：
+     * 该路径剥不掉 RETURNING，重试仍然失败，最终<b>fail-open 放行</b>，
+     * 也就是<b>漏检</b>（该 SQL 没被检查），<b>不是误报</b>。
+     * 方向与 fail-open 的默认口径一致：宁可漏检，不可误拦。</p>
+     *
+     * <p>本类不接收方言参数，因此无法按方言切换这条规则；
+     * 若将来要按会话参数精确化，需要把方言（或该参数）传进扫描层。</p>
      */
     private static int skipQuoted(String sql, int start, char quote) {
         int i = start + 1;
@@ -151,14 +181,15 @@ final class SqlLexicalSkipper {
     /**
      * PG dollar-quote：{@code $$ ... $$} 或 {@code $tag$ ... $tag$}。
      * 非 dollar-quote 形态的 {@code $}（如 JDBC 参数 {@code $1}）按普通字符步进。
+     *
+     * <p><b>tag 规则必须与 PG 一致</b>：tag 形似标识符（字母/数字/下划线），
+     * 但<b>不能以数字开头</b>，因此 {@code $1$} 不是 dollar-quote。
+     * {@link PgDollarQuoteRewriter} 复用本类的 tag 判定，两处不再各写一份规则。</p>
      */
     private static int skipDollarQuoted(String sql, int start) {
-        int tagEnd = start + 1;
         final int n = sql.length();
-        while (tagEnd < n && isTagChar(sql.charAt(tagEnd))) {
-            tagEnd++;
-        }
-        if (tagEnd >= n || sql.charAt(tagEnd) != '$') {
+        int tagEnd = dollarTagEnd(sql, start);
+        if (tagEnd < 0) {
             return start + 1; // 不是 dollar-quote 起始（如 $1）
         }
         String tag = sql.substring(start, tagEnd + 1); // 含两侧 $
@@ -166,7 +197,46 @@ final class SqlLexicalSkipper {
         return close < 0 ? n : close + tag.length();
     }
 
-    private static boolean isTagChar(char c) {
-        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    /**
+     * dollar-quote tag 的闭合 {@code $} 下标；不是 dollar-quote 形态时返回 -1。
+     *
+     * <p>tag 形似标识符且不能以数字开头：{@code $1$} 不是 dollar-quote，
+     * {@code $$}（空 tag）与 {@code $tag$} 是。</p>
+     */
+    private static int dollarTagEnd(String sql, int start) {
+        final int n = sql.length();
+        int i = start + 1;
+        if (i < n && isTagStartChar(sql.charAt(i))) {
+            i = skipTagBody(sql, i + 1);
+        }
+        if (i >= n || sql.charAt(i) != '$') {
+            return -1;
+        }
+        return i;
+    }
+
+    /** 跳过 tag 的后续字符，返回下一个待判下标。 */
+    private static int skipTagBody(String sql, int from) {
+        final int n = sql.length();
+        int i = from;
+        while (i < n && isTagBodyChar(sql.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    /**
+     * dollar-quote tag 的首字符：字母或下划线。
+     *
+     * <p>PG 规定 tag 形似标识符且不能以数字开头，故 {@code $1$} 不是 dollar-quote
+     * （{@code $1} 是 JDBC 位置参数）。</p>
+     */
+    static boolean isTagStartChar(char c) {
+        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    /** dollar-quote tag 的后续字符：字母、下划线或数字。 */
+    static boolean isTagBodyChar(char c) {
+        return isTagStartChar(c) || (c >= '0' && c <= '9');
     }
 }

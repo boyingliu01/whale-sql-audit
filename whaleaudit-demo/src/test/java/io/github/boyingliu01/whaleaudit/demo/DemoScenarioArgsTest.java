@@ -55,10 +55,11 @@ class DemoScenarioArgsTest {
                 .containsExactly("Scenario1");
     }
 
-    /** 白名单必须覆盖全部 6 个场景（含 DialogSurveyE2EHarness 承载的场景 6） */
+    /** 白名单必须覆盖全部 7 个场景（含 DialogSurveyE2EHarness 承载的场景 6、PostgresDialectDemoHarness 承载的场景 7） */
     @Test
-    void knownScenariosCoverAllSix() {
+    void knownScenariosCoverAllSeven() {
         assertThat(WhaleAuditDemoHarness.KNOWN_SCENARIOS)
-                .containsExactly("scenario1", "scenario2", "scenario3", "scenario4", "scenario5", "scenario6");
+                .containsExactly("scenario1", "scenario2", "scenario3", "scenario4", "scenario5",
+                        "scenario6", "scenario7");
     }
 }

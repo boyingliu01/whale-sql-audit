@@ -1,0 +1,19 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 10,
+  "critical_issues": [],
+  "major_concerns": [],
+  "minor_concerns": [
+    "§7-14 治理字段中“关闭时限由批准人指定”属于流程性占位，建议在 Phase C 启动前实际填入具体日期，避免无限期悬置。",
+    "§9 评审记录明确“评审通过不等于已签署”，但签署表仍为空；交付前务必补齐三方签名与日期，否则报告不具备对外效力。"
+  ],
+  "summary": "Round 4 的三处改动（状态行、§7-14 治理字段与冒烟准入、§9 评审记录）均是对 Round 3 开放项的文本落地，未引入新结论或数字。新增的“开关生效冒烟”准入条件逻辑自洽，强化了研发态 L2 shadow 试用的安全边界；治理字段的引入明确了责任归属，符合技术评审对可追溯性的要求。未发现矛盾或过度承诺，维持 APPROVED 裁决。",
+  "expert_id": "B",
+  "expert_role": "technical",
+  "model_used": "whalecloud/local-qwen3.8-flash",
+  "requested_model": "local-qwen3.8-flash",
+  "resolved_model": "Qwen3_8-flash-next",
+  "round": 4,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

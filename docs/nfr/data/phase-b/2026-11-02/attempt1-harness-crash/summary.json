@@ -1,0 +1,775 @@
+{
+  "generatedAt": "2026-11-02T12:34:12Z",
+  "latency": {
+    "mysql-rtt0": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.26321728452425,
+        "p99Us": 11159,
+        "p99UsByOp": {
+          "point": 2143,
+          "join": 2117,
+          "range": 2251,
+          "update": 13743
+        },
+        "cpuMicrosPerOp": 207.36175882744837,
+        "lateOps": 57,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.3690851735016,
+        "p99Us": 11271,
+        "p99UsByOp": {
+          "point": 2163,
+          "join": 2291,
+          "range": 2445,
+          "update": 13999
+        },
+        "cpuMicrosPerOp": 266.4890073284477,
+        "lateOps": 65,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": -0.0011785797284287192,
+          "p99DeltaUs": -208,
+          "cpuCoresDelta": 0.002883728344455966,
+          "cpuPerOpDelta": 0.05448717948717946,
+          "failed": 0,
+          "p99DeltaUs-point": 230,
+          "p99DeltaUs-join": 122,
+          "p99DeltaUs-range": 340,
+          "p99DeltaUs-update": -6848
+        },
+        {
+          "round": 2,
+          "tpsDrop": -0.0005479088146904676,
+          "p99DeltaUs": 224,
+          "cpuCoresDelta": 0.011810587581102282,
+          "cpuPerOpDelta": 0.28514056224899603,
+          "failed": 0,
+          "p99DeltaUs-point": 120,
+          "p99DeltaUs-join": -48,
+          "p99DeltaUs-range": -14,
+          "p99DeltaUs-update": 488
+        },
+        {
+          "round": 3,
+          "tpsDrop": 0.014212186617964417,
+          "p99DeltaUs": 216,
+          "cpuCoresDelta": 0.011696326484959912,
+          "cpuPerOpDelta": 0.30081300813008144,
+          "failed": 0,
+          "p99DeltaUs-point": 20,
+          "p99DeltaUs-join": 174,
+          "p99DeltaUs-range": 146,
+          "p99DeltaUs-update": 256
+        }
+      ],
+      "median": {
+        "tpsDrop": -0.0005479088146904676,
+        "p99DeltaUs": 216,
+        "cpuCoresDelta": 0.011696326484959912,
+        "cpuPerOpDelta": 0.28514056224899603,
+        "p99DeltaUsByOp": {
+          "point": 120,
+          "join": 122,
+          "range": 146,
+          "update": 256
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.015801630209766587,
+        "p99": 0.04229769692624787,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 472,
+        "byOp": {
+          "point": 344,
+          "join": 322,
+          "range": 334,
+          "update": 7088
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 144,
+        "byOp": {
+          "point": 234,
+          "join": 152,
+          "range": 68,
+          "update": 248
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 11159,
+        "l2P99Us": 11271,
+        "p99DeltaUs": 216,
+        "baselineThroughput": 199.26321728452425,
+        "l2Throughput": 199.3690851735016,
+        "tpsDrop": -0.0005479088146904676,
+        "noiseBandUs": 472
+      },
+      "retest": null,
+      "invariantsOk": true
+    },
+    "mysql-rtt2": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.28305894848646,
+        "p99Us": 13367,
+        "p99UsByOp": {
+          "point": 4883,
+          "join": 4979,
+          "range": 5035,
+          "update": 16375
+        },
+        "cpuMicrosPerOp": 328.11459027315124,
+        "lateOps": 100,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.32606277907806,
+        "p99Us": 18159,
+        "p99UsByOp": {
+          "point": 4955,
+          "join": 4987,
+          "range": 5023,
+          "update": 22303
+        },
+        "cpuMicrosPerOp": 346.435709526982,
+        "lateOps": 27,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": 0.0005969357299195899,
+          "p99DeltaUs": 240,
+          "cpuCoresDelta": 0.00310800049557472,
+          "cpuPerOpDelta": 0.046913580246913694,
+          "failed": 0,
+          "p99DeltaUs-point": -148,
+          "p99DeltaUs-join": -112,
+          "p99DeltaUs-range": -108,
+          "p99DeltaUs-update": 216
+        },
+        {
+          "round": 2,
+          "tpsDrop": -0.00021579270620653013,
+          "p99DeltaUs": 4848,
+          "cpuCoresDelta": 0.003667010774943455,
+          "cpuPerOpDelta": 0.05583756345177663,
+          "failed": 0,
+          "p99DeltaUs-point": 116,
+          "p99DeltaUs-join": 276,
+          "p99DeltaUs-range": 236,
+          "p99DeltaUs-update": 7504
+        },
+        {
+          "round": 3,
+          "tpsDrop": -0.00028221856998178474,
+          "p99DeltaUs": 5304,
+          "cpuCoresDelta": 0.0020102837707793447,
+          "cpuPerOpDelta": 0.03084832904884316,
+          "failed": 0,
+          "p99DeltaUs-point": 76,
+          "p99DeltaUs-join": 84,
+          "p99DeltaUs-range": -12,
+          "p99DeltaUs-update": -4016
+        }
+      ],
+      "median": {
+        "tpsDrop": -0.00021579270620653013,
+        "p99DeltaUs": 4848,
+        "cpuCoresDelta": 0.00310800049557472,
+        "cpuPerOpDelta": 0.046913580246913694,
+        "p99DeltaUsByOp": {
+          "point": 76,
+          "join": 84,
+          "range": -12,
+          "update": 216
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.00029865605041666456,
+        "p99": 0.01017430986758435,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 136,
+        "byOp": {
+          "point": 72,
+          "join": 116,
+          "range": 96,
+          "update": 10208
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 5144,
+        "byOp": {
+          "point": 332,
+          "join": 428,
+          "range": 440,
+          "update": 7024
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 13367,
+        "l2P99Us": 18159,
+        "p99DeltaUs": 4848,
+        "baselineThroughput": 199.28305894848646,
+        "l2Throughput": 199.32606277907806,
+        "tpsDrop": -0.00021579270620653013,
+        "noiseBandUs": 136
+      },
+      "retest": null,
+      "invariantsOk": true
+    },
+    "postgresql-rtt0": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 199.35584553574392,
+        "p99Us": 5999,
+        "p99UsByOp": {
+          "point": 2999,
+          "join": 3045,
+          "range": 3269,
+          "update": 7447
+        },
+        "cpuMicrosPerOp": 160.72618254497002,
+        "lateOps": 197,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.3690851735016,
+        "p99Us": 5939,
+        "p99UsByOp": {
+          "point": 2975,
+          "join": 3163,
+          "range": 3417,
+          "update": 8103
+        },
+        "cpuMicrosPerOp": 207.36175882744837,
+        "lateOps": 58,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": -0.00016601919181846725,
+          "p99DeltaUs": -60,
+          "cpuCoresDelta": 0.01428326369287488,
+          "cpuPerOpDelta": 0.4455958549222799,
+          "failed": 0,
+          "p99DeltaUs-point": -34,
+          "p99DeltaUs-join": 62,
+          "p99DeltaUs-range": 148,
+          "p99DeltaUs-update": 3400
+        },
+        {
+          "round": 2,
+          "tpsDrop": -4.980906524987283e-05,
+          "p99DeltaUs": -220,
+          "cpuCoresDelta": 0.009299133753583093,
+          "cpuPerOpDelta": 0.2901554404145078,
+          "failed": 0,
+          "p99DeltaUs-point": -206,
+          "p99DeltaUs-join": -60,
+          "p99DeltaUs-range": -168,
+          "p99DeltaUs-update": 44
+        },
+        {
+          "round": 3,
+          "tpsDrop": -9.962143853359251e-05,
+          "p99DeltaUs": -1408,
+          "cpuCoresDelta": 0.006145888203848669,
+          "cpuPerOpDelta": 0.18407960199004972,
+          "failed": 0,
+          "p99DeltaUs-point": 440,
+          "p99DeltaUs-join": 402,
+          "p99DeltaUs-range": 456,
+          "p99DeltaUs-update": -776
+        }
+      ],
+      "median": {
+        "tpsDrop": -9.962143853359251e-05,
+        "p99DeltaUs": -220,
+        "cpuCoresDelta": 0.009299133753583093,
+        "cpuPerOpDelta": 0.2901554404145078,
+        "p99DeltaUsByOp": {
+          "point": -34,
+          "join": 62,
+          "range": 148,
+          "update": 44
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.0001825938288317362,
+        "p99": 0.2500416736122687,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 1500,
+        "byOp": {
+          "point": 324,
+          "join": 362,
+          "range": 334,
+          "update": 1908
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 312,
+        "byOp": {
+          "point": 332,
+          "join": 200,
+          "range": 290,
+          "update": 3832
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 5999,
+        "l2P99Us": 5939,
+        "p99DeltaUs": -220,
+        "baselineThroughput": 199.35584553574392,
+        "l2Throughput": 199.3690851735016,
+        "tpsDrop": -9.962143853359251e-05,
+        "noiseBandUs": 1500
+      },
+      "retest": null,
+      "invariantsOk": true
+    },
+    "postgresql-rtt2": {
+      "rounds": 3,
+      "baseline": {
+        "throughputOpsPerSec": 200.75231965226115,
+        "p99Us": 8655,
+        "p99UsByOp": {
+          "point": 5751,
+          "join": 5883,
+          "range": 6163,
+          "update": 10351
+        },
+        "cpuMicrosPerOp": 236.50899400399734,
+        "lateOps": 287,
+        "completed": 36024
+      },
+      "l2": {
+        "throughputOpsPerSec": 199.36577509920141,
+        "p99Us": 8455,
+        "p99UsByOp": {
+          "point": 5707,
+          "join": 5863,
+          "range": 6191,
+          "update": 9991
+        },
+        "cpuMicrosPerOp": 284.8101265822785,
+        "lateOps": 52,
+        "completed": 36024
+      },
+      "paired": [
+        {
+          "round": 1,
+          "tpsDrop": -0.00028224668360143923,
+          "p99DeltaUs": -224,
+          "cpuCoresDelta": 0.002008664698435761,
+          "cpuPerOpDelta": 0.03636363636363633,
+          "failed": 0,
+          "p99DeltaUs-point": -444,
+          "p99DeltaUs-join": -348,
+          "p99DeltaUs-range": -636,
+          "p99DeltaUs-update": -752
+        },
+        {
+          "round": 2,
+          "tpsDrop": 0.00695620413719833,
+          "p99DeltaUs": -272,
+          "cpuCoresDelta": 0.013796431730347988,
+          "cpuPerOpDelta": 0.3148148148148149,
+          "failed": 0,
+          "p99DeltaUs-point": -44,
+          "p99DeltaUs-join": -44,
+          "p99DeltaUs-range": -36,
+          "p99DeltaUs-update": -360
+        },
+        {
+          "round": 3,
+          "tpsDrop": 0.0005180914180662466,
+          "p99DeltaUs": 2048,
+          "cpuCoresDelta": 0.00916624153309549,
+          "cpuPerOpDelta": 0.19366197183098582,
+          "failed": 0,
+          "p99DeltaUs-point": 112,
+          "p99DeltaUs-join": 216,
+          "p99DeltaUs-range": 60,
+          "p99DeltaUs-update": 7872
+        }
+      ],
+      "median": {
+        "tpsDrop": 0.0005180914180662466,
+        "p99DeltaUs": -224,
+        "cpuCoresDelta": 0.00916624153309549,
+        "cpuPerOpDelta": 0.19366197183098582,
+        "p99DeltaUsByOp": {
+          "point": -44,
+          "join": -44,
+          "range": -36,
+          "update": -360
+        }
+      },
+      "baselineDrift": {
+        "throughput": 0.007370894748010599,
+        "p99": 0.02772963604852686,
+        "valid": true
+      },
+      "noiseBandUs": {
+        "overall": 240,
+        "byOp": {
+          "point": 424,
+          "join": 404,
+          "range": 724,
+          "update": 608
+        }
+      },
+      "l2NoiseBandUs": {
+        "overall": 2104,
+        "byOp": {
+          "point": 132,
+          "join": 184,
+          "range": 156,
+          "update": 8448
+        }
+      },
+      "firstRun": {
+        "rounds": 3,
+        "baselineP99Us": 8655,
+        "l2P99Us": 8455,
+        "p99DeltaUs": -224,
+        "baselineThroughput": 200.75231965226115,
+        "l2Throughput": 199.36577509920141,
+        "tpsDrop": 0.0005180914180662466,
+        "noiseBandUs": 240
+      },
+      "retest": null,
+      "invariantsOk": true
+    }
+  },
+  "saturation": {
+    "mysql-rtt0": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "mysql-rtt2": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "postgresql-rtt0": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "postgresql-rtt2": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    }
+  },
+  "saturationShortWarmup": {
+    "mysql-rtt0": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "mysql-rtt2": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "postgresql-rtt0": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    },
+    "postgresql-rtt2": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "l2": {
+        "throughputOpsPerSec": null,
+        "throughputRounds": [],
+        "p99Us": null,
+        "cpuMicrosPerOp": null
+      },
+      "paired": [],
+      "median": {
+        "tpsDrop": null,
+        "p99DeltaUs": null,
+        "cpuCoresDelta": null,
+        "cpuPerOpDelta": null
+      },
+      "baselineDrift": {
+        "throughput": 0.0,
+        "valid": true
+      },
+      "invariantsOk": false
+    }
+  },
+  "aMode": {
+    "mysql": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": 199.26321728452425,
+        "p99Us": 11159
+      },
+      "a": {
+        "throughputOpsPerSec": null,
+        "p99Us": null,
+        "p99UsByOp": {
+          "point": null,
+          "join": null,
+          "range": null,
+          "update": null
+        },
+        "blockedDelta": 0,
+        "internalErrorsDelta": 0
+      },
+      "paired": [],
+      "median": {
+        "p99DeltaUs": null,
+        "cpuDelta": null
+      }
+    },
+    "postgresql": {
+      "rounds": 0,
+      "baseline": {
+        "throughputOpsPerSec": 199.35584553574392,
+        "p99Us": 5999
+      },
+      "a": {
+        "throughputOpsPerSec": null,
+        "p99Us": null,
+        "p99UsByOp": {
+          "point": null,
+          "join": null,
+          "range": null,
+          "update": null
+        },
+        "blockedDelta": 0,
+        "internalErrorsDelta": 0
+      },
+      "paired": [],
+      "median": {
+        "p99DeltaUs": null,
+        "cpuDelta": null
+      }
+    }
+  },
+  "checks": {
+    "mysql": {
+      "fault": null,
+      "contract": null,
+      "lifecycle": null
+    },
+    "postgresql": {
+      "fault": null,
+      "contract": null,
+      "lifecycle": null
+    }
+  },
+  "l0": null,
+  "budgets": {
+    "L2-TPS-DROP": {
+      "hardLimit": 0.05,
+      "target": 0.02,
+      "worstMedian": null,
+      "perCondition": {},
+      "validConditions": 0,
+      "totalConditions": 4
+    },
+    "L2-P99-DELTA": {
+      "hardLimitMs": 2.0,
+      "worstMedianUs": 4848,
+      "overallPerCondition": {
+        "mysql-rtt0": 216,
+        "mysql-rtt2": 4848,
+        "postgresql-rtt0": -220,
+        "postgresql-rtt2": -224
+      },
+      "firstRunWorstMedianUs": 4848,
+      "retestWorstMedianUs": null
+    },
+    "L2-CPU-DELTA": {
+      "hardLimit": 0.05,
+      "worstMedian": 0.011696326484959912,
+      "basis": "开环同速率组的 avgCoresUsed 差值（绝对百分点）"
+    },
+    "L2-NO-BLOCK": {
+      "allInvariantsOk": true,
+      "lateOpsTotal": 843
+    }
+  }
+}

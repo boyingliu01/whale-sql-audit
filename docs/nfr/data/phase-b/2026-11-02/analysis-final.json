@@ -1,0 +1,36 @@
+{
+  "L2-TPS-DROP": {
+    "hardLimit": 0.05,
+    "target": 0.02,
+    "worstMedian": 0.007097427798940847,
+    "perCondition": {
+      "mysql-rtt2": 0.006602827505750142,
+      "postgresql-rtt2": 0.007097427798940847
+    },
+    "validConditions": 2,
+    "totalConditions": 4
+  },
+  "L2-P99-DELTA": {
+    "hardLimitMs": 2.0,
+    "worstMedianUs": 22384,
+    "overallPerCondition": {
+      "mysql-rtt0": -120,
+      "mysql-rtt2": -472,
+      "postgresql-rtt0": -104,
+      "postgresql-rtt2": 13248
+    },
+    "firstRunWorstMedianUs": 22384,
+    "retestWorstMedianUs": 444,
+    "judgedWorstMedianUs": 22384,
+    "basis": "判定取预登记首轮 3 轮（overall + 4 类 SQL 的最差中位数）；复测窗口只作可复现性披露"
+  },
+  "L2-CPU-DELTA": {
+    "hardLimit": 0.05,
+    "worstMedian": 0.011373847509127406,
+    "basis": "开环同速率组的 avgCoresUsed 差值（绝对百分点）"
+  },
+  "L2-NO-BLOCK": {
+    "allInvariantsOk": true,
+    "lateOpsTotal": 3228
+  }
+}

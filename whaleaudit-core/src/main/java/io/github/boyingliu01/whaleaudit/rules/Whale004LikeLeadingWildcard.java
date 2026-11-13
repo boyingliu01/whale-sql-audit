@@ -43,7 +43,7 @@ public class Whale004LikeLeadingWildcard extends AbstractDmlRule {
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
         final List<Violation> violations = new ArrayList<Violation>();
-        RuleSupport.walkStatement(root, new RuleSupport.Walker() {
+        RuleSupport.walkStatement(root, new RuleSupport.Walker(dbType) {
             @Override
             void onExpr(com.alibaba.druid.sql.ast.SQLExpr e) {
                 if (!(e instanceof SQLBinaryOpExpr)) {

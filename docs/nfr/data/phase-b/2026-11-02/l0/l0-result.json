@@ -1,0 +1,15 @@
+{
+  "gate": "L0",
+  "version": 1,
+  "projectRoot": "/d/projects/SQL审计工具/scripts/release-gate/fixtures/consumer-app",
+  "generatedAt": "2026-11-02T14:59:17Z",
+  "overall": "PASS",
+  "checks": [
+    {"id": "L0-DEP-TREE", "status": "PASS", "detail": "依赖树未命中 whaleaudit"},
+    {"id": "L0-ARTIFACT", "status": "PASS", "detail": "扫描 1 个制品/镜像，未命中 whaleaudit"},
+    {"id": "L0-FILTERS", "status": "PASS", "detail": "生效 filters 不含 whaleaudit"},
+    {"id": "L0-STARTUP-LOG", "status": "PASS", "detail": "启动日志无组件痕迹"},
+    {"id": "L0-RUNTIME", "status": "PASS", "detail": "无线程名/栈帧/MBean 命中"},
+    {"id": "L0-SBOM", "status": "PASS", "detail": "prod SBOM 无组件、dev SBOM 有组件"}
+  ]
+}

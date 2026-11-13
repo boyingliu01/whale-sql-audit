@@ -1,0 +1,57 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ---------------< io.github.boyingliu01:whaleaudit-core >----------------
+[INFO] Building whaleaudit-core 0.8.3
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- jacoco:0.8.12:prepare-agent (jacoco-prepare) @ whaleaudit-core ---
+[INFO] argLine set to -javaagent:C:\\Users\\admin\\.m2\\repository\\org\\jacoco\\org.jacoco.agent\\0.8.12\\org.jacoco.agent-0.8.12-runtime.jar=destfile=C:\\Users\\admin\\AppData\\Local\\Temp\\whaleaudit-jacoco\\whaleaudit-core.exec
+[INFO] 
+[INFO] --- resources:3.4.0:resources (default-resources) @ whaleaudit-core ---
+[INFO] Copying 2 resources from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.11.0:compile (default-compile) @ whaleaudit-core ---
+[INFO] Changes detected - recompiling the module! :source
+[INFO] Compiling 119 source files with javac [debug release 8] to target\classes
+[WARNING] 源值 8 已过时，将在未来发行版中删除
+[WARNING] 目标值 8 已过时，将在未来发行版中删除
+[WARNING] 要隐藏有关已过时选项的警告, 请使用 -Xlint:-options。
+[INFO] 
+[INFO] --- resources:3.4.0:testResources (default-testResources) @ whaleaudit-core ---
+[INFO] Copying 16 resources from src\test\resources to target\test-classes
+[INFO] 
+[INFO] --- compiler:3.11.0:testCompile (default-testCompile) @ whaleaudit-core ---
+[INFO] Changes detected - recompiling the module! :dependency
+[INFO] Compiling 128 source files with javac [debug release 8] to target\test-classes
+[WARNING] 源值 8 已过时，将在未来发行版中删除
+[WARNING] 目标值 8 已过时，将在未来发行版中删除
+[WARNING] 要隐藏有关已过时选项的警告, 请使用 -Xlint:-options。
+[INFO] /C:/Users/admin/.qoder/tmp/D--projects-SQL----/wa-prefix/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleAuditHookTest.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /C:/Users/admin/.qoder/tmp/D--projects-SQL----/wa-prefix/whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleAuditHookTest.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] 
+[INFO] --- surefire:3.2.5:test (default-test) @ whaleaudit-core ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running io.github.boyingliu01.whaleaudit.filter.D06LeakProbeTest
+16:02:25.446 [main] WARN whale.audit.parse - whaleAudit parse-fail | reason="ProbeException" | sample="SELEC '?' FORM nfr_orders  WEHRE phone = ? ((((" | suppressedBefore=0
+D06_PROBE_LOG=whaleAudit parse-fail | reason="ProbeException" | sample="SELEC '?' FORM nfr_orders  WEHRE phone = ? ((((" | suppressedBefore=0
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.254 s -- in io.github.boyingliu01.whaleaudit.filter.D06LeakProbeTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jacoco:0.8.12:report (jacoco-report) @ whaleaudit-core ---
+[INFO] Loading execution data file C:\Users\admin\AppData\Local\Temp\whaleaudit-jacoco\whaleaudit-core.exec
+[INFO] Analyzed bundle 'whaleaudit-core' with 162 classes
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  9.357 s
+[INFO] Finished at: 2026-11-03T16:02:26+08:00
+[INFO] ------------------------------------------------------------------------

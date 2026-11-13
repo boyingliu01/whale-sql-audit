@@ -51,7 +51,7 @@ class ExplainSidecarMetricsTest { // NOPMD UseUtilityClass JUnit 测试类须可
         NegativePlanMemory memory = new NegativePlanMemory(config, clock);
         PlanCollectionCircuitBreaker breaker = new PlanCollectionCircuitBreaker(clock, 1_000L, 4_000L);
         PlanCollector collector = new PlanCollector(config, provider, new ExplainPlanParser(), cache,
-                memory, breaker, clock, metrics);
+                memory, breaker, clock, metrics, EffectiveDialect.of(EffectiveDialect.MYSQL));
         return new ExplainSidecar(config, collector, clock, metrics);
     }
 

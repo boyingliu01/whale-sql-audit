@@ -289,7 +289,9 @@ final class ArchitectureDeclarationParser {
 
     private static String[] splitLines(String text) {
         String normalized = text.startsWith("\uFEFF") ? text.substring(1) : text;
-        return normalized.split("\n", -1);
+        // 必须先归一化 CRLF：后续各行用 Matcher.matches() 整行匹配，
+        // 行尾残留的 \r 不会被 '.' 消费，会让合法行判成非法
+        return normalized.replace("\r\n", "\n").split("\n", -1);
     }
 
     /** 解析中的可变层草稿。 */

@@ -30,7 +30,7 @@ public final class SqlParser {
      * 两段式解析：先直接解析；失败且含顶层 RETURNING 时剥离重试。
      *
      * <p><b>方言限定</b>：恢复路径仅在 {@link DbType#postgresql} 下启用。该盲区是
-     * Druid 1.2.25 PG 方言的 {@code DELETE ... RETURNING} 解析缺陷特有；其他方言的
+     * Druid 1.2.28 PG 方言仍只接受裸 {@code RETURNING *}（列清单需恢复）；其他方言的
      * 解析失败成因不同，盲目剥离 RETURNING 会把串内/转义引号中的 RETURNING 字样误当
      * 关键字（如 MySQL {@code 'a\' RETURNING x'}），造成 WH001 假阳性拦截。限定 PG
      * 后该整类误判被排除，非 PG 方言的解析失败直接走 fail-open 原链路。</p>
@@ -38,11 +38,35 @@ public final class SqlParser {
      * @throws Exception 直接解析异常（恢复不适用或二次失败时外抛的均为首次异常）
      */
     public static ParseResult parse(String sql, DbType dbType) throws Exception {
+        String normalized = normalizeForDialect(sql, dbType);
         try {
-            return new ParseResult(SQLUtils.parseStatements(sql, dbType), false);
+            return new ParseResult(SQLUtils.parseStatements(normalized, dbType), false);
         } catch (Exception original) {
-            return recoverOrRethrow(sql, dbType, original);
+            return recoverOrRethrow(normalized, dbType, original);
         }
+    }
+
+    /**
+     * 解析与指纹共用的入参归一化：
+     * <ol>
+     *   <li>{@link DbType#postgresql} 把 dollar-quote 改写为单引号字面量
+     *       （Druid 1.2.25 会把 {@code $$...$$} 拆成取模表达式；1.2.28 已原生支持，保留改写是为让指纹输入跨版本稳定）；</li>
+     *   <li>剥离本工具自己的染色注释（{@link OwnMarkerStripper}）。Druid 1.2.28 起
+     *       PG/Oracle 的参数化输出会保留注释，不剥离会让染色前后产生两个指纹。</li>
+     * </ol>
+     *
+     * <p>解析与指纹共用此入口，保证二者看到同一文本；指纹走
+     * {@code SqlFingerprints.parameterize(String, DbType)} → 本方法（ADR-001 唯一链路）。</p>
+     *
+     * <p><b>只用于解析与指纹，绝不用于下发执行</b>：返回值已被改写（dollar-quote、
+     * 自有标记），把它当作业务 SQL 发给数据库会改变实际执行文本，并丢掉归因注释。
+     * 执行链路必须始终使用原始 SQL。</p>
+     */
+    public static String normalizeForDialect(String sql, DbType dbType) {
+        String normalized = dbType == DbType.postgresql
+                ? PgDollarQuoteRewriter.rewrite(sql)
+                : sql;
+        return OwnMarkerStripper.strip(normalized, dbType);
     }
 
     /**

@@ -8,7 +8,7 @@
 |---|---|
 | JDK | 构建/验证用 JDK 21（CI 口径）；编译 target 为 **Java 8**，提交的代码不得使用 Java 8 之后的语言/API 特性 |
 | Maven | 3.8+ |
-| 依赖 | 运行时仅 Druid 1.2.25 + SLF4J；测试面含 JUnit 5 / AssertJ / Mockito / H2 |
+| 依赖 | 运行时 Druid **≥1.2.28** + SLF4J；测试面含 JUnit 5 / AssertJ / Mockito / H2 |
 
 ## 2. 构建与测试
 
@@ -39,7 +39,7 @@ whaleaudit-core/                  # 运行时库（接入方唯一依赖的 jar�
     explain/                      # 执行计划采集与佐证（旁路异步，fail-open）
     attribution/                  # SQL 归因（抓栈）与染色（注释标记）
     filter/                       # Druid Filter 入口，唯一允许依赖所有层的编排层
-whaleaudit-demo/                  # Spring Boot 2.7 + H2 可重放 harness（6 场景，CI 可跑）
+whaleaudit-demo/                  # Spring Boot 2.7 + H2 可重放 harness（7 场景，CI 可跑）
 docs/                             # 使用手册与设计/评估文档
 ```
 

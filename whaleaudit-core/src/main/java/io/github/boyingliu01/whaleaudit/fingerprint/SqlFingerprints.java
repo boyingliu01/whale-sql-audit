@@ -3,6 +3,7 @@ package io.github.boyingliu01.whaleaudit.fingerprint;
 import com.alibaba.druid.DbType;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.visitor.ParameterizedOutputVisitorUtils;
+import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -14,6 +15,10 @@ import java.security.NoSuchAlgorithmException;
  * <p>解析成功的 SQLStatement 用 Druid 自带 {@link ParameterizedOutputVisitorUtils#parameterize}
  * 生成参数化指纹（字面量掩码：Statement 直传 WHERE id=1 与 =2 归同键）；
  * 负缓存键 = SHA-256(原始 SQL) 截断 64 hex。</p>
+ *
+ * <p><b>方言归一化</b>：字符串入口先经 {@link SqlParser#normalizeForDialect} 改写
+ * （PG dollar-quote → 单引号字面量），与解析入口看到同一文本；这是 cache 层对 sql 层的
+ * <b>唯一</b>依赖（ADR-001），不得直接引用 sql 包内其他类。</p>
  */
 public final class SqlFingerprints {
     /** 指纹取前 64 个十六进制字符（256 bit）：碰撞概率可忽略，同时不至于太长而不便人工比对。 */
@@ -27,7 +32,8 @@ public final class SqlFingerprints {
      */
     public static String parameterize(String sql, DbType dbType) {
         try {
-            return ParameterizedOutputVisitorUtils.parameterize(sql, dbType);
+            return ParameterizedOutputVisitorUtils.parameterize(
+                    SqlParser.normalizeForDialect(sql, dbType), dbType);
         } catch (Exception e) {
             return null;
         }

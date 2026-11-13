@@ -1,7 +1,7 @@
 # whaleAudit
 
 [![Java 8+](https://img.shields.io/badge/Java-8%2B-blue.svg)](#环境要求)
-[![Druid 1.2.25](https://img.shields.io/badge/Druid-1.2.25-orange.svg)](#环境要求)
+[![Druid 1.2.28](https://img.shields.io/badge/Druid-1.2.28-orange.svg)](#环境要求)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
 
 > **把 SQL 规范检查从「代码评审时靠人看」变成「运行时由连接池自动拦」。**
@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.7.0
+#    io.github.boyingliu01:whaleaudit-core:0.8.4
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -58,8 +58,8 @@ druid.validation-query=SELECT 1
 完整的接入方式（Spring Boot / `@Bean` / 非 Spring）、配置项、排障手册：
 **[`docs/whaleaudit-使用手册.md`](docs/whaleaudit-使用手册.md)** ← 在别的项目接入时从这里开始。
 
-要把本工具推给别的团队先试用？看
-**[`docs/试用指引-产品线-2026-10-25.md`](docs/试用指引-产品线-2026-10-25.md)**
+要把本工具推给别的团队先试用？先看 [工程质量报告](#工程质量报告) 里的门禁与实测证据，
+再看 **[`docs/试用指引-产品线-2026-10-25.md`](docs/试用指引-产品线-2026-10-25.md)**
 ——它讲清了不接业务库怎么先看效果、试用期盯什么、以及**哪些结论现在还下不了**。
 
 ## 四步收敛：不让存量不合规 SQL 一次打死你
@@ -91,10 +91,11 @@ druid.validation-query=SELECT 1
 - **JMX 指标**：命中率、解析失败率、**审计盲区计数**（`UnknownNodeCounts` / `CallbackCoverageGapCount`）。
   最后两个是本项目最特别的地方——它不只报「发现了什么」，还报「**没看到什么**」。
 - **0.4 新增（默认关闭）**：旁路采集 `EXPLAIN` 执行计划，用真实索引使用情况消除 WH006 误报
-  （WARN→INFO，只降级不删除）。**仅支持 MySQL/MariaDB**，默认零线程零连接零 I/O。
+  （WARN→INFO，只降级不删除）。**支持 MySQL/MariaDB 与 PostgreSQL**（PG 自 0.7 M2 起），
+  默认零线程零连接零 I/O。
 - **0.5 新增 —— SQL 归因与染色**：违规日志附带 `attribution="类名#方法名"`，
   直接指出是哪个 DAO 方法发的 SQL（**默认开启**，只写日志不改 SQL）；
-  可选在真实下发的 SQL 末尾追加 `/* whaleAudit: 类名#方法名 */` 注释，
+  可选在真实下发的 SQL 里插入 `/* whaleAudit: 类名#方法名 */` 注释，
   让 DBA 在 `performance_schema` 里一眼看出慢 SQL 的来源方法（**默认关闭**）。
   染色有运行时高熵值拦截，防止每请求变化的注释打爆 `max_prepared_stmt_count`。
 
@@ -112,8 +113,26 @@ druid.validation-query=SELECT 1
   （写法规范但没走索引扫大表）。同时修复了「采集供给从未接线」的缺陷——此前 v0.4 的计划
   采集在生产从未真正提交过 SQL，导致计划缓存恒空、WH006 佐证恒不命中。
   **双闸门**：`whale.audit.explain.enabled`（采集）与 `whale.audit.rule.WH009.level`
-  （产出）各自独立可回滚，默认均关，零回归。仅支持 MySQL/MariaDB（见手册 §10）。
-- **0.7 新增 —— 违规例外/豁免机制**：一刀切阻断不现实（如夜间 job 合法全表扫描）。
+  （产出）各自独立可回滚，默认均关，零回归。支持 MySQL/MariaDB 与 PostgreSQL（见手册 §10）。
+- **0.7 新增 —— PostgreSQL 一等公民方言支持**：WH001–WH008 的**静态规则**在 PG 语法下可用
+  （M1：方言配置与探测、缓存键、CTE / 数据修改型 CTE、PG 的 `RETURNING` 投影、
+  `$$...$$` dollar-quote 指纹归一化、SQL 染色锚点，逐形态解析矩阵固化，Druid 形状变了会显式变红）；
+  **执行计划侧自 M2 起也支持**——采集 `EXPLAIN (FORMAT JSON)`、内置 JSON 解析（fail-open）、
+  PG 的 `Seq Scan` → 全表扫描（WH009）、`Index Scan`/`Index Only Scan`/`Bitmap Index Scan`
+  → WH006 佐证降级。方言**按 `whale.audit.dbtype` 自动推导**，未显式配置 `explain.dialect`
+  时不需要多配一行；显式配置与 `dbtype` 冲突会计 `DialectMismatch`（与「方言不可采集」的
+  `UnsupportedDialect` 是两回事）。**真实 PG 14.24 上的 P0 九项实测记录见
+  [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)**。PG 13–16 声明支持：
+  跨大版本矩阵已于 2026-11-02 在 PG 13.23 / 14.24 / 15.19 / 16.15 上实测，
+  四版本的观测一致（同一清单 §2.2）。
+  **PG 13 的 1,856 B 差已查实**（2026-11-02 补测）：成因是 PG 13 的计划 JSON
+  **每个节点少一个 `Async Capable` 字段**（PG 14 起引入），34 节点 × 含缩进行文本
+  恰为 1,856 B，删掉该字段后 PG 13 与 PG 14 **逐字节相同**；该字段**不参与解析**
+  （解析器只读 `Node Type` / `Plan Rows` / `Index Name` / `Index Cond` / `Plans`）。
+  源库与容器之间的 1 字节差也**已定位为末尾换行**——按统一口径归一化后
+  源库 ≡ PG 14 ≡ PG 15 ≡ PG 16 **逐字节相同**（21,419 B）。
+  PG 上尚未覆盖的语法见下文「语法覆盖边界」。
+- **新增 —— 违规例外/豁免机制**：一刀切阻断不现实（如夜间 job 合法全表扫描）。
   经人工分析确认安全的 SQL，可登记到独立 YAML 台账放行。按**四元组**精确匹配：
   应用名 `appName` × SQL 参数化指纹 × 规则编号（WH001–WH009）× 数据库类型。
   命中例外**不阻断、不计正常违规指标**，改记 `ExemptionHits` 并输出独立 `whale.audit.waived`
@@ -129,23 +148,164 @@ druid.validation-query=SELECT 1
 
 - 只覆盖 **Druid 连接池的程序侧 SQL**。原生 JDBC 直连、CLI、存储过程内部 SQL、
   定时任务/ETL 走别的通道，需要线下审查补偿。
-- 已知语法盲区（CTE / MERGE / RETURNING 多数已修复，但 **DELETE 的 `RETURNING *`、
-  表值函数 / LATERAL** 仍未检查）明确列在 README 下方，并给出观测信号。
+- 已知语法盲区（CTE / MERGE / RETURNING 多数已修复，**PG 的 `DELETE ... RETURNING *`
+  已于 0.7 M1 纳入检查**；仍不检查的是**表值函数**（如 `FROM generate_series(...)`）
+  与 **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**（Druid 解析失败，
+  fail-open 放行））明确列在 README 下方，并给出观测信号。
 - 「零告警」**不等于**「SQL 完全合规」——盲区部分的 SQL 没有被检查过。
+- **反斜杠的词法口径按「反斜杠开启转义」处理**，且该口径不随会话参数切换：
+  - PG 侧：普通字面量 `'...'` 里 `\` 是否是转义，取决于会话参数
+    `standard_conforming_strings`（PG 9.1 起默认 `on`，即 `\` 只是普通字符）；
+    本工具的词法扫描一律按「`\` 是转义」处理，只对 `E'...'` 与 PG 的默认值一致。
+  - MySQL 侧：默认 sql_mode 下 `\` 是转义；若业务库开了 `NO_BACKSLASH_ESCAPES`，
+    则 `\` 只是普通字符。
+  - 命中该边界时的表现是**漏检而非误报**：含这类字面量的语句可能解析失败并
+    fail-open 放行，该 SQL 没被检查，但不会因此拦住业务 SQL。
 
 > 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
 > 所以本项目把「没检查到什么」也做成了一等公民指标。
+
+## 工程质量报告
+
+> 面向对象：正在评估「要不要拿一个非生产环境试一下」的产品线 / 架构同学。
+> 结论日期：2026-11-03 ｜ 对应版本：0.8.4.0。
+> 一句话：**工程质量有据可查，能力边界如实标注；当前定位是「可内部试用」，不是「生产验收完成」。**
+
+### 先回答三个担心
+
+| 担心 | 事实 | 证据 |
+|---|---|---|
+| 是不是临时拼凑的？ | 每个版本有 CHANGELOG，关键能力有设计文档与人工验收清单；11 个架构层由测试强制约束，新增包不归层、跨层依赖、层图成环都会让构建变红 | `architecture.yaml` + `ArchitectureConstraintTest`、[CHANGELOG](CHANGELOG.md) |
+| 质量是不是靠人自觉？ | 覆盖率、复杂度、重复代码、静态告警、豁免登记、关键文档数字都有门禁；规则判定变化必须显式评审 | 下文「质量是怎么被锁住的」 |
+| 出问题会不会拖垮业务？ | 真库故障矩阵 16/16 通过：配置/EXPLAIN/方言/数据库错误/生产强制影子等场景都只让审计自己降级，业务 SQL 正常返回；另有一例反向证明阻断确实生效 | [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md) |
+
+设计取舍也写进了代码，而不是只写在文档里：出厂默认 `shadow=true`；`env=prod` 强制不阻断，
+显式 `prod + shadow=false` 直接拒绝启动；解析失败默认放行；审计盲区
+（`UnknownNodeCounts` / `CallbackCoverageGapCount`）作为一等指标上报；存量 SQL 用四步治理逐步收敛。
+
+### 质量快照（0.8.4.0 发布验收）
+
+| 维度 | 结果 | 权威来源（可复跑） |
+|---|---|---|
+| 构建 | BUILD SUCCESS | `mvn -B -ntp verify` |
+| 测试 | 1665 例（core 1595，其中 3 例 PG 真库 profile 跳过；demo 17；e2e 53），无失败 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md)、surefire 报告 |
+| 覆盖率 | core 行 94.21% / 分支 84.83%；demo 行 91.96% / 分支 63.07% | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
+| 覆盖率棘轮 | core / demo 均高于 `pom.xml` 约定水位，不达标构建失败 | `pom.xml`、`DocNumericConsistencyTest` |
+| 静态分析 | `wc-java-lint check` 0 error；Semgrep blocking 0 | [`人工验收清单-0.8.4.0`](docs/人工验收清单-0.8.4.0.md) |
+| 证据可复算 | `pytest docs` 13 例通过（Phase B 4 + Phase C 9），覆盖 94.48%（Phase B 95% / Phase C 92%；干净证据不再走补丁分支） | `pyproject.toml`、`docs/nfr/data/phase-b/`、`docs/nfr/data/phase-c/` |
+| 真实库 NFR | 2ms RTT 饱和吞吐 MySQL −0.66% / PostgreSQL −0.71%；Filter 固定成本 19–31µs/句 | [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md) + 原始数据 |
+| 安全与容量 | 安全日志 12/12、DoS 8/8、多数据源 8/8、EXPLAIN 池 2/2、高基数缓存 2/2 | [Phase C 报告](docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md) + 原始数据 |
+| 端到端 | demo 7 场景 + e2e-verify 53 例，退出码即结论 | `whaleaudit-demo`、[e2e-verify](e2e-verify/README.md) |
+
+> 这是一次发布验收的快照，不是长期承诺。用例数与覆盖率**不在 README 写死**，
+> 版本升级后以构建产物为准（原因见 [§7](#7-测试与构建)）。
+
+### 质量是怎么被「锁住」的
+
+不是发版前人工检查一遍，而是把每条质量要求变成会让构建变红的门禁：
+
+| 门禁 | 它防止什么 | 失败表现 |
+|---|---|---|
+| 架构分层约束 | 新增包不归层、跨层依赖、层图成环 | `ArchitectureConstraintTest` 直接报出 `sql -> rules (...)` |
+| 判定一致性快照 | 改遍历骨架导致规则判定静默变化 | `RuleSupportParityTest` 的 digest 与基线不一致；改基线必须显式 `-Dparity.regenerate=true` 并随 diff 评审（CI 环境硬拒该开关） |
+| 覆盖率棘轮 | 覆盖率悄悄下降 | `jacoco:check` 低于约定水位直接失败；执行数据落 ASCII 目录，避免 JaCoCo 在中文路径下静默跳过 |
+| 复杂度 ratchet | 已记录函数变得更复杂 | `.ccn-baseline.json` 记录的 CCN 不得变差，超标要靠拆方法解决 |
+| 静态分析 + 豁免双向核对 | 告警被随手屏蔽、豁免登记与源码不一致 | `wc-java-lint check` 0 error；`ExemptionReviewTest` 双向核对源码标记与登记表 |
+| 文档⇄代码同源 | 版本号、覆盖率阈值、指标名、验证清单结构写错 | `DocNumericConsistencyTest` / `MetricsDocConsistencyTest` / `PostgresChecklistConsistencyTest` |
+| 归档数据可复算 | 报告数字被手改，或生成器改坏没重跑 | `pytest docs` 用原始数据重算并逐字比对 `summary.json` / `summary.md` |
+| 发布门禁 L0 | 组件被误带进生产发布包 | `scripts/release-gate/check-l0.sh` 检查依赖树、制品/镜像、生效配置、启动日志、线程/JMX、SBOM 六项；缺证据即失败 |
+
+### 缺陷不是「修了就算」，而是「修完留下回归证据」
+
+[2026-10-20 的全量质量扫描](docs/quality-scan-2026-10-20.md) 不是走过场：它当场找出
+CTE / MERGE 整体漏判、demo 无效场景名静默通过等 P0/P1 问题，并给出可复现证据。
+这些问题现在各自有具名回归：
+
+- CTE 漏判 → `CteTraversalTest`
+- MERGE 漏判 → `MergeTraversalTest`（含「WH001 不得误报 MERGE」）
+- PG `RETURNING *` 漏判 → `ReturningStarTest`
+- demo 场景名校验 → 拼错场景名会明确报错并列出合法值，不再静默跳过全部场景
+
+同类闭环也发生在版本演进中：
+
+- 0.8 系列两次发布失败不是「改到绿为止」，而是把偶发失败的用例改成确定性断言
+  （等价比较 / 不拉起消费者 / 测试线程同步执行），根因写进 CHANGELOG；
+- 0.8.3 把 Phase B 汇总改成「可由原始数据重算 + 逐字比对」，手改一个数字测试就红。
+
+### 真实库上验证过什么（以及没验证什么）
+
+Phase B 在 0.8.2 的产品代码上测量、随 0.8.3.0 归档（两者主代码逐字相同），
+在真实 MySQL 8.4 / PostgreSQL 16 上做了四类验证，原始数据全部入库、可复算：
+
+| 验证 | 结果 | 说明 |
+|---|---|---|
+| 故障注入（fail-open） | 16/16 通过 | 配置缺失/非法/热加载损坏、EXPLAIN 队列满、方言不支持、数据库报错、生产强制影子、审计目标不可达……每一种都只让审计自己降级，业务 SQL 正常返回 |
+| JDBC 语义契约 | 16/16 一致 | 结果集内容与元数据、批处理、事务回滚、生成键、异常 `SQLState` 等 8 项 × 2 个库，与无 Filter 基线逐项一致 |
+| 资源生命周期 | 10 次 init/destroy + 30s 稳态观察 | 线程 / MBean 回到基线，`destroy()` 未观察到残留 |
+| 性能 | 2ms RTT 饱和吞吐 −0.66% / −0.71% | Filter 固定成本 19–31µs/句；5% 盈亏平衡 RTT 约 0.4–0.6ms |
+
+Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 `de2c736` 上以干净工作区重跑，**`PASS_WITH_DEFECT`**：
+32/32 断言通过，30 例 clean / 2 例 degraded）：
+
+| 验证 | 结果 | 说明 |
+|---|---|---|
+| 安全日志 | 字面量 / CRLF / JMX 全 0 命中 | 修复了「解析失败日志原样打印 SQL」与「指纹/归因可注入 CRLF」两个问题（D-06）；生产日志管道未测 |
+| 病态 SQL | 业务 8/8 正常返回，上界已量化 | 但 269KB 的 `OR` 链让审计解析每次执行抛 `StackOverflowError`，靠 fail-open 保住业务（D-07，未关闭，R14 不能关） |
+| 多数据源 | 8/8 通过 | 计数隔离、销毁隔离、`dsId` 冲突告警降级；多副本共享状态未测 |
+| EXPLAIN 池 | 旁路峰值 6.25% | 池容量 16、负载停止后连接归零、0 错误 |
+| 高基数缓存 | 20,000 模板 / 上限 1,000 | 淘汰 19,004 次，堆增量约 1.38MiB；长跑稳定性未测 |
+| 依赖 CVE | Critical/High 0 | commons-lang3 的 1 条 MODERATE 已升级修复（D-08）；镜像/传递依赖未扫 |
+
+**没验证的也写在这里**，因为「质量有保证」不等于「什么都已验证」：
+
+- p99 有一项按预登记首轮判 FAIL（PostgreSQL 写路径 +22.4ms），复测不可复现、
+  基线自身出现同量级尖峰，登记为 D-04 未关闭；
+- 同机部署（RTT≈0）两组因基线漂移判废，没有吞吐结论；
+- 运行期测过 JDK 17（Phase B）与 JDK 21（Phase C），字节码目标仍是 Java 8；JDK 8 运行期未测；
+- Phase C 只完成了本地六项：**72 小时浸泡 / 并发扫描 / K8s/CFS / 止血演练 / 目标环境 p99 复测仍未执行**，
+  生产灰度条件不变；
+- 真实 MySQL 的 35 项验证清单仍未执行——Phase B 跑的是性能/故障/契约，
+  不替代那份清单里的优化器、权限、长稳与熔断项；这是「内部试用」与「生产验收」的分界线。
+
+完整口径见 [Phase B 报告](docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md)、
+[Phase C 报告](docs/nfr/reports/Phase-C-本地六项安全与容量-2026-11-03.md)
+与 [研发视角性能报告](docs/nfr/reports/性能测试报告-研发视角-2026-11-03.md)。
+
+### 你可以自己复核
+
+不需要相信本文档的任何一句话，按下面命令复跑即可：
+
+```bash
+mvn -B -ntp verify                                          # 全量测试 + 覆盖率棘轮
+wc-java-lint check                                          # 静态分析，预期 0 error
+pytest docs -q                                              # Phase B/C 汇总可复算，预期 13 例
+V=$(cut -d. -f1-3 VERSION)
+java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端，退出码即结论
+```
+
+> 环境前置（JDK 21 构建、ASCII 覆盖率目录、`.java` 先 `git add` 等）见
+> [CONTRIBUTING.md](CONTRIBUTING.md) 与 [§7](#7-测试与构建)。
+
+### 质量结论
+
+- **可以放心做的**：在非生产环境接入试用；用 shadow 模式观察真实 SQL；用 demo / e2e 复现能力；按四步收敛逐步打开阻断。
+- **现在还不能承诺的**：生产灰度、生产真实阻断、真实 MySQL 上的性能与权限边界。
+- 一句话：**这个项目不是「功能跑通就交付」，而是「每条质量要求都有门禁、每个缺陷都有回归、每个结论都有原始数据」。**
 
 ## 文档导航
 
 | 文档 | 用途 |
 |---|---|
+| [工程质量报告](#工程质量报告) | **给试用方的质量证据索引**：门禁、测试、真实库验证与未验证边界 |
 | [试用指引-产品线](docs/试用指引-产品线-2026-10-25.md) | **要把本工具推给别的团队试用时从这里开始**：不接业务库先看效果、接入步骤、试用期盯什么、能验证/不能验证什么 |
 | [使用手册](docs/whaleaudit-使用手册.md) | 安装、接入、开关、治理、排障——**接入方从这里开始** |
 | [例外豁免审批模板](docs/例外豁免审批模板.md) | **0.7 违规例外/豁免**：登记一条放行前必填的人工审批单（四元组/reason/owner/reviewBy），含 WH005 模板级豁免声明与台账权限/PR 审批要求 |
 | [e2e-verify](e2e-verify/README.md) | **端到端验证程序**：真实 Druid 连接池 + 真实 SQL 跑一遍，退出码即结论（0 通过 / 1 不通过） |
 | [设计-执行计划慢SQL审计](docs/设计-执行计划慢SQL审计-2026-10-22.md) | 0.4 执行计划能力的完整设计 |
 | [设计-SQL归因与染色](docs/设计-SQL染色归因-2026-10-26.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
+| [设计-PostgreSQL 支持](docs/plans/2026-10-31-postgresql-support-design.md) | 0.7 PostgreSQL 支持的完整设计（方言矩阵、RETURNING/dollar-quote 口径、染色锚点、计划链路 M2 设计） |
+| [验证记录-PostgreSQL M1](docs/验证记录-PostgreSQL-M1-2026-10-31.md) | 0.7 M1 静态能力的实测验证记录（覆盖率棘轮实测值、门禁结论、已知环境缺陷） |
+| [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md) | 0.7 M2 计划能力的**真实 PostgreSQL** 手工验证清单（P0 九项 / P1 十条目、命令与预期、fixture 来源登记） |
 | [社区分享-大厂慢SQL治理实践](docs/社区分享-大厂慢SQL治理实践-2026-10-26.md) | 腾讯/阿里/字节/京东/美团等 11 家公司的慢 SQL 治理方案调研，含横向对比与团队自查清单 |
 | [CONTEXT.md](CONTEXT.md) | 项目上下文与决策记录 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 参与开发、本地门禁怎么跑 |
@@ -165,7 +325,7 @@ druid.validation-query=SELECT 1
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.7.0</version>
+  <version>0.8.4</version>
 </dependency>
 ```
 
@@ -173,9 +333,23 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
 <!-- legacy-refs:end -->
 
 ### 环境与模块
-- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.25 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，6 场景可重放 harness，可本地一键重放）。
-  - commons-lang3 说明：Druid 1.2.25 的 `SQLExprParser.parseSelectItemIdentifier` 在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
+- 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.28 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，7 场景可重放 harness，可本地一键重放）。
+  - **Druid 版本要求：≥ 1.2.28**。1.2.25 的 `SQLDialect.of` 每次调用都重读方言与关键字资源（约 130µs/句），
+    L2 兜底场景的「性能损耗 ≤5%」不成立；1.2.28 改为静态缓存后约 2µs/句。版本低于下限时
+    `WhaleAuditFilter` 会在启动日志打印 WARN（不阻断连接池），见 `config.DruidVersionGuard`。
+    升级 Druid 后请重跑 `PostgresParseMatrixTest`——1.2.28 把数组切片从盲区变为了可解析。
+  - commons-lang3 说明：Druid 1.2.28 的 `SQLExprParser.parseSelectItemIdentifier` 仍在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
 - Java 版本：编译 target 1.8，任意 ≥8 运行时可用（本地以 JDK 21 验证）。
+  **构建**用的 JDK 需 ≥9（推荐 21）：编译走 `maven.compiler.release=8`，
+  而 `--release` 参数自 JDK 9 起才提供——用 JDK 8 的 `javac` 构建会报
+  `无效的标记: --release`（该报错只提标记不提 JDK，与「代码用了新语法」无关）。
+  `JAVA_HOME` 指向 JDK 8 时，pre-commit 门禁同样会在这一步失败。
+  > **构建期编码**：`.mvn/jvm.config` 固定 `-Dfile.encoding` / `-Dstdout.encoding` /
+  > `-Dstderr.encoding` / `-Dsun.stdout.encoding` / `-Dsun.stderr.encoding` 五个属性为 UTF-8。
+  > 实测（JDK 8 与 JDK 21 各跑一遍）：JDK 8 认 `sun.*`（忽略 `stdout.encoding`，
+  > 但 `file.encoding` 同时决定其 `System.out/err`），JDK 19+ 认 `stdout/stderr.encoding`；
+  > 五个并列，哪个代际都至少有一条生效。该清单**只作用于构建 JVM**——
+  > 接入方应用自己的控制台编码仍由其运行环境决定。
 - 质量保障：**本地 XP-Gate 门禁**驱动（静态分析 / 重复代码 / 复杂度 / 覆盖率 / 架构分层），
   不依赖托管 CI。详见 [§7 测试与构建](#7-测试与构建)。
 
@@ -239,7 +413,7 @@ try {
 }
 ```
 
-完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 6 场景 harness）。
+完整可运行示例见 `whaleaudit-demo`（`AuditBlockClassifier` + 7 场景 harness）。
 
 ## 2. 覆盖范围矩阵（G2 措辞修正）
 
@@ -265,9 +439,10 @@ try {
 | `WITH ... AS (...)` 公共表表达式（CTE，查询型） | ✅ **已检查**（0.3.4 修复：`RuleSupport.walkWithSubQuery`） | — |
 | `WITH ... AS (DELETE/UPDATE ...)` 数据修改型 CTE（PG） | ✅ **已检查**（0.3.4 修复：Walker 新增 `onDmlStatement` 回调） | — |
 | `RETURNING *`（PG）的 UPDATE / INSERT 投影 | ✅ **已检查**（0.3.4 修复：WH002 直接读 DML 的 returning 列表） | — |
-| `RETURNING *`（PG）的 **DELETE** 投影 | ❌ 仍不检查（Druid `PGDeleteStatement` 无结构化访问器） | 无 |
+| `RETURNING *`（PG）的 **DELETE** 投影 | ✅ **已检查**（0.7 M1 修复：以 `PGDeleteStatement.isReturning()` 为判定依据构造裸 `*` 占位投影） | — |
 | `MERGE INTO ... USING ...` | ✅ **已检查**（0.3.4 修复：纳入遍历，USING 子查询与 ON 条件均判定；INTO 目标表与 WH001 刻意不判，见下） | — |
-| 表值函数 / `VALUES` 表源 / `LATERAL` 子查询 | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
+| PG 的 `LATERAL` 子查询（`JOIN LATERAL (...) x ON true`） | ✅ **已检查**（0.7 M1 修复：LATERAL 表源作为容器下钻，其子查询进入规则；`ON true` 视为惯用占位而非缺连接条件） | — |
+| 表值函数 / `VALUES` 表源（如 `FROM generate_series(...)`） | ❌ 不下降 | ✅ 计入 `UnknownNodeCounts` |
 
 0.3.4 之前的 CTE 是**静默跳过**（`WITH x AS (SELECT * FROM t) SELECT id FROM x` 不报 WH002，
 日志上也无信号）；现已能正确判定且方言无关（PG/MySQL/Oracle/SQLServer 一致），
@@ -289,7 +464,18 @@ try {
 
 回归见 `MergeTraversalTest`（5 例，含"WH001 不得误报 MERGE"）。
 
-**剩余缺口（声明已知，不宣称覆盖）**：DELETE 的 `RETURNING *`、表值函数/LATERAL。
+**剩余缺口（声明已知，不宣称覆盖）**：
+- **表值函数 / `VALUES` 表源**（如 `FROM generate_series(...)`）不下降，计入 `UnknownNodeCounts`；
+- **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**：Druid 1.2.28 的 PG 解析器
+  只接受裸 `RETURNING *`，带列清单的形态直接解析失败 → 走剥离恢复，RETURNING
+  **不参与规则判定**（观测信号：`ParseRecoveredCount` +1，不是 `ParseFailCount`）；
+- **PG 的执行计划侧**（WH006 佐证 / WH009 全表扫描）自 **0.7 M2** 起已接入，
+  **真机验证已覆盖 PG 13.23 / 14.24 / 15.19 / 16.15**（2026-11-02 的跨大版本矩阵，
+  见 [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md) §2.2）；其中
+  PG 13 的计划 JSON 比其余版本少 1,856 B 的成因**已于 2026-11-02 查实**
+  （每个节点少一个 `Async Capable` 字段，该字段不参与解析；补测后 PG 13 与
+  PG 14 去掉该字段即逐字节相同）。
+
 **在这些缺口收敛前，请勿把 whaleAudit 的"零告警"等同于"SQL 完全合规"。**
 
 ### 阶段 0 拦截面核验 Checklist
@@ -342,7 +528,8 @@ try {
 | `whale.audit.config.path`（系统属性） | — | 外部配置文件路径（热加载来源） |
 | `whale.audit.explain.enabled` | `false` | **执行计划采集总开关**（0.4 新增）；`false` 时零线程/零连接/零 I/O |
 | `whale.audit.explain.corroborate` | `false` | **WH006 计划佐证降级开关**（0.4 新增）；`true` 才把确认误报的 WH006 降为 INFO |
-| `whale.audit.explain.dialect` | `mysql` | 计划的方言标识（小写）；当前仅 MySQL/MariaDB 支持采集 |
+| `whale.audit.explain.dialect` | `mysql` | 计划的方言标识（小写）；支持 `mysql` / `postgresql`。**未显式配置时按 `whale.audit.dbtype` 自动推导**（M2 起）；显式值与 `dbtype` 冲突时计 `DialectMismatch` |
+| `whale.audit.explain.query-timeout-seconds` | `0` | `EXPLAIN` 查询超时秒数（`0`=驱动默认，不调用 `setQueryTimeout`）；有效范围 1..86400，非法值回落 0 并计 `QueryTimeoutInvalid` |
 | `whale.audit.explain.sample-threshold` | `10` | 同 SQL 模板观测多少次后开始采样计划 |
 | `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多 `EXPLAIN` 次数 |
 | `whale.audit.explain.queue-size` | `1024` | 采样队列容量（满即丢弃并计数） |
@@ -369,7 +556,7 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（三段�
 
 **执行计划指标（0.4 新增，仅 `explain.enabled=true` 时注册）**：
 ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
-`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（20 个只读属性）。
+`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（26 个只读属性）。
 重点关注 `Enabled`（是否真的启用）、`Failed`（应恒为 0）、`Downgraded`（降级护栏）、
 `P95CollectLatencyMillis`（采集耗时）。完整清单与排查见使用手册 §8.5 / §8.8。
 
@@ -382,7 +569,7 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 | `ShadowCount` | error 级未真实阻断的 shadow 观测计数 |
 | `BlockedCount` | 真实抛 SQLException 阻断次数 |
 | `ParseFailCount` / `ParseFailRate` | 解析失败次数 / 占比（>5% WARN：覆盖率塌缩信号） |
-| `ParseRecoveredCount` | **解析恢复次数**（直接解析失败 → 剥离顶层 `RETURNING` 后重试成功，issue #12）。与 `ParseFailCount` 是**互斥的两个结局**：同一语句先尝试恢复，成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`。稳定非 0 表示业务里确实在用 `DELETE ... RETURNING` 形态（Druid 1.2.25 PG 方言不支持），**不是错误**，但说明审计在依赖恢复路径——升级 Druid 后应复核该值是否归零 |
+| `ParseRecoveredCount` | **解析恢复次数**（直接解析失败 → 剥离顶层 `RETURNING` 后重试成功，issue #12）。与 `ParseFailCount` 是**互斥的两个结局**：同一语句先尝试恢复，成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`。稳定非 0 表示业务里确实在用 `DELETE ... RETURNING` 列清单形态（Druid 1.2.28 PG 方言仍只接受裸 `RETURNING *`），**不是错误**，但说明审计在依赖恢复路径 |
 | `CallbackCoverageGapCount` | 取不到 SQL 的回调调用（盲区信号，非 0 需排查） |
 | `NegativeCacheHits` | 负缓存命中数 |
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
@@ -463,11 +650,25 @@ mvn -pl whaleaudit-core verify
 # 报告：whaleaudit-core/target/site/jacoco/index.html（jacoco.csv 供流水线采集）
 ```
 
+> **覆盖率数据目录（工程路径含非 ASCII 字符时必读）**
+>
+> JaCoCo agent（0.8.12）在执行数据文件路径含非 ASCII 字符时**静默不写任何数据**：
+> 进程退出码仍是 0，stderr 一行都不打，文件也不存在。于是 `mvn verify` 会打印
+> `Skipping JaCoCo execution due to missing execution data file` 后**跳过覆盖率检查并保持绿色**——
+> 「绿」是「没测」而不是「达标」，`jacoco-check` 的棘轮形同虚设。
+>
+> 因此本仓把执行数据统一落到 ASCII 目录
+> （`${java.io.tmpdir}/whaleaudit-jacoco/<模块名>.exec`，每模块一个文件），
+> 报告输出仍在 `target/site/jacoco/`（报告由 Maven 插件写，非 ASCII 输出路径没有问题）。
+> 若你的系统临时目录本身含非 ASCII 字符（如中文用户名），用
+> `-Djacoco.data.dir=C:/some/ascii/dir` 指向一个纯 ASCII 目录。
+> 根因与可复现证据见 [xp-gate#703](https://github.com/boyingliu01/xp-gate/issues/703)。
+
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.7.0），而 VERSION 是四段式（0.7.0.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.7.0.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.8.4），而 VERSION 是四段式（0.8.4.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.8.4.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）

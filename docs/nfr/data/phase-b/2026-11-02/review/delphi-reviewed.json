@@ -1,0 +1,308 @@
+{
+  "mode": "design",
+  "subject": "docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md",
+  "timestamp": "2026-11-02T15:40:52Z",
+  "verdict": "APPROVED",
+  "consensus_ratio": 1.0,
+  "threshold_percent": 90,
+  "rounds_used": 5,
+  "channel": "external",
+  "fallback_reason": "external-only profile: Qoder native subagent dispatch does not preserve per-seat model binding, so it cannot satisfy the distinct-model contract",
+  "profile": "whalecloud-mixed",
+  "config_path": ".delphi-config.json",
+  "provider": "whalecloud (https://internal-gateway.invalid/gpt-proxy)",
+  "expert_verdicts": [
+    {
+      "role": "architecture",
+      "verdict": "APPROVED",
+      "confidence": 8,
+      "result_type": "delphi_expert_result",
+      "requested_model": "local-deepseek-v4-flash",
+      "resolved_model": "deepseek-v4-1-flash-261017",
+      "channel": "external",
+      "critical_count": 0,
+      "major_count": 0,
+      "minor_count": 6
+    },
+    {
+      "role": "technical",
+      "verdict": "APPROVED",
+      "confidence": 10,
+      "result_type": "delphi_expert_result",
+      "requested_model": "local-qwen3.8-flash",
+      "resolved_model": "Qwen3_8-flash-next",
+      "channel": "external",
+      "critical_count": 0,
+      "major_count": 0,
+      "minor_count": 1
+    },
+    {
+      "role": "feasibility",
+      "verdict": "APPROVED",
+      "confidence": 9,
+      "result_type": "delphi_expert_result",
+      "requested_model": "local-qwen3.8-27b",
+      "resolved_model": "qwen3.8-flash",
+      "channel": "external",
+      "critical_count": 0,
+      "major_count": 0,
+      "minor_count": 3
+    }
+  ],
+  "rounds": [
+    {
+      "round": 1,
+      "consensus_ratio": 0.3333,
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 5,
+          "major_count": 9,
+          "minor_count": 7
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 1,
+          "minor_count": 3
+        },
+        {
+          "role": "feasibility",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 7,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 6,
+          "minor_count": 5
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "consensus_ratio": 0.6667,
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "APPROVED",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 5,
+          "minor_count": 6
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 2,
+          "minor_count": 3
+        },
+        {
+          "role": "feasibility",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 7,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 1,
+          "major_count": 6,
+          "minor_count": 6
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "consensus_ratio": 1.0,
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "APPROVED",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 4,
+          "minor_count": 5
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 2,
+          "minor_count": 2
+        },
+        {
+          "role": "feasibility",
+          "verdict": "APPROVED",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 6,
+          "minor_count": 5
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "consensus_ratio": 0.6667,
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 7,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 3,
+          "minor_count": 4
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 10,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 2
+        },
+        {
+          "role": "feasibility",
+          "verdict": "REQUEST_CHANGES",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 1,
+          "major_count": 4,
+          "minor_count": 3
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "consensus_ratio": 1.0,
+      "expert_verdicts": [
+        {
+          "role": "architecture",
+          "verdict": "APPROVED",
+          "confidence": 8,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-deepseek-v4-flash",
+          "resolved_model": "deepseek-v4-1-flash-261017",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 6
+        },
+        {
+          "role": "technical",
+          "verdict": "APPROVED",
+          "confidence": 10,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-flash",
+          "resolved_model": "Qwen3_8-flash-next",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 1
+        },
+        {
+          "role": "feasibility",
+          "verdict": "APPROVED",
+          "confidence": 9,
+          "result_type": "delphi_expert_result",
+          "requested_model": "local-qwen3.8-27b",
+          "resolved_model": "qwen3.8-flash",
+          "channel": "external",
+          "critical_count": 0,
+          "major_count": 0,
+          "minor_count": 3
+        }
+      ]
+    }
+  ],
+  "distinct_requested_models": 3,
+  "distinct_resolved_models": 3,
+  "head_commit": "b446338b64ae95c708ace17b482edd58ba69d030",
+  "working_tree_dirty": true,
+  "report_version": "v0.3",
+  "report_sha256_final": "15d448a42dd2581322b819b657a942c4daf665cb351948dac57a516e3f705b1d",
+  "report_sha256_round5_approved": "6b84cad79b357f41120863d950cc9a6cf15f072a3a5e8e6dbc935136d22b4979",
+  "round5_approved_snapshot": "docs/nfr/data/phase-b/2026-11-02/review/approved-report-round5.md",
+  "post_approval_metadata_edits": [
+    "status line: Round 5 3/3 APPROVED",
+    "§9 review record: Round 5 + snapshot hash"
+  ],
+  "budget_snapshot": {
+    "path": "docs/nfr/data/phase-b/2026-11-02/budget-v0.6-pre-campaign.yaml",
+    "sha256": "e7bc01b3dca83f39f12163548d352e83b2c388630cd8f03142a2588ba8a2cd34",
+    "mtime_local": "2026-11-02 19:57:19 +08:00",
+    "mtime_utc": "2026-11-02 11:57:19Z"
+  },
+  "context_sources": [
+    "docs/nfr/reports/Phase-B-真库L2与fail-open-2026-11-02.md (Round 1 full; Rounds 2-5 revised sections)",
+    "docs/nfr/nfr-budgets.yaml (v0.6 measure + changelog)",
+    "docs/nfr/data/phase-b/2026-11-02/budget-v0.6-pre-campaign.yaml (snapshot hash/mtime)",
+    "docs/nfr/data/phase-b/2026-11-02/summary.json (numbers cross-check)",
+    "docs/nfr/生产接入决策卡-v0.3.md (cross-reference only, not sent to experts)"
+  ],
+  "secret_scan": {
+    "engine": "grep -Ei secret-pattern substitute (official scripts/scan-model-input.sh not present)",
+    "official_scanner_available": false,
+    "verdict": "clean",
+    "matches": 0,
+    "exit_code": 1,
+    "scope": "Round 1-5 model inputs (report + anonymized peer feedback)"
+  },
+  "open_conditions": [
+    "性能 jar f5e20c5d 未留档：core 与 L0 所用 2086fa27 的等价性只能间接论证；Phase C 起强制归档每次构建 jar 并生成 core 条目哈希清单。",
+    "预算 v0.6 的 measure 澄清由执行人批准，独立复核人尚未签署；签署前不得对外引用 L2-TPS-DROP PASS 的预登记强度。",
+    "D-04 未关闭：目标 Linux/K8s 业务高峰复测须满足 §7-14 四条判据（≥3 有效轮、baseline 吞吐漂移 ≤5%、overall 与分层 p99 增量 ≤2ms、基线无同量级尖峰）。",
+    "研发态 L2 shadow 的前置条件（非生产库/数据、JDK 17、实际运行环境开关冒烟、低 RTT 单独风险接受）须在 trial 启动前逐项确认；治理字段未指定视为未关闭。",
+    "Phase C 准入表尚缺具体责任人、复核人与关闭时限（由批准人填写）；热关闭与 30s 周期仍未有运行时验证。",
+    "L0 试用只证明样本工程门禁有效；每个业务应用须自行跑通 L0 门禁后才能引用本结论。",
+    "Round 5 minor：§9 签署前关闭项未列成清单、§4「部分通过」措辞、§1 未复述治理前置、§7-13/§7-14 互指、24h 浸泡阻断层级传递、30s 设计目标与冒烟阈值并存——均为签署归档前一次性收口的文本项，不影响判定。"
+  ],
+  "signature_status": "unsigned; not for external commitment",
+  "approval_scope": "internal review only; L0 trial supported, dev-mode L2 shadow only as telemetry, production shadow not approved"
+}

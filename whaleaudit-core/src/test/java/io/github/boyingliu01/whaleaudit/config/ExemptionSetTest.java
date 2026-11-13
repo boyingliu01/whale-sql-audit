@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * ExemptionSet 四元组匹配单测（REQ-001 / AC-001-01 / 02 / 04 / 06 / 07）。
  *
- * <p>覆盖：四元组全等才命中（任一维不等不命中）、parameterize 归一不变性（IN 个数/注释/大小写/空白）、
+ * <p>覆盖：四元组全等才命中（任一维不等不命中）、parameterize 归一不变性（IN 个数/大小写/空白；用户注释入键）、
  * 比较键 trim+小写而指纹严格、WH005 模板级豁免所有绑定值、reviewBy 到期（当日 inclusive/次日失效）、
  * 指纹 null 不命中、空集合。</p>
  */
@@ -62,7 +62,7 @@ class ExemptionSetTest {
         assertThat(set.match("app", FP, "WH001", "postgresql", TODAY)).isEmpty();
     }
 
-    // ---------- AC-001-02 parameterize 归一不变性 ----------
+    // ---------- AC-001-02 parameterize 归一不变性（用户注释入键） ----------
 
     @Test
     void inListElementCountNormalizesToSameKey() {
@@ -83,12 +83,17 @@ class ExemptionSetTest {
     }
 
     @Test
-    void commentNormalizeToSameKey() {
-        String a = SqlFingerprints.parameterize("SELECT * FROM t WHERE id = 1", DbType.mysql);
-        String b = SqlFingerprints.parameterize("SELECT * FROM t WHERE id = 2 /* nightly */", DbType.mysql);
-        assertThat(a).isNotNull().isEqualTo(b);
-        ExemptionSet set = setOf(entry("WH001", a, null));
-        assertThat(set.match("app", b, "WH001", "mysql", TODAY)).isPresent();
+    void userCommentIsPartOfFingerprintKey() {
+        // Druid 1.2.28 保留用户注释（OwnMarkerStripper 只剥自有 whaleAudit 标记），故注释入键、注释不同则键不同。
+        String noComment = SqlFingerprints.parameterize("SELECT * FROM t WHERE id = 1", DbType.mysql);
+        String withComment = SqlFingerprints.parameterize("SELECT * FROM t WHERE id = 2 /* nightly */", DbType.mysql);
+        assertThat(noComment).isNotNull().isNotEqualTo(withComment);
+        assertThat(withComment).contains("/* nightly */");
+        String sameCommentOtherValue = SqlFingerprints.parameterize("SELECT * FROM t WHERE id = 99 /* nightly */", DbType.mysql);
+        assertThat(withComment).isEqualTo(sameCommentOtherValue);
+        ExemptionSet set = setOf(entry("WH001", withComment, null));
+        assertThat(set.match("app", withComment, "WH001", "mysql", TODAY)).isPresent();
+        assertThat(set.match("app", noComment, "WH001", "mysql", TODAY)).isEmpty();
     }
 
     // ---------- AC-001-04 比较键 trim+小写，指纹严格 ----------
