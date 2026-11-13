@@ -90,37 +90,33 @@ public final class PlanCollector {
     private static final Logger LOG = LoggerFactory.getLogger(PlanCollector.class);
 
     /** EXPLAIN 前缀（MySQL / MariaDB 表格式）。 */
-    static final String EXPLAIN_PREFIX = "EXPLAIN ";
-
-    /** 库级权限拒绝（spike 实测：库级 1044、表级 1142，SQLState 均为 42000）。 */
-    static final int ERR_DB_ACCESS_DENIED = 1044;
-
-    /** 表级权限拒绝。 */
-    static final int ERR_TABLE_ACCESS_DENIED = 1142;
+    static final String EXPLAIN_PREFIX = EffectiveDialect.EXPLAIN_PREFIX_MYSQL;
 
     /** 只支持的方言（mariadb 与 mysql 的 EXPLAIN 表格式同源，视为同义）。 */
-    static final String DIALECT_MYSQL = "mysql";
+    static final String DIALECT_MYSQL = EffectiveDialect.MYSQL;
 
     private final ExplainConfig config;
     private final ExplainConnectionProvider provider;
-    private final ExplainPlanParser parser;
+    private final PlanParser parser;
     private final PlanCache cache;
     private final NegativePlanMemory memory;
     private final PlanCollectionCircuitBreaker circuitBreaker;
     private final NanoClock clock;
     private final PlanMetricsSink metrics;
 
+    /** 装配期定好的有效方言（决定准入、EXPLAIN 前缀与失败分类口径）。 */
+    private final EffectiveDialect effectiveDialect;
+
     /** 采集准入（方言 / SQL 可用性 / 全 SELECT 判定与计数）。 */
     private final PlanAdmission admission;
 
-    /** 一次性 WARN 标志：权限拒绝（设计 §3.3「首次 WARN，不刷屏」）。 */
     /** 失败诊断出口（分类 / 日志 / 一次性 WARN 标志统一在此，避免两处各记一份）。 */
     private final PlanFailureDiagnostics diagnostics = new PlanFailureDiagnostics();
 
     /**
-     * 常规构造器（五项协作对象 + 时钟 + 指标）。
+     * 常规构造器（六项协作对象 + 时钟 + 指标 + 有效方言）。
      *
-     * <p>7 个参数接近但未超 {@code ParameterNumberCheck} 的 10 参上限；
+     * <p>9 个参数接近但未超 {@code ParameterNumberCheck} 的 10 参上限；
      * 之所以不做 Builder：这些都不是「可选项」，缺一个采集器根本无法工作，
      * 而 Builder 会给「漏注入一项」留下隐式默认值的口子。</p>
      *
@@ -132,15 +128,16 @@ public final class PlanCollector {
      * @param circuitBreaker 熔断器，不可为 null
      * @param clock         单调时钟，不可为 null
      * @param metrics       指标钩子，不可为 null（S4 默认 {@link PlanMetricsSink#noop()}）
+     * @param effectiveDialect 有效方言，不可为 null（装配期解析一次，见 ADR-004）
      * @throws IllegalArgumentException 任一协作对象为 null（构造期 fail-fast：装配错在启动时暴露）
      */
     @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW",
             justification = "构造期 fail-fast 校验，属设计意图：装配错误必须在初始化时暴露，"
                     + "而不是等到第一条慢 SQL 需要采集时才发现 provider 为 null")
-    public PlanCollector(ExplainConfig config, ExplainConnectionProvider provider, ExplainPlanParser parser,
+    public PlanCollector(ExplainConfig config, ExplainConnectionProvider provider, PlanParser parser,
                          PlanCache cache, NegativePlanMemory memory,
                          PlanCollectionCircuitBreaker circuitBreaker, NanoClock clock,
-                         PlanMetricsSink metrics) {
+                         PlanMetricsSink metrics, EffectiveDialect effectiveDialect) {
         requireNonNull(config, "config");
         requireNonNull(provider, "provider");
         requireNonNull(parser, "parser");
@@ -148,6 +145,7 @@ public final class PlanCollector {
         requireNonNull(memory, "memory");
         requireNonNull(circuitBreaker, "circuitBreaker");
         requireNonNull(clock, "clock");
+        requireNonNull(effectiveDialect, "effectiveDialect");
         this.config = config;
         this.provider = provider;
         this.parser = parser;
@@ -156,6 +154,7 @@ public final class PlanCollector {
         this.circuitBreaker = circuitBreaker;
         this.clock = clock;
         this.metrics = metrics == null ? PlanMetricsSink.noop() : metrics;
+        this.effectiveDialect = effectiveDialect;
         this.admission = new PlanAdmission(this.metrics, diagnostics);
     }
 
@@ -241,7 +240,7 @@ public final class PlanCollector {
      * 同时让「哪些步骤共用一个 try」在代码上可见）。
      */
     private void collectSafely(PlanRequest request) {
-        if (!admission.admit(request, config.getDialect())) {
+        if (!admission.admit(request, effectiveDialect)) {
             return;
         }
         String planKey = request.planKey();
@@ -306,16 +305,53 @@ public final class PlanCollector {
         try {
             // try-with-resources：Statement/ResultSet 的关闭由编译器保证（含异常路径），
             // 比手工 finally 更难写错；关闭顺序也由语言规范保证为「后开先关」
-            try (Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery(EXPLAIN_PREFIX + request.sql())) {
-                PlanResult plan = readPlan(rs);
-                return CollectionOutcome.succeeded(plan, planKey, request, elapsedMillis(startNanos));
+            try (Statement statement = connection.createStatement()) {
+                applyQueryTimeout(statement);
+                try (ResultSet rs = statement.executeQuery(effectiveDialect.explainPrefix() + request.sql())) {
+                    PlanResult plan = readPlan(rs);
+                    return CollectionOutcome.succeeded(plan, planKey, request, elapsedMillis(startNanos));
+                }
             }
         } catch (SQLException e) {
-            diagnostics.logSqlFailure(e);
-            return CollectionOutcome.failed(classify(e), e, elapsedMillis(startNanos));
+            diagnostics.logSqlFailure(e, effectiveDialect);
+            return CollectionOutcome.failed(classify(e, effectiveDialect), e, elapsedMillis(startNanos));
         } finally {
             InternalSqlMarker.clear();
+        }
+    }
+
+    /**
+     * 设置 EXPLAIN 查询超时（ADR-005）。
+     *
+     * <p>只在 {@code seconds > 0} 时调用 {@code setQueryTimeout}：0 表示
+     * 「沿用驱动默认」，而对「不支持该方法的驱动」调用它会抛
+     * {@link java.sql.SQLFeatureNotSupportedException}，把一次本可成功的采集变成失败。
+     * 失败也不外溢 —— 超时是「尽力而为」的护栏，不是采集的前提。
+     * 但失败必须<b>可见</b>：护栏静默失效时，一次长跑的 EXPLAIN 会占住采样线程，
+     * 故一次性 WARN（口径见 {@link PlanFailureDiagnostics#warnQueryTimeoutUnsupportedOnce}）。</p>
+     *
+     * <p><b>为什么连 {@link RuntimeException} 一起兜住</b>：{@code setQueryTimeout} 在
+     * 代理/包装驱动上可能抛运行期异常。若只兜 {@link SQLException}，这类异常会一路
+     * 冒到最外层的 {@code catch (Throwable)}，被记成「采集出现未预期异常」——
+     * 一次<b>护栏没装上</b>被记成一次<b>采集故障</b>，两件事混在一张计数里，
+     * 运维既看不到「护栏失效敞口」，也会误判采集链路出了问题。</p>
+     *
+     * @param statement 待执行的 Statement
+     */
+    private void applyQueryTimeout(Statement statement) {
+        int seconds = config.getQueryTimeoutSeconds();
+        if (seconds <= 0) {
+            return;
+        }
+        try {
+            statement.setQueryTimeout(seconds);
+        } catch (SQLException | RuntimeException e) {
+            // 护栏没装上：WARN 去重（防刷屏），计数不去重（如实反映敞口频次）。
+            metrics.planQueryTimeoutGuardrailDisabled(1L);
+            diagnostics.warnQueryTimeoutUnsupportedOnce(seconds, e);
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("whaleAudit 计划采集设置查询超时失败（已忽略）: {}", sanitizeForLog(e.getMessage()));
+            }
         }
     }
 
@@ -349,16 +385,21 @@ public final class PlanCollector {
     /**
      * 把 {@link SQLException} 归到 {@link FailureKind}（设计 §3.3 的表格）。
      *
-     * <p>用查表式的两分支而不是 if 链：1044/1142 是两个<b>具体</b>取值，
-     * 其余一律 {COLLECT_ERROR}。把「错误码集合」写成一个名的判定，
-     * 是为了让「哪些码算权限问题」这件事只有一处定义。</p>
+     * <p>分类口径<b>随方言而变</b>：MySQL/MariaDB 用 vendor code（1044 库级 /
+     * 1142 表级），PostgreSQL 用 SQLState（42501 = insufficient_privilege）。
+     * 两者不可互换：MySQL 的权限拒绝 SQLState 是 42000（通用语法错），
+     * PG 的 vendor code 是 42P01 这类自定义码，跨方言套用会把权限问题
+     * 误判成普通采集错误（运维会查错方向）。</p>
+     *
+     * <p>实现委托给 {@link PlanFailureDiagnostics}：分类与日志口径必须同源，
+     * 否则会出现「日志说权限不足、计数说普通错误」这类自相矛盾。</p>
+     *
+     * @param e       采集期间的 SQL 异常
+     * @param dialect 有效方言
+     * @return 失败分类，永不为 null
      */
-    static FailureKind classify(SQLException e) {
-        int code = e.getErrorCode();
-        if (code == ERR_DB_ACCESS_DENIED || code == ERR_TABLE_ACCESS_DENIED) {
-            return FailureKind.PERMISSION_DENIED;
-        }
-        return FailureKind.COLLECT_ERROR;
+    static FailureKind classify(SQLException e, EffectiveDialect dialect) {
+        return PlanFailureDiagnostics.classify(e, dialect);
     }
 
 

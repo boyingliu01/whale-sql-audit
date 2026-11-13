@@ -24,6 +24,9 @@ repository/
 hs_err_pid*.log
 replay_pid*.log
 
+# JMH 未指定 -rff 时的默认结果文件（基准运行时生成）
+jmh-result.*
+
 # xp-gate CCN ratchet 校验器（Gate 3 依赖它做 span-verified 复杂度核算）。
 # 它不是本项目源码，但**必须进版本库**：
 #   - xp-gate 的 gate-3.sh 硬编码查找 <repo>/scripts/ccn-report.cjs，
@@ -49,3 +52,23 @@ commit-msg*.txt
 
 # sprint-flow worktrees (isolated per-sprint checkouts)
 .worktrees/
+
+# Python 压测分析脚本的字节码缓存：运行时产物，可由同名 .py 源码重建，不入库
+__pycache__/
+*.pyc
+
+# L0 门禁证据中的 Spring Boot fat jar（约 9–10MB 二进制）。入库会在 git 历史里永久留存、
+# 且无法在不重写历史的前提下删除；它可由 scripts/release-gate/fixtures/run-real-gate.sh
+# 重建，可追溯性改由 docs/nfr/data/phase-b/2026-11-02/l0/ARTIFACT-MANIFEST.md 登记的
+# SHA-256 + 依赖树/SBOM 文本 + 门禁原始日志承担。
+docs/nfr/data/**/l0/*/gate-app.jar
+
+# pytest/coverage 的运行产物：每次跑测试都会重写，入库会造成无意义的 diff 与历史膨胀
+.coverage
+.pytest_cache/
+
+# L0 门禁原始日志（约 0.7–2KB 文本）。门禁工具的横幅以 7 个以上等号开头，
+# 会被 xp-gate 的卫生检查按合并冲突标记误判，而重跑 run-real-gate.sh 会 rm -rf 整个
+# 证据目录并换掉 fat jar 哈希，等于篡改已评审归档。故不入库，原文 SHA-256 登记在
+# l0/ARTIFACT-MANIFEST.md；同一批结论的机器可读版本（l0-result.json / summary.txt）照常入库。
+docs/nfr/data/**/l0/gate-*.log

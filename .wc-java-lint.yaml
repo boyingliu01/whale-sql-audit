@@ -1,0 +1,6 @@
+check:
+  exclude:
+    # 构建产物与 JMH 注解处理器生成的测试驱动不属于手写源码；
+    # 对它们跑 Checkstyle/SpotBugs 只会产生无法修复的噪声。
+    - '**/target/**'
+    - '**/jmh_generated/**'

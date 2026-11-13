@@ -1,5 +1,4 @@
-# whaleAudit 架构分层约束（Gate 6 架构合规声明）
-# 后续可接 ArchUnit（src/test/java/architecture）做编译期强制，当前为文档化声明。
+# whaleAudit 架构分层约束（由 ArchitectureConstraintTest 强制执行：越层依赖 / 未归层包 / 空转层 / 层图环 / api 叶子 / 声明自洽）
 layers:
   - name: api          # 纯 SPI 契约层：不依赖任何其他层，不依赖 Spring
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/**"]
@@ -9,7 +8,11 @@ layers:
     allowed_imports: [api]
   - name: cache        # 模板缓存与指纹
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/**", "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/**"]
-    allowed_imports: [api]
+    # 2026-10-31（ADR-001）：指纹层需要对 PG dollar-quote 做方言归一化，与解析入口保持同一文本。
+    # 该依赖收窄到 sql 层唯一入口 SqlParser.normalizeForDialect（ArchitectureConstraintTest 逐类校验：
+    # cache/fingerprint 只许 import io.github.boyingliu01.whaleaudit.sql.SqlParser，不得引用 sql 包其他类）。
+    # 反向约束不变：sql 层 allowed_imports 仍为 [api]，禁止 sql -> cache/fingerprint/explain。
+    allowed_imports: [api, sql]
   - name: sql          # SQL 解析入口与方言盲区恢复（SqlParser / ReturningStripper）
     # 2026-10-21 补声明：该层自 0.3.1 起就存在（427 行），但此前一直是
     # architecture.yaml 的漏项——Gate 6 报 10.0/10 其实不覆盖这一层。

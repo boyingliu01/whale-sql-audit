@@ -40,7 +40,23 @@ class ArchitectureDeclarationParserTest {
     @Test
     @DisplayName("合法声明：层名、paths、allowed_imports 都被忠实读出")
     void parsesValidDeclaration() {
+        assertValidDeclaration(ArchitectureDeclarationParser.parseString(VALID));
+    }
+
+    @Test
+    @DisplayName("行内注释与缩进不影响解析")
+    void toleratesInlineCommentsAndIndent() {
         ArchitectureDeclaration decl = ArchitectureDeclarationParser.parseString(VALID);
+        assertEquals(2, decl.layers().size(), "层起始行的行尾注释不应干扰层名解析");
+    }
+
+    @Test
+    @DisplayName("CRLF 行尾（Windows 检出）与 LF 解析结果一致")
+    void parsesCrlfInput() {
+        assertValidDeclaration(ArchitectureDeclarationParser.parseString(VALID.replace("\n", "\r\n")));
+    }
+
+    private static void assertValidDeclaration(ArchitectureDeclaration decl) {
         List<String> names = decl.layers().stream().map(LayerSpec::name).collect(Collectors.toList());
         assertEquals(Arrays.asList("api", "config"), names);
 
@@ -53,13 +69,6 @@ class ArchitectureDeclarationParserTest {
 
         assertEquals(1, decl.forbidden().size());
         assertTrue(decl.forbidden().get(0).contains("api 层禁止依赖任何层"));
-    }
-
-    @Test
-    @DisplayName("行内注释与缩进不影响解析")
-    void toleratesInlineCommentsAndIndent() {
-        ArchitectureDeclaration decl = ArchitectureDeclarationParser.parseString(VALID);
-        assertEquals(2, decl.layers().size(), "层起始行的行尾注释不应干扰层名解析");
     }
 
     @Test

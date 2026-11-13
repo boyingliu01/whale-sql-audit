@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -144,14 +145,21 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     // ------------------------------------------------------------------
 
     @Test
+    @Timeout(10)
     @DisplayName("队列满后 submit 立即返回并计 dropped（绝不阻塞业务线程）")
     void submitNeverBlocksWhenQueueFull() throws Exception {
-        // 容量 2：前 2 条入队，其后全部丢弃
-        sidecar = newSidecar(ExplainConfig.builder().enabled(true).queueSize(2).sampleThreshold(1).build());
-        sidecar.start();
+        // 期望值全部由这两个量推出，避免断言与配置各自硬编码、改一处漏一处
+        final int queueCapacity = 2;
+        final int attempts = 50;
+        sidecar = newSidecar(ExplainConfig.builder().enabled(true)
+                .queueSize(queueCapacity).sampleThreshold(1).build());
+        // 不拉起消费者：start() 下采样线程会与 flood 抢队列，消费够快时队列永不填满，
+        // Dropped 可能是 0（CI 2026-11-02 实测）。无消费者时容量才是确定上界，
+        // 而「offer 若被换成 put 就会卡死」这一点不依赖消费者，断言强度不变。
+        sidecar.startWithoutSamplingLoopForTest();
 
         Runnable flood = () -> {
-            for (int i = 0; i < 50; i++) {
+            for (int i = 0; i < attempts; i++) {
                 sidecar.submit(sameRequest);
             }
         };
@@ -164,7 +172,15 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
             caller.shutdownNow();
         }
 
-        assertThat(sidecar.getDroppedCount()).as("超容量部分应被丢弃").isPositive();
+        // 无消费者时容量是确定上界：前 queueCapacity 条入队，其余全部丢弃。
+        long queued = sidecar.drainForTest();
+        assertThat(queued).as("入队条数应等于队列容量").isEqualTo((long) queueCapacity);
+        assertThat(sidecar.getDroppedCount()).as("超容量部分应被丢弃")
+                .isEqualTo((long) (attempts - queueCapacity));
+        // 入队 + 丢弃必须等于提交总数：若有请求走进 submit 的提前返回分支
+        // （sqlDigest 缺失），两者之和会变小，上面两条断言就不足以发现
+        assertThat(queued + sidecar.getDroppedCount())
+                .as("每条提交要么入队要么被丢弃，不得有其他去向").isEqualTo((long) attempts);
     }
 
     // ------------------------------------------------------------------
@@ -472,7 +488,7 @@ class ExplainSidecarTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         // 与 PlanCollectorTest 同构：breaker 的退避参数由配置外的独立构造器给出
         PlanCollectionCircuitBreaker breaker = new PlanCollectionCircuitBreaker(clock, 1_000L, 4_000L);
         return new PlanCollector(config, provider, new ExplainPlanParser(), cache, memory,
-                breaker, clock, metrics);
+                breaker, clock, metrics, EffectiveDialect.of(EffectiveDialect.MYSQL));
     }
 
     /**

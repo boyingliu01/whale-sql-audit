@@ -1,0 +1,20 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 9,
+  "critical_issues": [],
+  "major_concerns": [],
+  "minor_concerns": [
+    "§1 将 L2 shadow 写为可以，虽附加前提已列出开关生效冒烟，但未显式提示治理字段未指定时该项视为未关闭、当前不得启动 trial；建议在状态行或签署前条件中再强调，避免摘要被单独摘取时误读。",
+    "§7-13 将 ≤30s 降级为未实测设计目标，§7-14 又要求开关冒烟观测 ≤30s 内生效；二者可解释为设计目标作为现场验收阈值，但建议明确不是预设已满足，而是必须通过计时证明，否则仍可能被快速读者误读。",
+    "§7-14 的目标运行时定义覆盖研发机、WSL2 或目标 Linux/K8s，用于开关冒烟；D-04 关闭判据则要求目标 Linux/K8s 业务高峰复测。层级已分开，但目标运行时与目标环境两个术语相近，建议保持交叉引用以避免混淆。"
+  ],
+  "summary": "Round 5 文本修订已消除 Round 4 指出的主要内部不一致：§1 已拆分 L0 与 L2 shadow 前提，并显式列出非生产库/数据、JDK 17、实际运行 trial 机器/集群上的开关生效冒烟、低 RTT 风险接受；§7-14 定义了目标运行时与可操作冒烟判据，并将开关冒烟治理时点前移至 trial 启动前；§7-13 已把 ≤30s 回滚生效降级为未实测设计目标；状态行避免把 Round 4 前裁决写成终稿结论。判定数字与结论未变，未见新引入矛盾或夸大。剩余问题主要是摘要单独阅读时可能弱化治理字段未指定即不可执行的约束，以及 30s 设计目标与冒烟验收阈值并存造成的轻微误读风险，均不构成 REQUEST_CHANGES。",
+  "expert_id": "C",
+  "expert_role": "feasibility",
+  "model_used": "whalecloud/local-qwen3.8-27b",
+  "requested_model": "local-qwen3.8-27b",
+  "resolved_model": "qwen3.8-flash",
+  "round": 5,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

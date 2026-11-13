@@ -33,7 +33,7 @@ specification:
           criteria: "REQ-EX-01 四元组全等才命中；任一维（appName/fingerprint/rule/dbType）不等则不命中维持原处置"
           test_type: unit
         - id: AC-001-02
-          criteria: "REQ-EX-02 IN 列表元素个数/注释/大小写/空白经 parameterize 归一后同键命中"
+          criteria: "REQ-EX-02 IN 列表元素个数/大小写/空白经 parameterize 归一后同键命中；用户注释保留为指纹键的一部分（Druid 1.2.28 起参数化输出保留注释，OwnMarkerStripper 只剥自有 whaleAudit 标记），注释不同则键不同"
           test_type: unit
         - id: AC-001-03
           criteria: "REQ-EX-05 解析器分支：语法错/未知 ruleId/非法字段/缺必填/reviewBy 非法格式（2026-13-45 等）→ 抛异常带行号（fail-closed，绝不放行）"

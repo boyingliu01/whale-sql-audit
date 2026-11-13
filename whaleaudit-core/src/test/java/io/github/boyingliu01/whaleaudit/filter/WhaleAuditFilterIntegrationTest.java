@@ -172,6 +172,133 @@ class WhaleAuditFilterIntegrationTest {
         assertThat(h.metrics.getTotalEvaluations()).isEqualTo(0);
     }
 
+    // ---------- 场景 1b：Druid 版本下限告警的装配行为 ----------
+
+    @Test
+    void druidVersionWarningIsEmittedOnceOnReload() throws Exception {
+        Harness h = harness("ver-warn", null, "whale.audit.rule.WH001.level=error");
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            setDruidVersion(h.filter, "1.2.25");
+            h.filter.reload();
+            h.filter.reload();
+            assertThat(versionWarns(appender)).isEqualTo(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void druidVersionWarningIsSilentWhenAuditDisabled() throws Exception {
+        Harness h = harness("ver-off", null,
+                "whale.audit.enabled=false", "whale.audit.rule.WH001.level=error");
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            setDruidVersion(h.filter, "1.2.25");
+            h.filter.reload();
+            assertThat(versionWarns(appender)).isZero();
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    /** 启动时审计关闭、运行期通过热加载打开：下限告警必须补打且只打一次。 */
+    @Test
+    void druidVersionWarningAppearsWhenReloadEnablesAudit() throws Exception {
+        Harness h = harness("ver-enable", null,
+                "whale.audit.enabled=false", "whale.audit.rule.WH001.level=error");
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            setDruidVersion(h.filter, "1.2.25");
+            h.filter.reload();
+            assertThat(versionWarns(appender)).as("关闭态不告警").isZero();
+
+            writeConfig(h.configFile, "whale.audit.enabled=true", "whale.audit.rule.WH001.level=error");
+            h.filter.reload();
+            assertThat(versionWarns(appender)).as("热加载打开审计后补打").isEqualTo(1);
+
+            h.filter.reload();
+            assertThat(versionWarns(appender)).as("后续热加载不重复").isEqualTo(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    /** 字段默认值来源必须锁死为运行时 Druid 版本，来源被换掉时立刻失败。 */
+    @Test
+    void druidVersionDefaultsToRuntimeDruidVersion() throws Exception {
+        WhaleAuditFilter filter = new WhaleAuditFilter();
+        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
+        field.setAccessible(true);
+        assertThat(field.get(filter))
+                .isEqualTo(com.alibaba.druid.VERSION.getVersionNumber());
+    }
+
+    /** init 阶段（真正启动装配）也必须只告警一次，而不是只有热重载路径覆盖。 */
+    @Test
+    void druidVersionWarningIsEmittedOnceAtInit() throws Exception {
+        File configFile = tmpDir.resolve("whale-audit-ext-ver-init.properties").toFile();
+        writeConfig(configFile, "whale.audit.rule.WH001.level=error");
+        System.setProperty(RuleConfigLoader.SYS_PROP_CONFIG_PATH, configFile.getAbsolutePath());
+
+        Properties jdbc = new Properties();
+        jdbc.setProperty("whale.audit.dbtype", "mysql");
+        jdbc.setProperty("whale.audit.env", "test");
+        jdbc.setProperty("whale.audit.dataSourceId", "ver-init");
+
+        WhaleAuditFilter filter = new WhaleAuditFilter();
+        setDruidVersion(filter, "1.2.25");
+
+        DruidDataSource ds = new DruidDataSource();
+        dataSources.add(ds);
+        ds.setUrl(String.format(URL_TMPL, "ver_init"));
+        ds.setDriverClassName("org.h2.Driver");
+        ds.setUsername("sa");
+        ds.setPassword("");
+        ds.setConnectProperties(jdbc);
+        ds.setInitialSize(1);
+        ds.getProxyFilters().add(filter);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            ds.init();
+            assertThat(versionWarns(appender)).isEqualTo(1);
+            filter.reload();
+            assertThat(versionWarns(appender)).as("热重载不重复告警").isEqualTo(1);
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    private static void setDruidVersion(WhaleAuditFilter filter, String version) throws Exception {
+        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
+        field.setAccessible(true);
+        field.set(filter, version);
+    }
+
+    private static long versionWarns(ListAppender<ILoggingEvent> appender) {
+        long count = 0;
+        for (ILoggingEvent event : appender.list) {
+            if (event.getLevel() == Level.WARN
+                    && event.getFormattedMessage().contains("Druid >= 1.2.28")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     // ---------- 场景 2：warn 日志输出（结构化字段） ----------
 
     @Test
@@ -427,9 +554,10 @@ class WhaleAuditFilterIntegrationTest {
                 assertThat(e.getErrorCode()).isNotEqualTo(93001);
                 assertThat(e.getSQLState()).isNotEqualTo("WA001");
             }
-            // 未进入恢复（无顶层 RETURNING 可剥）→ parseRecovered 不增；Druid PG 不识 RETURNING → parseFail 增
+            // 未进入恢复（无顶层 RETURNING 可剥）→ parseRecovered 不增；
+            // Druid 1.2.28 起该形态可直接解析，parseFail 也不再增加
             assertThat(h.metrics.getParseRecoveredCount()).isEqualTo(recovered);
-            assertThat(h.metrics.getParseFailCount()).isGreaterThan(parseFails);
+            assertThat(h.metrics.getParseFailCount()).isEqualTo(parseFails);
         } finally {
             conn.close();
         }

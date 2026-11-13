@@ -14,10 +14,15 @@ import java.util.List;
  *
  * <p>每条方法对应一条 whaleAudit 规则，方法名后缀标注了预期的规则命中。
  * 这里不做任何抽象/封装，因为真实项目里的违规恰恰出现在这种直白的 SQL 拼接里。</p>
+ *
+ * <p><b>为什么不是 final 类</b>：PostgreSQL 方言的语料（{@link PgOrderDao}）继承本类，
+ * 只覆写方言真正不同的那两条用例——两套语料里其余 9 条的 SQL 逐字相同，
+ * 抄两遍 JDBC 样板既是复制粘贴门禁的靶子，也让「两次运行的差异只剩方言」这件事失真。</p>
  */
-final class OrderDao {
+class OrderDao {
 
-    private final DataSource dataSource;
+    /** 数据源：PG 方言子类覆写用例时复用同一份连接池。 */
+    protected final DataSource dataSource;
 
     OrderDao(DataSource dataSource) {
         this.dataSource = dataSource;

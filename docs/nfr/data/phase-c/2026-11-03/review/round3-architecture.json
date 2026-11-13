@@ -1,0 +1,24 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 8,
+  "critical_issues": [],
+  "major_concerns": [
+    "MC-01: reproducibleScope 是自由文本英文句子，summary.json 的下游消费者（若未来出现门禁脚本、聚合报表或 CI 断言）必须解析自然语言才能判断“是否 bit-for-bit 可复现”，建议补一个结构化布尔字段（如 source.rebuildReproducible=false）与文本并列，把否定性保证变成机器可判定的事实，而非依赖散文描述。",
+    "MC-02: 回归测试 test_dirty_artifact_is_bound_by_archived_source_patch 对 reproducibleScope 做子串断言（含 'not a bit-for-bit rebuild'），把测试语义绑死在措辞上；一旦为可读性改写该句子而不改语义，测试即假失败，反之改写措辞也可能掩盖真实语义漂移。建议断言改为结构化字段值（sourceBound 布尔 + rebuildReproducible 布尔），文本仅做存在性校验。"
+  ],
+  "minor_concerns": [
+    "MN-01: 字段命名族不一致——外层键叫 sourceBound 而同级描述字段仍叫 reproducibleScope（仍含 reproducible 词根），读者需要多一步推理才知道二者描述的是同一件事；若后续再演进，建议统一为 binding/source 词族（如 source.bindingScope）。",
+    "MN-02: 本次仅变更字段语义而 gitDirty=true 保持不变，sourceBound 与 gitDirty 的语义关系（脏工作区制品凭归档补丁完成绑定）目前只体现在测试名与报告散文里，schema 层缺少一句话说明二者不矛盾，新读者仍可能误读为“脏工作区却声称源码可复现”。",
+    "MN-03: summary.md 打印“源码绑定”行与 summary.json 的字段是两份需手工同步的真值来源，本次虽已同步，但缺少一条自动校验（如 golden 样例或 schema 校验）来防止后续单边修改导致文档与数据再次漂移。"
+  ],
+  "summary": "本轮变更精准命中了 FC-m03 / MC-05 的核心异议：删除含义过宽的 source.reproducible，替换为语义更窄的 source.sourceBound 加显式限定范围的 reproducibleScope，后者在字段值中直接写明 “artifact SHA identifies the exact jar, not a bit-for-bit rebuild”，使读者不会再从该字段推断出构建可逐位复现。该变更未触碰任何测量数字、预算判定、证据 SHA 与 D-07 结论，范围可控且可回归验证（pytest 13 passed）。以“内部评审用、不对外引用”为前提，Round 2 的 APPROVED 继续成立，无新的阻断性问题。残留意见集中在字段可机读性与断言脆弱性两方面，属演进性改进，不构成本轮阻断。",
+  "expert_id": "A",
+  "expert_role": "architecture",
+  "model_used": "whalecloud/local-deepseek-v4-flash",
+  "requested_model": "local-deepseek-v4-flash",
+  "resolved_model": "deepseek-v4-1-flash-261017",
+  "channel": "external",
+  "round": 3,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

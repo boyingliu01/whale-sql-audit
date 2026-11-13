@@ -1,0 +1,11 @@
+commit=b446338b64ae95c708ace17b482edd58ba69d030
+gitDirty=true
+jarSha256=f5e20c5d304efc0381c4572f265ea0b657c689a4c9038fd95a04f7285989d906
+image=docker.m.daocloud.io/library/eclipse-temurin:17-jre
+imageDigest=docker.m.daocloud.io/library/eclipse-temurin@sha256:4faa9eaf440514dd4f7ef71fecb92526e13679aea039bed5d2fc98e885c60dee
+hostKernel=Linux 6.18.33.1-microsoft-standard-WSL2 x86_64 GNU/Linux
+cpu=12th Gen Intel(R) Core(TM) i5-12400
+cpus=8
+memory=12542660608
+jvmFlags=-Xms1g -Xmx1g -XX:+AlwaysPreTouch
+capturedAt=2026-11-02T13:03:08Z

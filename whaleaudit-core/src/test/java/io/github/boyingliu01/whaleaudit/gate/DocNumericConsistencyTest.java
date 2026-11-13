@@ -90,6 +90,7 @@ class DocNumericConsistencyTest {
         ALLOWED_NOT_PROJECT_VERSION.add("1.7.36");   // SLF4J
         ALLOWED_NOT_PROJECT_VERSION.add("3.12.0");   // commons-lang3
         ALLOWED_NOT_PROJECT_VERSION.add("2.7.18");   // Spring Boot
+        ALLOWED_NOT_PROJECT_VERSION.add("0.8.12");   // JaCoCo（README 记录其在非 ASCII 路径下的静默失败行为）
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.4");    // 历史版本引用（"关闭 corroborate 后与 v0.3.4 一致"）
         ALLOWED_NOT_PROJECT_VERSION.add("0.1.0");    // 历史版本引用
         ALLOWED_NOT_PROJECT_VERSION.add("0.4.0");    // 历史版本引用（"0.4 新增能力"）
@@ -97,6 +98,8 @@ class DocNumericConsistencyTest {
         ALLOWED_NOT_PROJECT_VERSION.add("0.4.2");    // 历史版本引用
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.1");    // 历史版本引用
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.3");    // 历史版本引用
+        ALLOWED_NOT_PROJECT_VERSION.add("0.8.2");    // 历史版本引用（Phase B 测量版本，0.8.3.0 归档）
+        ALLOWED_NOT_PROJECT_VERSION.add("0.8.3");    // 历史版本引用（Phase B 汇总复现测试随 0.8.3 归档）
         // 「从 0.2.x 升级到 0.3.0（BREAKING：包名/坐标中性化）」——升级说明里的目的版本
         ALLOWED_NOT_PROJECT_VERSION.add("0.3.0");
     }

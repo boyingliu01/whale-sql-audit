@@ -4,20 +4,36 @@ import com.alibaba.druid.DbType;
 import io.github.boyingliu01.whaleaudit.api.MarkingMetricsSink;
 import com.alibaba.druid.sql.SQLUtils;
 import com.alibaba.druid.sql.ast.SQLStatement;
+import com.alibaba.druid.sql.ast.statement.SQLSelect;
 import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
+import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
+import io.github.boyingliu01.whaleaudit.sql.SqlTailAnchor;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * SQL 染色：把归因信息以注释形式追加到 SQL 末尾，让数据库侧的慢日志也能认领这条 SQL。
+ * SQL 染色：把归因信息以注释形式追加到 SQL，让数据库侧的慢日志也能认领这条 SQL。
+ *
+ * <p><b>标记插在哪</b>：PostgreSQL 走锚点规则（尾分号之前 / 尾部注释之前 / 末尾），
+ * 规则见 {@link SqlTailAnchor}。直接拼末尾会在「SQL 以行注释收尾」时让标记被行注释吞掉
+ * ——染了等于没染。</p>
+ *
+ * <p><b>为什么锚点只对 PostgreSQL 生效</b>：锚点会改变发往数据库的 SQL 文本。
+ * MySQL/MariaDB 是既有部署方，它们的染色文本必须逐字不变（INV-1），
+ * 因此这两个方言保持 0.6.x 的「追加到末尾」语义不变；
+ * 把 MySQL 切到锚点是一次独立的行为变更，需要单独评审与放行，
+ * 不能夹带在「PG 一等公民」这次发布里。方言门见 {@link #usesAnchoredSemantics(DbType)}。</p>
  *
  * <p><b>要不要染色的判断依据</b>：
  * <ul>
  *   <li>它<b>只是注释</b>。实测（Druid 1.2.25）在 mysql / oracle / postgresql 三个方言下，
- *       追加注释后参数化指纹不变；H2 上 Statement 与 PreparedStatement 两条路径均能正常执行。</li>
+ *       追加注释后参数化指纹不变；H2 上 Statement 与 PreparedStatement 两条路径均能正常执行。
+ *       1.2.28 起 PG/Oracle 的参数化输出会保留注释，指纹不变由
+ *       {@code SqlParser.normalizeForDialect} 剥离本工具标记来保证（见 {@code OwnMarkerStripper}）。</li>
  *   <li>但它<b>改写了业务 SQL</b>。一旦目标库不接受该注释形态（方言差异、特殊语法），
  *       就是生产事故。所以 {@code marking.enabled} <b>默认关闭</b>，
  *       归因（只写日志）与染色（改 SQL）是两个独立开关。</li>
@@ -37,6 +53,9 @@ public final class SqlMarking {
     /** 本工具注入的注释前缀。幂等判断与外部识别都依赖它。 */
     private static final String MARKER_PREFIX = "/* whaleAudit: ";
 
+    /** 标记前缀中的标签部分（幂等判定按它定位内容起点）。 */
+    private static final String MARKER_LABEL = "whaleAudit:";
+
     /** 注释后缀 */
     private static final String MARKER_SUFFIX = " */";
 
@@ -48,13 +67,24 @@ public final class SqlMarking {
             Collections.unmodifiableList(Collections.singletonList(DbType.mysql));
 
     /**
-     * 幂等检测：末尾是否已经是本工具注入的注释。
+     * 幂等检测用的标记注释形态。
      *
-     * <p>用严格的「行尾锚定 + 只允许注释内有非 {@code *} 字符」的正则，而不是 {@code contains}，
-     * 因为业务 SQL 自己可能恰好包含同样文本；只有出现在<b>末尾</b>才算已染色。
-     * 必须容忍注释前后有空白（含换行），否则带尾随空白的 SQL 会被重复染色。
+     * <p>用严格的「只允许注释内有非 {@code *} 字符」的正则，而不是 {@code contains}，
+     * 因为业务 SQL 自己可能恰好包含同样文本。是否算「已染色」由
+     * {@link #isAlreadyMarked} 另行判定——它既要确认标记后面没有别的代码，
+     * 也要确认注释内容形如本工具注入的归因文本（见 {@link #isOwnMarkerText}）。</p>
      */
-    private static final Pattern ALREADY_MARKED =
+    private static final Pattern MARKER_COMMENT =
+            Pattern.compile("/\\*\\s*whaleAudit:\\s*[^*]*\\*/");
+
+    /**
+     * 既有方言的幂等判定：标记必须位于<b>文本末尾</b>（其后只允许空白）。
+     *
+     * <p>这是 0.6.x 的原判定：染色总是把标记追加到末尾，因此「末尾是标记」就等价于
+     * 「已染色」。MySQL/MariaDB 保持这条判定（逐字不变），PostgreSQL 走锚点语义，
+     * 标记可能落在尾分号或尾部注释之前，需要另一套判定。</p>
+     */
+    private static final Pattern LEGACY_ALREADY_MARKED =
             Pattern.compile("(?s)/\\*\\s*whaleAudit:\\s*[^*]*\\*/\\s*$");
 
     /**
@@ -133,7 +163,10 @@ public final class SqlMarking {
             if (skip == null) {
                 String text = attribution.asTextTruncatedTo(maxLength);
                 metrics.onMarked();
-                return sql + MARKER_PREFIX + text + MARKER_SUFFIX;
+                String marker = MARKER_PREFIX + text + MARKER_SUFFIX;
+                return usesAnchoredSemantics(dbType)
+                        ? insertMarker(sql, marker)
+                        : sql + marker;
             }
             report(skip);
             return sql;
@@ -191,7 +224,7 @@ public final class SqlMarking {
         if (!isDialectAllowed(dbType)) {
             return SkipReason.DIALECT;
         }
-        if (isAlreadyMarked(sql)) {
+        if (isAlreadyMarked(sql, dbType)) {
             return SkipReason.ALREADY_MARKED;
         }
         return null;
@@ -250,8 +283,93 @@ public final class SqlMarking {
         return dbType != null && dialects.contains(dbType);
     }
 
-    private boolean isAlreadyMarked(String sql) {
-        return ALREADY_MARKED.matcher(sql).find();
+    /**
+     * 该方言是否走「锚点标记 + 严格幂等 + 数据修改 CTE 判定」的新染色语义。
+     *
+     * <p>只有 PostgreSQL 走新语义。这三项都会改变既有方言的观测结果：
+     * 标记落点（发往数据库的 SQL 文本）、幂等判定（是否重复染色）、
+     * CTE 判定（带写 CTE 的语句是否被当作只读查询）。INV-1 要求既有方言
+     * （MySQL/MariaDB）的行为与 SQL 文本逐字不变，因此新语义必须以方言为门。</p>
+     *
+     * @param dbType 方言
+     * @return true=走锚点语义
+     */
+    private static boolean usesAnchoredSemantics(DbType dbType) {
+        return dbType == DbType.postgresql;
+    }
+
+    /**
+     * 把标记插到锚点位置：尾分号之前 / 尾部注释之前 / 末尾。
+     *
+     * <p>不能简单地拼在末尾：SQL 以行注释收尾时，末尾拼接的标记会被行注释吞掉，
+     * 数据库侧看不到归因；SQL 以分号收尾时，标记落在分号之后也不再属于这条语句。
+     * 锚点规则见 {@link SqlTailAnchor}。</p>
+     */
+    private static String insertMarker(String sql, String marker) {
+        int at = SqlTailAnchor.anchorIndex(sql);
+        return sql.substring(0, at) + marker + sql.substring(at);
+    }
+
+    /**
+     * 幂等检测：SQL 里是否已经有本工具注入的标记。
+     *
+     * <p>方言语义不同：</p>
+     * <ul>
+     *   <li>MySQL/MariaDB：标记总是追加在末尾，故「末尾是标记」即已染色
+     *       （0.6.x 的原判定，逐字保留）；</li>
+     *   <li>PostgreSQL：锚点规则下标记可能落在尾分号或尾部注释之前，
+     *       其后还跟着这些装饰。因此取<b>最后一处</b>标记，并要求其后只剩装饰、没有代码。
+     *       取最后一处而非第一处，是为了让「业务 SQL 自带同名注释 + 我们又染了一次」
+     *       这种形态被正确识别为已染色。</li>
+     * </ul>
+     *
+     * @param sql    原始 SQL
+     * @param dbType 方言
+     * @return true=已染色
+     */
+    private boolean isAlreadyMarked(String sql, DbType dbType) {
+        if (!usesAnchoredSemantics(dbType)) {
+            return LEGACY_ALREADY_MARKED.matcher(sql).find();
+        }
+        Matcher matcher = MARKER_COMMENT.matcher(sql);
+        int markerEnd = -1;
+        while (matcher.find()) {
+            if (isOwnMarkerText(matcher.group())) {
+                markerEnd = matcher.end();
+            }
+        }
+        if (markerEnd < 0) {
+            return false;
+        }
+        return SqlTailAnchor.isTailOnly(sql, markerEnd);
+    }
+
+    /**
+     * 标记注释的内容是否形如本工具注入的归因文本（{@code 类名#方法名}）。
+     *
+     * <p><b>为什么按内容形态收紧</b>：本工具注入的标记内容恒为 {@code 类名#方法名}
+     * （注入前经 {@link #SAFE_TEXT} 校验，故必然匹配）；而业务 SQL 完全可能自带
+     * 以 {@code whaleAudit:} 开头的同名注释——只看「有没有这个前缀的注释」，
+     * 业务注释会被误判成「已染色」，该条语句就<b>丢掉归因</b>（慢日志里看不到归属）。
+     * 按内容形态收紧后，业务注释不再顶替我们的标记，而我们的标记始终能被认出来。</p>
+     *
+     * <p>残余风险：业务注释若恰好也写成 {@code whaleAudit: 类名#方法名} 形态，
+     * 与本工具的标记无法区分。这是「命名空间前缀」方案的固有代价，
+     * 换来的是标记内容恒定（不引入高熵值、不破坏预编译缓存）。</p>
+     *
+     * @param comment 整段标记注释文本
+     * @return true=内容形态与本工具注入的一致
+     */
+    private static boolean isOwnMarkerText(String comment) {
+        int at = comment.indexOf(MARKER_LABEL);
+        if (at < 0) {
+            return false;
+        }
+        String content = comment.substring(at + MARKER_LABEL.length()).trim();
+        if (content.endsWith(MARKER_SUFFIX)) {
+            content = content.substring(0, content.length() - MARKER_SUFFIX.length()).trim();
+        }
+        return SAFE_TEXT.matcher(content).matches();
     }
 
     /**
@@ -300,6 +418,11 @@ public final class SqlMarking {
      * </ul>
      * AST 判定关心的是「这条语句的语义类别」，与实际写法无关。
      *
+     * <p>另需排除<b>数据修改 CTE</b>：PG 的 {@code WITH x AS (DELETE FROM t) SELECT ...}
+     * 顶层类型是 SELECT，但这条语句会写数据；只按顶层类型判定会把它当成只读查询，
+     * 在「只染色 SELECT」的策略下反而放行了写语句。该判定只对 PG 生效：
+     * MySQL/MariaDB 语法本就不含「CTE 里写 DML」，而把它们的行为改掉会违反 INV-1。</p>
+     *
      * <p>解析失败时返回 {@code false}（不染色）——解析不了就无法保证安全，保守跳过。
      */
     private boolean isSelect(String sql, DbType dbType) {
@@ -309,11 +432,39 @@ public final class SqlMarking {
                 // 多语句或空：不做染色，避免只给其中一条加注释造成语义不一致
                 return false;
             }
-            return statements.get(0) instanceof SQLSelectStatement;
+            SQLStatement root = statements.get(0);
+            if (!(root instanceof SQLSelectStatement)) {
+                return false;
+            }
+            return !usesAnchoredSemantics(dbType)
+                    || !hasDataModifyingCte((SQLSelectStatement) root);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 染色绝不因内部异常改变业务 SQL
             // 解析失败 → 不染色（fail-open 的保守方向：宁可不染，不可染错）
             return false;
         }
+    }
+
+    /**
+     * WITH 子句里是否含数据修改 CTE（{@code WITH x AS (DELETE|UPDATE|INSERT ...) ...}）。
+     *
+     * <p>Druid 把这类 CTE 的 DML 挂在 {@code Entry.getReturningStatement()} 上，
+     * 普通 CTE 则是 {@code Entry.getSubQuery()} 非空、{@code returningStatement} 为 null。</p>
+     */
+    private static boolean hasDataModifyingCte(SQLSelectStatement statement) {
+        SQLSelect select = statement.getSelect();
+        if (select == null) {
+            return false;
+        }
+        SQLWithSubqueryClause with = select.getWithSubQuery();
+        if (with == null) {
+            return false;
+        }
+        for (SQLWithSubqueryClause.Entry entry : with.getEntries()) {
+            if (entry.getReturningStatement() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ---- 供测试与调用方查询的只读属性 ----

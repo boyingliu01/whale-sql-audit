@@ -1,0 +1,23 @@
+{
+  "verdict": "APPROVED",
+  "confidence": 8,
+  "critical_issues": [],
+  "major_concerns": [],
+  "minor_concerns": [
+    "MC-01: source-snapshot.patch 由 git diff HEAD 生成，默认不覆盖未跟踪源码文件；建议在 summary.json 或报告归档中补充 git status --porcelain 证据，确认无未跟踪源码，否则脏工作区绑定仍可能不完整。",
+    "MC-02: summary.json 同时保留 allPassed=true 与 status=PASS_WITH_DEFECT，旧消费者若只读 allPassed 仍可能误读；建议在 schema 文档中标注 allPassed 为兼容字段并推荐消费 status/openDefects/allClean。",
+    "MC-03: D-07 的“回退”目前主要是修复方向，缺少可执行的触发条件与止损动作；建议在决策卡中明确出现 fail-open WARN 后是升级、限流、禁用相关 SQL 还是回退接入版本。",
+    "MC-04: PASS_WITH_DEFECT 是 status 枚举扩展，报告未说明 schema 版本与下游消费者兼容策略；建议在 summary.json 增加 schemaVersion 或在报告 §4 列出消费方检查清单。",
+    "MC-05: 复现步骤要求重建制品并核对 SHA-256，但未证明 Maven 构建可 bit-for-bit 复现；建议注明该 SHA 仅标识归档制品，或补充可复现构建配置/时间戳固定说明。"
+  ],
+  "summary": "以内部评审且不对外引用为前提，v0.2 可批准。Round 1 五主题：1) 脏工作区→commit+patch 绑定并 git apply --check、SHA 回归锁定，resolved（建议补充无 untracked 的显式证据）；2) D-06 同源探针 A/B 已证明修复前后泄漏面差异，resolved（生产日志管道端到端仍为边界，已披露）；3) PASS_WITH_DEFECT + openDefects + cleanPassed/degraded/allClean 已机器可读地消除“32/32=全干净”误导，resolved；4) D-07 试用准入、告警、合规证据禁用已明确，但运行期回退仍只有修复方向，partially，不阻断因 D-07 明示开放且不请求豁免；5) --out 临时目录 + diff -r 避免覆盖归档，resolved。仍开放 D-04/D-07、未执行项与未发布状态均已披露，不作为本轮阻断。",
+  "expert_id": "A",
+  "expert_role": "architecture",
+  "model_used": "whalecloud/local-deepseek-v4-flash",
+  "requested_model": "local-deepseek-v4-flash",
+  "resolved_model": "deepseek-v4-1-flash-261017",
+  "channel": "external",
+  "round": 2,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}

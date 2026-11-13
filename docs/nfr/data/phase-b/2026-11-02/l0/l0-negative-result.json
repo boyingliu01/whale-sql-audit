@@ -1,0 +1,15 @@
+{
+  "gate": "L0",
+  "version": 1,
+  "projectRoot": "/d/projects/SQL审计工具/scripts/release-gate/fixtures/consumer-app",
+  "generatedAt": "2026-11-02T14:59:20Z",
+  "overall": "FAIL",
+  "checks": [
+    {"id": "L0-DEP-TREE", "status": "FAIL", "detail": "依赖树含组件：\\- io.github.boyingliu01:whaleaudit-core:jar:0.8.2:compile"},
+    {"id": "L0-ARTIFACT", "status": "FAIL", "detail": "制品 /d/projects/SQL审计工具/docs/nfr/data/phase-b/2026-11-02/l0/dev/gate-app.jar 含组件条目：io/github/boyingliu01/whaleaudit/"},
+    {"id": "L0-FILTERS", "status": "FAIL", "detail": "生效 filters 含组件：druid.filters=whaleAudit"},
+    {"id": "L0-STARTUP-LOG", "status": "FAIL", "detail": "启动日志出现组件痕迹：[gate-app] started pid=17044 effective filters=whaleAudit classes=WhaleAuditFilter"},
+    {"id": "L0-RUNTIME", "status": "FAIL", "detail": "线程转储出现组件线程/栈帧：\"whale-audit-scheduler\" daemon=true state=TIMED_WAITING"},
+    {"id": "L0-SBOM", "status": "FAIL", "detail": "prod SBOM 含组件"}
+  ]
+}

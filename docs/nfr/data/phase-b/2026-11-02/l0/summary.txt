@@ -1,0 +1,4 @@
+positiveExit=0
+negativeExit=1
+selftestExit=0
+recordedAt=2026-11-02T14:59:44Z

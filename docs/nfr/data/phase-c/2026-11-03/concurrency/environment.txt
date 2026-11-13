@@ -1,0 +1,28 @@
+--- group 2026-11-03T16:00:43Z ---
+jar=whaleaudit-bench/target/whaleaudit-bench.jar
+jar_sha256=3751f00c136e4e885bf826f3ad1bd2fb668216642efadcd588d5b195f0ae5514
+java=openjdk version "1.8.0_504"
+threads=1 8 32 64 128
+duration=30 warmup=10 seed=20261103
+dbs=mysql modes=baseline
+--- group 2026-11-03T16:04:13Z ---
+jar=whaleaudit-bench/target/whaleaudit-bench.jar
+jar_sha256=3751f00c136e4e885bf826f3ad1bd2fb668216642efadcd588d5b195f0ae5514
+java=openjdk version "1.8.0_504"
+threads=1 8 32 64 128
+duration=30 warmup=10 seed=20261103
+dbs=mysql modes=l2
+--- group 2026-11-03T16:07:44Z ---
+jar=whaleaudit-bench/target/whaleaudit-bench.jar
+jar_sha256=3751f00c136e4e885bf826f3ad1bd2fb668216642efadcd588d5b195f0ae5514
+java=openjdk version "1.8.0_504"
+threads=1 8 32 64 128
+duration=30 warmup=10 seed=20261103
+dbs=postgresql modes=baseline
+--- group 2026-11-03T16:11:16Z ---
+jar=whaleaudit-bench/target/whaleaudit-bench.jar
+jar_sha256=3751f00c136e4e885bf826f3ad1bd2fb668216642efadcd588d5b195f0ae5514
+java=openjdk version "1.8.0_504"
+threads=1 8 32 64 128
+duration=30 warmup=10 seed=20261103
+dbs=postgresql modes=l2

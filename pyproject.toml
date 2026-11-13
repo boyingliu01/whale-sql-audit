@@ -1,0 +1,12 @@
+# 本仓库是 Java 项目；这里的 Python 配置只为证据工具服务：
+# docs/nfr/data/**/analyze-phase-b.py、analyze-phase-c.py（汇总生成器）与它们的可复现性测试。
+# 不声明 testpaths 时，从仓库根跑的 pytest 会递归进 node_modules 与各构建产物目录。
+[tool.pytest.ini_options]
+testpaths = ["docs"]
+
+# 门禁（xp-gate Gate 5）按这两项决定覆盖率的分母与阈值，不再用全仓 `--cov=.`。
+[tool.coverage.run]
+source = ["docs"]
+
+[tool.coverage.report]
+fail_under = 80

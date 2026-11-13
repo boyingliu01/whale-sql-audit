@@ -1,0 +1,32 @@
+{
+  "verdict": "REQUEST_CHANGES",
+  "confidence": 8,
+  "critical_issues": [
+    "CI-01: 证据制品来自 gitDirty 工作区（commit 17eb376 加未提交改动），报告未归档 diff/patch 或源码快照，仅凭 commit 与构建命令无法重建 SHA-256 36c874e82eae82fc7376fb2a4a287d8fcc20f015d585ccf99e8c6a69464baf5a，因此 10 个探针的同源性和结论不可独立复算。",
+    "CI-02: D-06 的修复前失败态未归档（报告自述中间 JSON 已被最终同源制品覆盖），当前只有修复后探针与单测描述，无法形成“修复前可复现漏洞→修复后 0 命中”的完整安全证据链；作为安全日志修复结论，证据不足。"
+  ],
+  "major_concerns": [
+    "MC-01: nfr-budgets.yaml v0.7 未随评审包提供，SEC-DOS 的 bounded 语义、A-EXPLAIN-POOL ≤10%、SEC-CVE 0 条等阈值与判定口径无法独立核验。",
+    "MC-02: 评审包只含报告与 summary.json，未附 10 个原始探针 JSON 和 analyze-phase-c.py；per-case 数字（日志样本、JMX 属性、DoS 内部异常次数）只能做报告-汇总对照，不能做原始证据复算。",
+    "MC-03: summary.json 的 cases.allPassed=true 与 SEC-DOS.auditInternalErrors=12 并存，long-or 在每次执行都触发审计内部异常却仍计入“32/32 通过”；自动消费方可能误读为干净通过，应增加 degraded/defect 状态或单独 gate。",
+    "MC-04: D-07 的严重性论证只强调业务 fail-open 与日志放大，未充分建模“攻击者用超长 OR 链使审计解析稳定失败，从而规避审计覆盖”的安全影响；在任何生产审计开启前应作为审计规避风险单独评审，而不只是 R14 容量项。",
+    "MC-05: D-06 声称补了 6 个回归单测，但报告给出的构建命令使用 -DskipTests，且未附 Java 单测执行命令/日志；单测通过无法从报告复算。",
+    "MC-06: commons-lang3 从 3.12.0 升级到 3.18.0 属于运行时依赖变更，报告只展示 CVE 复扫与局部探针，未附全量回归/兼容性验证记录，SEC-CVE 的 PASS 不能代表升级无行为回归。"
+  ],
+  "minor_concerns": [
+    "MI-01: summary.json 的 artifacts.sha256 只保留唯一哈希，未列出 10 个证据文件的文件名-哈希清单，建议补 manifest 以便逐文件核验同源性。",
+    "MI-02: 报告标题与摘要中的“32/32 用例通过”容易压过 D-07 的缺陷披露，建议改为“32/32 断言通过，其中 long-or 伴审计内部异常”或分列 clean pass / degraded。",
+    "MI-03: 报告已声明不覆盖生产日志管道、多副本、并发、72h 浸泡、K8s、p99，但应把“不适用”与“已覆盖”在判定表中做成机器可读字段，避免下游误用。",
+    "MI-04: SEC-JMX 仅给 beans/attributes/offenders 汇总，未给每库每 MBean 的断言明细；对安全属性建议保留可审计的逐项证据。"
+  ],
+  "summary": "报告整体透明，报告数字与 summary.json 在主要判定项上基本自洽，且明确没有越权关闭 R14/R15，L0/研发测试试用边界也写得清楚。但证据可复现性和修复证据链仍不足以批准：证据制品来自 gitDirty 工作区且未归档 patch，D-06 修复前失败态未留档，预算源文件与原始探针未随评审包提供，summary 的 allPassed=true 还会掩盖 long-or 的审计内部异常。建议补齐证据链、明确 degraded 状态并完成 D-07 的安全影响评审后再审。",
+  "expert_id": "A",
+  "expert_role": "architecture",
+  "model_used": "whalecloud/local-deepseek-v4-flash",
+  "requested_model": "local-deepseek-v4-flash",
+  "resolved_model": "deepseek-v4-1-flash-261017",
+  "channel": "external",
+  "round": 1,
+  "mode": "design",
+  "result_type": "delphi_expert_result"
+}
