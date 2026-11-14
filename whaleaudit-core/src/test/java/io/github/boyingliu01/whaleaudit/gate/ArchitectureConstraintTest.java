@@ -11,7 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -233,6 +235,92 @@ class ArchitectureConstraintTest {
         }
     }
 
+    /**
+     * @test REQ-M0L-01
+     * @covers AC-M0L-01-1
+     * @covers AC-M0L-01-2
+     * @covers AC-M0L-01-3
+     * @covers AC-M0L-01-4
+     * @covers AC-M0L-01-5
+     * @covers AC-M0L-01-7
+     * @covers AC-M0L-01-8
+     * @intent 断言任意两层 paths 不覆盖同一探针（真实主源码文件∪派生探针），堵「宽 glob 排序在前静默重新归层到更宽松白名单」的提权路径
+     */
+    @Test
+    @DisplayName("REQ-M0L-01 层 paths 两两不相交")
+    void m0lReq01LayerPathsArePairwiseDisjoint() throws IOException {
+        ArchitectureDeclaration decl = ArchitectureDeclaration.load(ARCHITECTURE_YAML);
+        List<Path> realFiles = listMainJavaFiles();
+        assertTrue(!realFiles.isEmpty(), "未发现任何主源码文件，门禁无法生效（fail-closed）");
+        assertLayerNamesUnique(decl);
+        assertPathsNonEmptyAndWellFormed(decl);
+
+        Set<String> realPaths = new LinkedHashSet<>();
+        for (Path f : realFiles) {
+            realPaths.add(relativeUnixPath(f).replace('\\', '/'));
+        }
+        Set<String> allPaths = new LinkedHashSet<>(realPaths);
+        allPaths.addAll(deriveProbes(decl));
+
+        List<Overlap> overlaps = findOverlaps(decl, allPaths);
+        if (!overlaps.isEmpty()) {
+            fail(formatOverlaps(overlaps, realPaths));
+        }
+    }
+
+    /**
+     * @test REQ-M0L-01
+     * @covers AC-M0L-01-1
+     * @covers AC-M0L-01-3
+     * @covers AC-M0L-01-5
+     * @covers AC-M0L-01-6
+     * @covers AC-M0L-01-8
+     * @intent 内存合成重叠声明证明门禁真能抓到（宽 glob 排序在前、包根 glob、精确 vs glob、精确 vs 精确、>20 截断 N 精确、形态 fail-closed、层名重复），cache 同层多路径判合法不误报
+     */
+    @Test
+    @DisplayName("REQ-M0L-01 合成负例：重叠 paths 必须被检出")
+    void m0lReq01SyntheticOverlappingPathsAreRejected() {
+        String base = "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/";
+
+        // 场景 1+2：宽 glob（包根 /**）排序在 filter 之前 → filter 探针被双命中（静默提权路径）
+        LayerSpec wide = new LayerSpec("wide",
+                Collections.singletonList(base + "**"), Collections.emptyList());
+        LayerSpec filter = new LayerSpec("filter",
+                Collections.singletonList(base + "filter/**"), Collections.emptyList());
+        assertOverlapDetected(syntheticDecl(wide, filter), "filter", "wide");
+
+        // 场景 3：cache 同层双路径（cache/** + fingerprint/**）合法，不得误报为相交
+        LayerSpec cache = new LayerSpec("cache",
+                Arrays.asList(base + "cache/**", base + "fingerprint/**"), Collections.emptyList());
+        assertNoOverlap(syntheticDecl(cache));
+
+        // 场景 4：精确文件 vs glob 前缀重叠
+        LayerSpec exact = new LayerSpec("exact",
+                Collections.singletonList(base + "rules/Whale001NoWhereUpdateDelete.java"), Collections.emptyList());
+        LayerSpec rules = new LayerSpec("rules",
+                Collections.singletonList(base + "rules/**"), Collections.emptyList());
+        assertOverlapDetected(syntheticDecl(exact, rules), "exact", "rules");
+
+        // 场景 5：精确 vs 精确（两层同指一文件）
+        LayerSpec exact2 = new LayerSpec("exact2",
+                Collections.singletonList(base + "rules/Whale001NoWhereUpdateDelete.java"), Collections.emptyList());
+        assertOverlapDetected(syntheticDecl(exact, exact2), "exact", "exact2");
+
+        // 场景 6：>20 对冲突截断，「另有 N 条」N 精确
+        assertTruncationExactN(base);
+
+        // 场景 7：不支持的 glob 形态 fail-closed（单星 / 中段 **）
+        assertFormFailClosed(base + "rules/*");
+        assertFormFailClosed(base + "r**les/**");
+
+        // 场景 8：层名重复 fail-closed（防 Set 去重把同名两层合并为 1 而漏报跨层重叠）
+        LayerSpec dup1 = new LayerSpec("rules",
+                Collections.singletonList(base + "rules/**"), Collections.emptyList());
+        LayerSpec dup2 = new LayerSpec("rules",
+                Collections.singletonList(base + "cache/**"), Collections.emptyList());
+        assertDuplicateLayerNameRejected(syntheticDecl(dup1, dup2));
+    }
+
     // ---------- 扫描与判定 ----------
 
     /** 扫描主源码，收集全部越层依赖。 */
@@ -339,6 +427,226 @@ class ArchitectureConstraintTest {
         return path.equals(moduleRelative);
     }
 
+    // ---------- D1：层 paths 两两不相交（REQ-M0L-01，纯增量，复用 globMatches/matchesAnyPath） ----------
+
+    /** 命中给定路径的全部层名（去重；cache 同层多路径只产一个层名）。复用 matchesAnyPath，不新写 glob 语义。 */
+    private static Set<String> matchingLayerNames(ArchitectureDeclaration decl, String path) {
+        Set<String> names = new LinkedHashSet<>();
+        String normalized = path.replace('\\', '/');
+        for (LayerSpec spec : decl.layers()) {
+            if (matchesAnyPath(spec, normalized)) {
+                names.add(spec.name());
+            }
+        }
+        return names;
+    }
+
+    /**
+     * 由一条声明 path 派生一个合成探针（纯字符串，不做磁盘 IO）。与 globMatches 同构：
+     * 尾部 /** → dir/M0LProbe.java（根 /** → M0LProbe.java）；精确 .java → 原样。
+     * 先校验形态，不支持的形态（单星 / 中段 ** / 无 /** 目录）fail-closed。
+     */
+    private static String probeForPath(String raw) {
+        String p = raw.replace('\\', '/');
+        String moduleRelative = p.startsWith("whaleaudit-core/")
+                ? p.substring("whaleaudit-core/".length()) : p;
+        validatePathForm(moduleRelative, raw);
+        if (moduleRelative.endsWith("/**")) {
+            String dir = moduleRelative.substring(0, moduleRelative.length() - 3);
+            return dir.isEmpty() ? "M0LProbe.java" : dir + "/M0LProbe.java";
+        }
+        return moduleRelative;
+    }
+
+    /** 形态校验：只支持｛尾部 /**（stem 无 *）、精确 .java（无 *）｝；其余 fail-closed 点名该 path。 */
+    private static void validatePathForm(String moduleRelative, String raw) {
+        boolean trailingGlob = moduleRelative.endsWith("/**");
+        String stem = trailingGlob
+                ? moduleRelative.substring(0, moduleRelative.length() - 3) : moduleRelative;
+        boolean exactFile = !trailingGlob && moduleRelative.endsWith(".java");
+        boolean supported = (trailingGlob || exactFile) && !stem.contains("*");
+        if (!supported) {
+            throw new AssertionError("不支持的 glob 形态: '" + raw + "'（moduleRelative='" + moduleRelative
+                    + "'）。本门禁探针派生只支持尾部 /** 或精确 .java 文件；"
+                    + "请收窄为 /** 或精确 .java，或扩展门禁探针派生契约（不要静默跳过）。");
+        }
+    }
+
+    /** 每条声明 path 派生一个探针，汇成集合（与真实文件并集后做不相交判定）。 */
+    private static Set<String> deriveProbes(ArchitectureDeclaration decl) {
+        Set<String> probes = new LinkedHashSet<>();
+        for (LayerSpec spec : decl.layers()) {
+            for (String raw : spec.paths()) {
+                probes.add(probeForPath(raw));
+            }
+        }
+        return probes;
+    }
+
+    /** 对每个路径求命中层名集合，≥2 个不同层名即记所有层对（layerA&lt;layerB 字典序）。 */
+    private static List<Overlap> findOverlaps(ArchitectureDeclaration decl, Set<String> paths) {
+        List<Overlap> overlaps = new ArrayList<>();
+        for (String path : paths) {
+            Set<String> names = matchingLayerNames(decl, path);
+            if (names.size() >= 2) {
+                for (String[] pair : pairsOf(names)) {
+                    overlaps.add(new Overlap(pair[0], pair[1], path));
+                }
+            }
+        }
+        overlaps.sort(Comparator.comparing((Overlap o) -> o.layerA)
+                .thenComparing(o -> o.layerB)
+                .thenComparing(o -> o.path));
+        return overlaps;
+    }
+
+    /** 一组层名（≥2）的全部两两配对，按字典序排序。 */
+    private static List<String[]> pairsOf(Set<String> names) {
+        List<String> sorted = new ArrayList<>(names);
+        Collections.sort(sorted);
+        List<String[]> pairs = new ArrayList<>();
+        for (int i = 0; i < sorted.size(); i++) {
+            for (int j = i + 1; j < sorted.size(); j++) {
+                pairs.add(new String[]{sorted.get(i), sorted.get(j)});
+            }
+        }
+        return pairs;
+    }
+
+    /** 层名唯一校验：重复层名会被 Set 去重合并为 1 而漏报跨层重叠，故 fail-closed。 */
+    private static void assertLayerNamesUnique(ArchitectureDeclaration decl) {
+        List<String> names = new ArrayList<>();
+        for (LayerSpec spec : decl.layers()) {
+            names.add(spec.name());
+        }
+        if (new LinkedHashSet<>(names).size() != names.size()) {
+            throw new AssertionError("层名重复: " + names
+                    + "。Set 去重会把同名两层合并为 1 而漏报跨层重叠；architecture.yaml 层名必须唯一。");
+        }
+    }
+
+    /** 每层 paths 非空 + 每 path 形态合法（fail-closed）。 */
+    private static void assertPathsNonEmptyAndWellFormed(ArchitectureDeclaration decl) {
+        for (LayerSpec spec : decl.layers()) {
+            if (spec.paths().isEmpty()) {
+                throw new AssertionError("层 '" + spec.name()
+                        + "' 的 paths 为空（fail-closed）：空 paths 层无法参与不相交判定。");
+            }
+            for (String raw : spec.paths()) {
+                probeForPath(raw);
+            }
+        }
+    }
+
+    /** 失败信息：冲突层对 + 双重覆盖路径 + 类别 + 两修法，字典序排序，最多 20 条，超出附精确剩余 N。 */
+    private static String formatOverlaps(List<Overlap> overlaps, Set<String> realPaths) {
+        int shown = Math.min(20, overlaps.size());
+        StringBuilder sb = new StringBuilder();
+        sb.append("发现 ").append(overlaps.size())
+                .append(" 处层 paths 重叠（任意两层不得覆盖同一文件/探针）：\n");
+        for (int i = 0; i < shown; i++) {
+            Overlap o = overlaps.get(i);
+            String category = realPaths.contains(o.path)
+                    ? "代码违规或声明过宽" : "声明潜在重叠（尚未被真实文件触发）";
+            sb.append("  - [").append(o.layerA).append(" ↔ ").append(o.layerB).append("] ")
+                    .append(o.path).append("  （").append(category).append("）\n");
+        }
+        if (overlaps.size() > shown) {
+            sb.append("  另有 ").append(overlaps.size() - shown).append(" 条\n");
+        }
+        sb.append("\n处理方式（二选一，根因是收窄）：\n")
+                .append("  1) 收窄 glob：把宽层 paths 改为不覆盖该 path 的子目录；\n")
+                .append("  2) 调层序：把更具体的层排在宽层之前——但本门禁要求不相交，调序只是临时缓解。\n")
+                .append("注意：本 sprint 只报告冲突，不改 architecture.yaml；真实冲突＝基线前提（两两不相交）失效，须暂停升级用户。");
+        return sb.toString();
+    }
+
+    /** 内存构造合成声明（E3 package-private 构造器，零仓库写入）。 */
+    private static ArchitectureDeclaration syntheticDecl(LayerSpec... layers) {
+        return new ArchitectureDeclaration(Arrays.asList(layers), Collections.emptyList());
+    }
+
+    /** 负例辅助：断言指定层对的重叠被检出。 */
+    private static void assertOverlapDetected(ArchitectureDeclaration decl, String expectA, String expectB) {
+        List<Overlap> overlaps = findOverlaps(decl, deriveProbes(decl));
+        boolean found = false;
+        for (Overlap o : overlaps) {
+            if (o.layerA.equals(expectA) && o.layerB.equals(expectB)) {
+                found = true;
+            }
+        }
+        assertTrue(found, "应检出层对 (" + expectA + ", " + expectB + ") 重叠，实际: " + describeOverlaps(overlaps));
+    }
+
+    /** 负例辅助：断言无重叠（同层多路径合法）。 */
+    private static void assertNoOverlap(ArchitectureDeclaration decl) {
+        List<Overlap> overlaps = findOverlaps(decl, deriveProbes(decl));
+        assertTrue(overlaps.isEmpty(), "不应检出重叠（同层多路径合法），实际: " + describeOverlaps(overlaps));
+    }
+
+    /** 负例辅助：宽层 + 25 子层产恰 25 对冲突，失败信息恰列 20 条 + 「另有 5 条」（N 精确）。 */
+    private static void assertTruncationExactN(String base) {
+        List<LayerSpec> layers = new ArrayList<>();
+        layers.add(new LayerSpec("wide", Collections.singletonList(base + "**"), Collections.emptyList()));
+        int subCount = 25;
+        for (int i = 0; i < subCount; i++) {
+            layers.add(new LayerSpec("sub" + i,
+                    Collections.singletonList(base + "sub" + i + "/**"), Collections.emptyList()));
+        }
+        ArchitectureDeclaration decl = syntheticDecl(layers.toArray(new LayerSpec[0]));
+        List<Overlap> overlaps = findOverlaps(decl, deriveProbes(decl));
+        assertEquals(subCount, overlaps.size(), "宽层 + 25 子层应恰产 25 对重叠");
+        String msg = formatOverlaps(overlaps, Collections.emptySet());
+        assertTrue(msg.contains("另有 " + (subCount - 20) + " 条"),
+                "失败信息须含精确剩余 N=" + (subCount - 20) + "，实际: " + msg);
+        assertEquals(20, countOccurrences(msg, "  - ["), "最多列 20 条");
+    }
+
+    /** 负例辅助：不支持的 glob 形态必须抛 AssertionError 点名形态契约。 */
+    private static void assertFormFailClosed(String rawPath) {
+        boolean threw = false;
+        try {
+            probeForPath(rawPath);
+        } catch (AssertionError e) {
+            threw = true;
+            assertTrue(e.getMessage().contains("不支持的 glob 形态"),
+                    "形态 fail-closed 信息须点名形态契约: " + e.getMessage());
+        }
+        assertTrue(threw, "不支持的 glob 形态必须 fail-closed: " + rawPath);
+    }
+
+    /** 负例辅助：重复层名必须抛 AssertionError（防 Set 去重漏报）。 */
+    private static void assertDuplicateLayerNameRejected(ArchitectureDeclaration decl) {
+        boolean threw = false;
+        try {
+            assertLayerNamesUnique(decl);
+        } catch (AssertionError e) {
+            threw = true;
+            assertTrue(e.getMessage().contains("层名重复"), "层名重复 fail-closed 信息须点名: " + e.getMessage());
+        }
+        assertTrue(threw, "重复层名必须 fail-closed（防 Set 去重漏报跨层重叠）");
+    }
+
+    /** 诊断用：把重叠列表渲染成可读串。 */
+    private static String describeOverlaps(List<Overlap> overlaps) {
+        StringBuilder sb = new StringBuilder();
+        for (Overlap o : overlaps) {
+            sb.append('(').append(o.layerA).append(',').append(o.layerB).append(',').append(o.path).append(") ");
+        }
+        return sb.toString();
+    }
+
+    /** REDOS-safe 计数（indexOf 循环，照 MetricsDocConsistencyTest 口径，不用重叠量词正则）。 */
+    private static int countOccurrences(String text, String token) {
+        int count = 0;
+        int idx = text.indexOf(token);
+        while (idx >= 0) {
+            count++;
+            idx = text.indexOf(token, idx + token.length());
+        }
+        return count;
+    }
+
     /** 主源码下所有含 {@code .java} 的包名。 */
     private static Set<String> listMainPackages() throws IOException {
         Set<String> packages = new LinkedHashSet<>();
@@ -436,6 +744,19 @@ class ArchitectureConstraintTest {
         String describe() {
             return fromLayer + " -> " + toLayer + "  (" + file + ":" + line
                     + "，import " + targetPackage + ".*)";
+        }
+    }
+
+    /** 一处层 paths 重叠：两个不同层名 + 被双重覆盖的路径。findOverlaps 按 (layerA, layerB, path) 字典序排序。 */
+    private static final class Overlap {
+        private final String layerA;
+        private final String layerB;
+        private final String path;
+
+        Overlap(String layerA, String layerB, String path) {
+            this.layerA = layerA;
+            this.layerB = layerB;
+            this.path = path;
         }
     }
 }
