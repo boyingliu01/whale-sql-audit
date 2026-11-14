@@ -1,7 +1,8 @@
 # Code Walkthrough — 违规例外（豁免/waiver）机制
 
 > code-walkthrough ｜ whale-sql-audit（Java 8 / Maven 多模块 Druid JDBC Filter）
-> 分支 sprint/2026-11-12-01 ｜ 范围 `1b0dba9..HEAD`（10 提交，44 文件，+5031/−124，截至测试对齐提交 2936895；本评审输入随之刷新）
+> 分支 sprint/2026-11-12-01 ｜ 范围 `main...HEAD`（merge-base `0cd7a27`=origin/main tip；13 提交，47 文件，+5053/−304，截至版本发布提交 `77b1ae2`=0.8.5.0）
+> 已合并 origin/main(0.8.4.0) 并调和（注释入键/版本中立，仅验证侧）；`main...HEAD` 为**纯特性 diff**，不含合并带入的 PG/NFR 主干代码——本走查只审例外/豁免机制。例外核心实现自 2936895 起逐字未变（已核对 HEAD）。
 > 因单席位 prompt 预算硬约束（technical 席 ~30KB 实测上限），按重要性呈现**安全关键核心代码原文**，
 > §2 显式列出因体积省略/摘录的文件。代码摘录保留判定逻辑原文，冗长 javadoc 从略（完整源码见仓库）。
 
@@ -19,17 +20,18 @@
 - **指纹字节级闭环**：fingerprint=parameterize 输出**文本**(非哈希,多行)，严格逐字符相等；工具 escape↔解析 decode 精确互逆(`\n\r\t` 承载多行)。
 - **到期**：reviewBy 可选；null=长期有效；非空=当日 inclusive、次日 UTC 失效回阻断。dispose 整批用同一注入 Clock 的「今天」。
 
-REQ：001 数据模型+fail-closed 解析器+不可变匹配集｜002 热加载透传+解析失败隔离+不可变发布｜003 Builder+appName+一次性 WARN｜004 dispose 单点匹配+WAIVED+指标+Clock｜005 指纹工具+受限 YAML 转义｜006 文档同源+版本 0.7.0.0。
+REQ：001 数据模型+fail-closed 解析器+不可变匹配集｜002 热加载透传+解析失败隔离+不可变发布｜003 Builder+appName+一次性 WARN｜004 dispose 单点匹配+WAIVED+指标+Clock｜005 指纹工具+受限 YAML 转义｜006 文档同源+版本 0.8.5.0。
 
 ## 1. 提交序列
 
 ```
 00f5542 docs Phase2 设计产物  fa15791 REQ-001  8a08a1b REQ-003  41aafca REQ-002
 08bcbd0 REQ-005  df87fce REQ-004  28db9ad REQ-006  50970b6 fix(接线 appName 守卫+指纹跨 overload 闭环,盲评周期1)
-9145fd8 docs(本评审输入)  2936895 test(REQ-006 文档同源守卫 ExemptionDocConsistencyTest + AC 追溯标注,对齐分 66.4→95.4；仅验证侧,§3 实现不变)
+9145fd8 docs(评审输入)  2936895 test(REQ-006 文档同源守卫 ExemptionDocConsistencyTest + AC 追溯标注,对齐分 66.4→95.4；仅验证侧,§3 实现不变)
+996efb3 docs(刷新输入至2936895)  27c7044 Merge origin/main(0.8.4.0)+调和(注释入键/版本中立,仅验证侧)  77b1ae2 release: bump 0.8.5.0(VERSION/poms/spec/docs/CHANGELOG)
 ```
 
-## 2. 文件清单与呈现状态（44 文件）
+## 2. 文件清单与呈现状态（47 文件）
 
 **核心实现 — §3 呈现安全关键代码原文：**
 ExemptionsParser(新348行,摘录核心)｜ExemptionSet(新95,关键方法)｜ExemptionEntry(新111,关键方法)｜
@@ -43,8 +45,8 @@ ExemptionEntryTest / ExemptionSetTest / ExemptionsParserTest / RuleConfigLoaderE
 SqlFingerprintToolRoundTripTest / ViolationDisposerExemptionTest / ViolationReporterTest / WhaleAuditFilterIntegrationTest /
 SqlFingerprintToolTest / AuditMetricsTest / ArchitectureConstraintTest / DocNumericConsistencyTest / ExemptionDocConsistencyTest(新,REQ-006 文档同源守卫)；test/resources/exemptions.yaml。
 
-**因体积省略 — e2e/文档/构建胶水：** e2e VerifyMain(+177)/WaivedCapture(新72)/README/pom；设计文档(Phase2 已三席 APPROVED)/
-使用手册/审批模板；CHANGELOG/README/VERSION(0.7.0.0)/specification.yaml/各 pom(0.7.0)。
+**因体积省略 — e2e/文档/构建胶水：** e2e VerifyMain(改+173)/WaivedCapture(新72)/README/pom；设计文档(Phase2 已三席 APPROVED)/
+使用手册/审批模板；CHANGELOG/README/VERSION(0.8.5.0)/specification.yaml/各 pom(0.8.5)。
 
 > 安全判定面**全部**在 §3，无核心 hunk 隐形截断。省略项为验证侧(测试/e2e)、机械同源胶水(文档/版本/pom)、装配/getter。
 
