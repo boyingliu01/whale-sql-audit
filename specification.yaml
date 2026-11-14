@@ -1,7 +1,7 @@
 specification:
   sprint_id: sprint-20261112-52
   issue: "违规例外（豁免/waiver）机制"
-  version_target: 0.7.0.0
+  version_target: 0.8.5.0
   summary: >
     四元组（appName + SQL 参数化指纹 + ruleId WH001-009 + dbType）精确匹配的违规例外放行。
     独立 YAML 台账 fail-closed 解析；ViolationDisposer 处置点单点收口插入例外匹配；
@@ -184,8 +184,8 @@ specification:
         使用手册例外机制章节（四元组契约 / 受限 YAML 子集声明 / 字段表 / fail-closed 全分支 /
         威胁模型 appName 非安全边界 / UTC 口径 / 回滚路径无需 redeploy / parameterize 漂移 fail-safe /
         完整性边界无校验和 + 版本控制 PR 审批补偿控制 + 文件权限基线 0640 / WARN 去重语义 /
-        WAIVED 不触发告警 / WH005 模板级豁免所有绑定值）+ 审批模板；README 能力一览；CHANGELOG(0.7.0.0)；
-        指标文档 ExemptionHits/ExemptionExpired 登记；版本号 VERSION=0.7.0.0 / pom=0.7.0；
+        WAIVED 不触发告警 / WH005 模板级豁免所有绑定值）+ 审批模板；README 能力一览；CHANGELOG(0.8.5.0)；
+        指标文档 ExemptionHits/ExemptionExpired 登记；版本号 VERSION=0.8.5.0 / pom=0.8.5；
         ArchitectureConstraintTest 通过（config [api] 不变 / 无新层 / rules 零改动）；
         DocNumericConsistency / MetricsDocConsistency 通过。
       acceptance_criteria:
@@ -202,7 +202,7 @@ specification:
           criteria: "REQ-EX-08 文档：手册与审批模板显式声明 WH005 模板级例外=豁免该指纹下所有绑定值"
           test_type: unit
         - id: AC-006-05
-          criteria: "版本：VERSION=0.7.0.0，pom=0.7.0；DocNumericConsistency 通过"
+          criteria: "版本：VERSION=0.8.5.0，pom=0.8.5；DocNumericConsistency 通过"
           test_type: unit
 
   design_decisions:
