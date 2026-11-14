@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.8.4
+#    io.github.boyingliu01:whaleaudit-core:0.8.5
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -325,7 +325,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端�
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.8.4</version>
+  <version>0.8.5</version>
 </dependency>
 ```
 
@@ -667,8 +667,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.8.4），而 VERSION 是四段式（0.8.4.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.8.4.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.8.5），而 VERSION 是四段式（0.8.5.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.8.5.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）
