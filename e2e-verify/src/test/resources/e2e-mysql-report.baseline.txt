@@ -12,6 +12,7 @@ HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹�
 
   （预期：违规被记录，但 SQL 照常执行成功）
 
+HH:mm:ss.SSS WARN  [i.g.b.w.c.ExemptionAppNameGuard] whaleAudit 未配置 whale.audit.appName，所有违规例外（豁免）不生效（fail-closed）；请为每个程序注册有含义的应用名，例外方可按四元组匹配（仅首次提示）
 HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="UPDATE orders SET status = ?" | dbType=mysql | tables=[orders] | desc="UPDATE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#resetAllOrderStatus" | suppressedBefore=0
   [放行]     WH001 无 WHERE 的 UPDATE           SQL 正常执行
 HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=WARN | fingerprint="DELETE FROM orders" | dbType=mysql | tables=[orders] | desc="DELETE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#purgeAllOrders" | suppressedBefore=0
@@ -92,15 +93,37 @@ HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | lev
   [通过]     执行计划采集链路                         Submitted=717, Eligible=6, Sampled=6, Succeeded=1
 
  =================================================================
+  五、例外豁免验证（appName + 台账命中 → 放行 + WAIVED 留痕；未命中 → 仍阻断）
+ =================================================================
+  [例外台账] 运行时生成临时台账（临时文件，用后即删）
+    登记指纹（WH001 / mysql / nightly-job）："UPDATE orders\nSET status = ?"
+
+HH:mm:ss.SSS WARN  [i.g.b.w.f.WhaleAuditFilter] whaleAudit dbType 探测不匹配: 配置 dbType=mysql, 实际产品="H2", 探测方式=METADATA, 解析方言与真实库可能不符（仅告警，不影响启动/连接；请确认 whale.audit.dbtype 配置是否正确）
+  [数据源] H2 in-memory（MODE=MySQL）· filters=whaleAudit · mode=waiver
+  [表结构] users(200 行) / orders(500 行)
+
+  （预期：命中台账的 WH001 UPDATE 豁免放行；未命中的 WH001 DELETE 仍被阻断）
+
+HH:mm:ss.SSS INFO  [whale.audit.waived] whaleAudit waived | ruleId=WH001 | fingerprint="UPDATE orders
+SET status = ?" | dbType=mysql | exemptionId=E2E-WAIVE-001 | reason="夜间 job 合法全表 UPDATE，经审批豁免（e2e 验证样本）" | owner=dba | reviewBy=null | attribution="demo.OrderDao#resetAllOrderStatus"
+  [放行]     WH001 无 WHERE UPDATE（命中台账 → 豁免放行） SQL 正常执行
+  [通过]     豁免不计正常违规指标                       WH001|ERROR 违规计数豁免前后一致（=0）
+HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH001 | level=ERROR | fingerprint="DELETE FROM orders" | dbType=mysql | tables=[orders] | desc="DELETE 语句缺少 WHERE 条件，涉及表: [orders]" | attribution="demo.OrderDao#purgeAllOrders" | suppressedBefore=0
+  [阻断]     WH001 无 WHERE DELETE（未命中台账 → 仍阻断） 被 whaleAudit 拦截（vendorCode=93001）
+  [通过]     WAIVED 留痕可取证                     已观测到豁免规则：WH001
+  [通过]     ExemptionHits 指标增长               WH001 豁免命中计数=1
+
+ =================================================================
   汇总
  =================================================================
-  用例总数 16：放行 14 / 阻断 2 / 意外异常 0
+  用例总数 21：放行 18 / 阻断 3 / 意外异常 0
 
   结果：全部用例符合期望 ✅
     - 8 条规则全部命中（baseline 阶段均放行且产出告警；WH009 需真机执行计划，见下方局限）
     - WH001 在 enforced 阶段真实阻断（vendorCode=93001）
     - 合规写法零告警、零阻断（无误报）
     - 执行计划采集链路跑通（Sampled > 0）
+    - 例外豁免：命中台账放行 + WAIVED 留痕 + 指标增长，未命中仍阻断
 
   局限：本程序跑在 H2(MODE=MySQL) 上，不验证「真实 MySQL 的
   执行计划判定」。WH009 的判定与 WH006 的计划侧佐证需要真机数据，见

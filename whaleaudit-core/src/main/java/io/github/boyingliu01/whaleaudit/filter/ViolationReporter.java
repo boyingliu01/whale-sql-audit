@@ -3,6 +3,7 @@ package io.github.boyingliu01.whaleaudit.filter;
 import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.ViolationLevel;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
+import io.github.boyingliu01.whaleaudit.config.ExemptionEntry;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
@@ -26,9 +29,11 @@ import java.util.function.LongSupplier;
  * <p>限流键口径：与模板缓存键同源——模板 = 参数化指纹；再叠加 ruleId/dbType 维度
  * （同一模板不同规则的违规互不抑制）。</p>
  *
- * <p><b>并发口径</b>：所有状态访问 synchronized 在 reporter 实例上。理由：上报发生在
- * 违规/解析失败路径，QPS 低（正常流量不触发），实例级互斥的锁开销可忽略；不引入
- * ConcurrentHashMap 复杂度，保持 core 零依赖。窗口计数最终一致即可（日志限流口径）。</p>
+ * <p><b>并发口径</b>：限流窗口表（{@link #windows}）的所有访问 synchronized 在 reporter 实例上——
+ * 上报发生在违规/解析失败路径，QPS 低（正常流量不触发），实例级互斥的锁开销可忽略，
+ * 窗口计数最终一致即可（日志限流口径）。例外过期去重集（{@link #expiredWarned}）是例外：
+ * 它可能在高频过期场景下并发触发，故用 {@link ConcurrentHashMap#newKeySet()} 有界并发集
+ * 而非实例锁（tech-MC-01 / FC-M05），{@link #reportExemptionExpired} 不持实例锁。</p>
  */
 public class ViolationReporter {
 
@@ -43,6 +48,25 @@ public class ViolationReporter {
 
     private static final Logger VIOLATION_LOG = LoggerFactory.getLogger("whale.audit.violation");
     private static final Logger PARSE_LOG = LoggerFactory.getLogger("whale.audit.parse");
+
+    /**
+     * 例外命中留痕（INFO，独立 logger，设计 Fork 4A / DR-007）。
+     *
+     * <p><b>为什么不复用 {@code whale.audit.violation}</b>：豁免是经审批的预期正常路径，
+     * 不是违规。混入 violation 流会污染「规则命中且阻断」类取证断言（e2e 的 ViolationCapture
+     * 只挂 violation，独立 waived 流保证它<b>看不见</b>豁免，违规取证不回归）。级别定 INFO：
+     * 豁免不该触发应用侧 WARN 告警联动。</p>
+     */
+    private static final Logger WAIVED_LOG = LoggerFactory.getLogger("whale.audit.waived");
+
+    /**
+     * 例外过期告警（WARN，独立 logger）。
+     *
+     * <p>过期 = 失效回阻断，是需要运维续期的信号，故用 WARN。但<b>绝不</b>放 waived 流：
+     * 过期的违规并未被豁免（它重新被阻断），若混入 waived 会被 WaivedCapture 误提取成「已豁免」。
+     * 违规本身仍照常走 violation 流，本告警只额外说明「它本可豁免、但例外已到期」。</p>
+     */
+    private static final Logger EXEMPTION_LOG = LoggerFactory.getLogger("whale.audit.exemption");
 
     /**
      * 降级违规的日志格式（比常规违规多一个 {@code planEvidence} 字段）。
@@ -78,6 +102,21 @@ public class ViolationReporter {
             + "| fingerprint=\"{}\" | dbType={} | tables={} | desc=\"{}\" "
             + "| planEvidence=\"{}\" | attribution=\"{}\" | suppressedBefore={}";
 
+    /**
+     * 例外命中留痕格式（INFO）。
+     *
+     * <p>{@code ruleId={}} 的形态与 violation 流一致，保证 e2e 取证正则 {@code ruleId=(WH\d{3})}
+     * 能原样提取（AC-004-06）。含 id/reason/指纹/ruleId/dbType（AC-004-01）+ owner/reviewBy/归因
+     * （§3.9 复用 dispose 整批已算的归因，与 violation 同源）。豁免是预期正常路径，<b>不限流</b>：
+     * 每次放行都留痕，审批问责需要完整轨迹（INFO 级不触发 WARN 告警）。</p>
+     */
+    private static final String WAIVED_PATTERN = "whaleAudit waived | ruleId={} | fingerprint=\"{}\" "
+            + "| dbType={} | exemptionId={} | reason=\"{}\" | owner={} | reviewBy={} | attribution=\"{}\"";
+
+    /** 例外过期告警格式（WARN）：失效回阻断，提示运维续期；按 entry 级去重（见 reportExemptionExpired）。 */
+    private static final String EXPIRED_PATTERN = "whaleAudit exemption-expired | ruleId={} | fingerprint=\"{}\" "
+            + "| dbType={} | exemptionId={} | reviewBy={} | owner={} | reason=\"{}\" | action=失效回阻断";
+
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
 
@@ -103,6 +142,28 @@ public class ViolationReporter {
     private final LongSupplier clock;
 
     private long evictions;
+
+    /**
+     * 过期告警去重集容量上限（FC-M05 / MN-02）：防台账频繁续期/增删时无界增长。
+     * 超限整体清空（best-effort 去重，非安全闸）——清空后至多让已告警条目再告警一次，
+     * 而 {@code ExemptionExpired} 指标在 disposer 侧逐次累加，持续可观测不受影响。
+     */
+    public static final int MAX_EXPIRED_WARNED = 4096;
+
+    /**
+     * 过期告警去重集（entry 级，AC-004-05）：键 = {@code id|reviewBy}。
+     *
+     * <p>reporter 是<b>长生命周期</b>对象（Filter 持 volatile 字段），而 disposer 每条 SQL 新建，
+     * 故去重状态必须落在这里而非 disposer。键含 reviewBy：条目续期后再次过期视为新的过期事件，
+     * 允许再告警一次（避免「续期→再过期」静默）。同一过期条目的高频命中只 WARN 一次，
+     * 但 ExemptionExpired 指标在 disposer 侧逐次累加，持续可观测。</p>
+     *
+     * <p><b>并发与有界（FC-M05 / tech-MC-01 / MN-02）</b>：用 {@link ConcurrentHashMap#newKeySet()}
+     * 而非 HashSet + 实例锁——过期告警可能在高频过期场景下并发触发，并发集消除锁竞争；
+     * 容量超 {@link #MAX_EXPIRED_WARNED} 时整体清空，杜绝长生命周期无界增长。
+     * 去重是 best-effort 日志口径（清空/并发竞态至多影响个别 WARN 次数），非安全判定。</p>
+     */
+    private final Set<String> expiredWarned = ConcurrentHashMap.newKeySet();
 
     @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter() {
@@ -267,6 +328,63 @@ public class ViolationReporter {
             PARSE_LOG.warn("whaleAudit parse-fail | reason=\"{}\" | sample=\"{}\" | suppressedBefore={}",
                     flattenControls(reason), sanitizeSample(sql), fresh.lastSuppressed);
         }
+        return true;
+    }
+
+    /**
+     * 例外命中留痕（INFO，独立 {@code whale.audit.waived} 流，<b>不限流</b>）。
+     *
+     * <p>纯日志、无共享状态，故不 synchronized（slf4j Logger 本身线程安全），与 violation
+     * 限流窗口表无关。豁免是经审批的预期正常路径，每次放行都留痕以保审批问责完整；
+     * INFO 级不触发应用侧 WARN 告警。即便 INFO 被关闭，豁免<b>决策</b>不受影响（SQL 照常放行），
+     * 只是不留痕——这与「降级违规绝不能消失」不同，故无需 WARN 退路。</p>
+     *
+     * @param entry       命中的例外条目（提供 id/reason/owner/reviewBy）
+     * @param violation   被豁免的违规（提供 ruleId/dbType）
+     * @param fingerprint 匹配用的参数化指纹（= parameterize 输出）
+     * @param attribution 归因文本（dispose 整批已算，与 violation 同源，可为 null）
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/审批台账字段，非外部不可信输入，无日志注入面")
+    public void reportWaived(ExemptionEntry entry, Violation violation, String fingerprint, String attribution) {
+        if (!WAIVED_LOG.isInfoEnabled()) {
+            return;
+        }
+        WAIVED_LOG.info(WAIVED_PATTERN, // NOPMD GuardLogStatement 守卫在本方法 isInfoEnabled 判断中
+                violation.getRuleId(), fingerprint, violation.getDbType(),
+                entry.id(), entry.reason(), entry.owner(), entry.reviewBy(), attribution);
+    }
+
+    /**
+     * 例外过期告警（WARN，独立 {@code whale.audit.exemption} 流，entry 级去重）。
+     *
+     * <p>过期 = 失效回阻断：违规本身仍由 dispose 照常计数/上报/阻断，本方法只额外发出
+     * 「例外已到期、需续期」的运维信号。同一 entry（{@code id|reviewBy}）进程内至多 WARN 一次，
+     * 避免高频命中刷屏；{@code ExemptionExpired} 指标由 disposer 逐次累加，不受本去重影响
+     * （AC-004-05）。键含 reviewBy：续期后再次过期是新事件，允许再告警。</p>
+     *
+     * <p>无实例锁：去重集为并发有界集（{@link #expiredWarned}），不触碰限流窗口表，
+     * 故无需与 {@link #report} 互斥（tech-MC-01）。WARN 关闭时<b>不登记去重</b>（MN-01），
+     * 使后续启用日志级仍能补发首次过期告警。</p>
+     *
+     * @return true=本次实际输出告警；false=WARN 关闭或该 entry 已告警过（去重抑制）
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/审批台账字段，非外部不可信输入，无日志注入面")
+    public boolean reportExemptionExpired(ExemptionEntry entry, Violation violation, String fingerprint) {
+        // MN-01：先判日志级再登记去重——WARN 关闭时不占用去重槽，后续启用仍能补发首次过期告警
+        if (!EXEMPTION_LOG.isWarnEnabled()) {
+            return false;
+        }
+        String dedupKey = entry.id() + "|" + entry.reviewBy();
+        // FC-M05 / MN-02：有界去重，超限整体清空（best-effort，竞态至多影响个别 WARN 次数）
+        if (expiredWarned.size() >= MAX_EXPIRED_WARNED) {
+            expiredWarned.clear();
+        }
+        if (!expiredWarned.add(dedupKey)) {
+            return false;
+        }
+        EXEMPTION_LOG.warn(EXPIRED_PATTERN, // NOPMD GuardLogStatement 守卫在本方法 isWarnEnabled 判断中
+                violation.getRuleId(), fingerprint, violation.getDbType(),
+                entry.id(), entry.reviewBy(), entry.owner(), entry.reason());
         return true;
     }
 
@@ -547,6 +665,11 @@ public class ViolationReporter {
     /** 当前窗口数（观测/测试用） */
     public synchronized int windowCount() {
         return windows.size();
+    }
+
+    /** 当前过期告警去重集大小（观测/测试用，验证有界）：并发集 size 为最终一致快照。 */
+    public int expiredWarnedCount() {
+        return expiredWarned.size();
     }
 
     /** 容量上限 */
