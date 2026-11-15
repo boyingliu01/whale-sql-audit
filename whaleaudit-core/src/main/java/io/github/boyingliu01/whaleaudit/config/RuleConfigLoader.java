@@ -24,6 +24,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 
 /**
@@ -121,12 +122,22 @@ public final class RuleConfigLoader {
     private String lastMergedSignature;
     /**
      * 上次成功解析的例外台账（REQ-002 / DD-010）：volatile 保证跨线程可见性，
-     * 解析失败时复用此值（fail-closed，绝不放行）。{@code null} 表示从未成功加载过（firstLoad）。
+     * <b>同路径</b>解析失败时复用此值（fail-closed，绝不放行）。{@code null} 表示当前路径从未成功加载过。
      * 仅在 reload 单线程写、处置热路径读，配合 {@link ExemptionSet} 不可变实现原子发布无 torn read。
+     * 与 {@link #lastGoodExemptionPath} 成对：路径切换/取消时清空，避免复活已退役台账（MC-01）。
      */
     private volatile ExemptionSet lastGoodExemptionSet;
+    /**
+     * {@link #lastGoodExemptionSet} 对应的台账路径（MC-01）：仅当失败路径与此相同才复用 lastGood；
+     * 路径切换或取消配置时清空 lastGood，使「当前配置意图已退役的豁免」不会因新文件损坏而重新放行。
+     */
+    private volatile String lastGoodExemptionPath;
     /** 最近一次 reload 过期扫描的过期条目数（REQ-002 / AC-002-06 gauge）：无流量也暴露台账腐化。 */
     private volatile int lastExpiredExemptionCount;
+    /** 台账加载累计失败次数（FC-M06 gauge）：暴露台账腐化频率，配合最后成功时间判断复用台账陈旧度。 */
+    private final AtomicLong exemptionLoadFailureCount = new AtomicLong();
+    /** 最近一次台账成功解析的 epoch millis（FC-M06 gauge）：0=从未成功；失败日志据此算陈旧度。 */
+    private volatile long lastExemptionSuccessEpochMillis;
 
     public RuleConfigLoader() {
         this(null);
@@ -286,18 +297,24 @@ public final class RuleConfigLoader {
     /**
      * 解析例外台账（REQ-002 / Fork3A）：每 reload 周期无条件重读重解析（不做 mtime/签名短路）。
      *
-     * <p>未配置路径→空台账（特性 opt-in，非错误）；解析成功→更新 {@link #lastGoodExemptionSet}；
-     * 解析/IO 失败→{@link #handleExemptionLoadFailure} 隔离（复用旧值或首次空台账 + ERROR），
-     * <b>不外抛 doLoad</b>，故 rules 仍正常更新不冻结（fail-closed 体现在保留旧台账绝不放行）。</p>
+     * <p>未配置路径→空台账并清空 lastGood（特性 opt-in / 应急旁路，非错误）；解析成功→记录
+     * {@link #lastGoodExemptionSet} + 路径 + 成功时间；解析/IO 失败→{@link #handleExemptionLoadFailure}
+     * 隔离（仅同路径复用旧值，否则空台账 + ERROR），<b>不外抛 doLoad</b>，故 rules 仍正常更新不冻结
+     * （fail-closed 体现在保留同路径旧台账绝不放行，且绝不复活已切换/取消路径的退役台账）。</p>
      */
     private ExemptionSet resolveExemptionSet(Properties props) {
         String path = parseExemptionsPath(props);
         if (path == null) {
+            // 取消配置 = 应急旁路：清空 lastGood，全部例外失效；后续重新配置坏文件不得复活旧台账（MC-01）
+            this.lastGoodExemptionSet = null;
+            this.lastGoodExemptionPath = null;
             return ExemptionSet.empty();
         }
         try {
             ExemptionSet parsed = ExemptionSet.of(ExemptionsParser.parse(Paths.get(path)));
             this.lastGoodExemptionSet = parsed;
+            this.lastGoodExemptionPath = path;
+            this.lastExemptionSuccessEpochMillis = System.currentTimeMillis();
             return parsed;
         } catch (IOException | RuntimeException e) {
             return handleExemptionLoadFailure(path, e);
@@ -314,18 +331,31 @@ public final class RuleConfigLoader {
     }
 
     /**
-     * 台账加载失败隔离（REQ-002 / AC-002-05 / DD-010）：复用上一份有效台账（首次→空台账），
-     * ERROR 带 path/exceptionType/reusedLastGood/firstLoad 结构化字段，区分 I/O 失败类型与首次/退化。
+     * 台账加载失败隔离（REQ-002 / AC-002-05 / DD-010 / MC-01）：仅当失败路径 == 上次成功路径才复用
+     * 上一份有效台账（首次/路径切换→空台账），并清空已退役路径的 lastGood。ERROR 带
+     * path/exceptionType/reusedLastGood/firstLoad + 累计失败数/复用台账陈旧度/条目数（FC-M06）。
      * 绝不外抛——坏台账爆炸半径仅限例外，rules 热加载不受影响。
      */
-    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为台账路径（运维配置）/内部异常类型名/布尔标志，非外部不可信输入，无日志注入面")
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为台账路径（运维配置）/内部异常类型名/布尔标志/内部计数，非外部不可信输入，无日志注入面")
     private ExemptionSet handleExemptionLoadFailure(String path, Exception e) {
-        ExemptionSet lastGood = this.lastGoodExemptionSet;
+        long failures = this.exemptionLoadFailureCount.incrementAndGet();
+        // MC-01：仅同路径失败才复用；路径切换/首次加载一律空台账（fail-closed 对当前配置意图）
+        boolean samePath = path.equals(this.lastGoodExemptionPath);
+        ExemptionSet lastGood = samePath ? this.lastGoodExemptionSet : null;
         boolean firstLoad = lastGood == null;
         ExemptionSet result = firstLoad ? ExemptionSet.empty() : lastGood;
+        if (!samePath) {
+            // 路径已变：丢弃旧路径台账，避免下次同路径失败时复活已退役豁免
+            this.lastGoodExemptionSet = null;
+            this.lastGoodExemptionPath = null;
+        }
+        long lastSuccess = this.lastExemptionSuccessEpochMillis;
+        long ageMillis = (!firstLoad && lastSuccess != 0L) ? System.currentTimeMillis() - lastSuccess : -1L;
         if (LOG.isErrorEnabled()) {
-            LOG.error("whaleAudit 例外台账加载失败（fail-closed，绝不放行）path={} exceptionType={} reusedLastGood={} firstLoad={}",
-                    path, e.getClass().getName(), !firstLoad, firstLoad, e);
+            LOG.error("whaleAudit 例外台账加载失败（fail-closed，绝不放行）path={} exceptionType={} reusedLastGood={} firstLoad={} "
+                            + "loadFailureCount={} lastSuccessAgeMillis={} reusedEntryCount={}",
+                    path, e.getClass().getName(), !firstLoad, firstLoad,
+                    failures, ageMillis, result.size(), e);
         }
         return result;
     }
@@ -356,6 +386,22 @@ public final class RuleConfigLoader {
     /** 最近一次 reload 过期扫描的过期条目数（gauge）：供指标/运维暴露台账腐化（REQ-002 / AC-002-06）。 */
     public int getLastExpiredExemptionCount() {
         return lastExpiredExemptionCount;
+    }
+
+    /** 台账加载累计失败次数（FC-M06 gauge）：暴露台账腐化频率，配合最后成功时间判断陈旧度。 */
+    public long getExemptionLoadFailureCount() {
+        return exemptionLoadFailureCount.get();
+    }
+
+    /** 最近一次台账成功解析的 epoch millis（FC-M06 gauge）：0=从未成功加载。 */
+    public long getLastExemptionSuccessEpochMillis() {
+        return lastExemptionSuccessEpochMillis;
+    }
+
+    /** 当前生效台账条目数（FC-M06 gauge）：失败复用/空台账时反映实际生效规模。 */
+    public int getExemptionEntryCount() {
+        LoadedConfig c = this.current;
+        return c == null ? 0 : c.getExemptionSet().size();
     }
 
     /** appName 解析（REQ-003）：trim 后非空才生效；null/空白→null（未配置，fail-closed）。 */

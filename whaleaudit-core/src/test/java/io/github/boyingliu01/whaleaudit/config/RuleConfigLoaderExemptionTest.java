@@ -342,10 +342,123 @@ class RuleConfigLoaderExemptionTest {
         System.out.printf("[REQ-002 benchmark] parsed %d exemptions in %d ms%n", n, elapsedMs);
     }
 
+    // ---------- MC-01（走查 R1 架构 major）：lastGood 按 path 绑定，切换/取消不复活旧台账 ----------
+
+    @Test
+    void pathSwitchToBrokenFileDoesNotResurrectOldLedger() throws IOException {
+        attachAppender();
+        File ledgerA = ledgerFile("switch-A.yaml");
+        write(ledgerA, entry("EX-A", FP, "2099-12-31"));
+        File ledgerB = ledgerFile("switch-B.yaml");
+        write(ledgerB, brokenYaml());
+        Properties jdbc = jdbcWithLedger(ledgerA);
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+
+        // 切到 B（从未成功解析）：B 失败不得复用 A 的台账（当前配置意图已退役 A）
+        jdbc.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH, ledgerB.getAbsolutePath());
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getExemptionSet().size())
+                .as("路径切换到坏文件不得复活旧路径台账（fail-closed 对当前配置）").isZero();
+    }
+
+    @Test
+    void unsettingPathClearsLastGoodSoLaterBrokenReloadStaysEmpty() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("unset.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        Properties jdbc = jdbcWithLedger(ledger);
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+
+        // 取消路径 → 空台账（应急旁路：全部例外失效）
+        jdbc.remove(RuleConfigLoader.KEY_EXEMPTIONS_PATH);
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getExemptionSet().size()).isZero();
+
+        // 重新配置同路径但文件已损坏：lastGood 已在取消时清空，不得复活
+        write(ledger, brokenYaml());
+        jdbc.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH, ledger.getAbsolutePath());
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getExemptionSet().size())
+                .as("取消路径已清空 lastGood，重新配置坏文件不得复活旧台账").isZero();
+    }
+
+    @Test
+    void samePathBrokenStillReusesLastGood() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("same-path.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+
+        // 同路径损坏：仍复用上一份（path 绑定不破坏同路径 fail-closed 可用性取舍）
+        write(ledger, brokenYaml());
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.current().getExemptionSet().size()).isEqualTo(1);
+    }
+
+    // ---------- FC-M06（走查 R1 可行性 major）：台账健康度 gauge + 失败日志陈旧度 ----------
+
+    @Test
+    void loadFailureCountAndLastSuccessGauges() throws IOException {
+        File ledger = ledgerFile("health.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        loader.load();
+        assertThat(loader.getExemptionLoadFailureCount()).isZero();
+        assertThat(loader.getLastExemptionSuccessEpochMillis()).isGreaterThan(0L);
+        long firstSuccess = loader.getLastExemptionSuccessEpochMillis();
+
+        write(ledger, brokenYaml());
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.getExemptionLoadFailureCount()).isEqualTo(1L);
+        assertThat(loader.getLastExemptionSuccessEpochMillis())
+                .as("失败不更新最后成功时间").isEqualTo(firstSuccess);
+
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.getExemptionLoadFailureCount()).isEqualTo(2L);
+    }
+
+    @Test
+    void entryCountGaugeReflectsEffectiveLedger() throws IOException {
+        File ledger = ledgerFile("count.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31")
+                + entry("EX-2", "SELECT * FROM t2 WHERE id = ?", "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        loader.load();
+        assertThat(loader.getExemptionEntryCount()).isEqualTo(2);
+
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        loader.reload();
+        assertThat(loader.getExemptionEntryCount()).isEqualTo(1);
+    }
+
+    @Test
+    void failureLogCarriesCumulativeCountAndStaleness() throws IOException {
+        attachAppender();
+        File ledger = ledgerFile("staleness.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        RuleConfigLoader loader = loaderWithLedger(ledger);
+        loader.load();
+
+        write(ledger, brokenYaml());
+        loader.reload();
+        String msg = lastError().getFormattedMessage();
+        assertThat(msg).contains("loadFailureCount=1")
+                .contains("lastSuccessAgeMillis=")
+                .contains("reusedEntryCount=1");
+    }
+
     // ---------- helpers ----------
 
     private File ledgerFile(String name) {
         return tmpDir.resolve(name).toFile();
+    }
+
+    /** 语法损坏的台账 YAML（appName 非引号标量），触发解析失败。 */
+    private static String brokenYaml() {
+        return "- id: \"BROKEN\"\n  appName: [this is not a quoted scalar\n";
     }
 
     private Properties jdbcWithLedger(File ledger) {
