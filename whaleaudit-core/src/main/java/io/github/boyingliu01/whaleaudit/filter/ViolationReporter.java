@@ -8,11 +8,11 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
@@ -29,9 +29,11 @@ import java.util.function.LongSupplier;
  * <p>限流键口径：与模板缓存键同源——模板 = 参数化指纹；再叠加 ruleId/dbType 维度
  * （同一模板不同规则的违规互不抑制）。</p>
  *
- * <p><b>并发口径</b>：所有状态访问 synchronized 在 reporter 实例上。理由：上报发生在
- * 违规/解析失败路径，QPS 低（正常流量不触发），实例级互斥的锁开销可忽略；不引入
- * ConcurrentHashMap 复杂度，保持 core 零依赖。窗口计数最终一致即可（日志限流口径）。</p>
+ * <p><b>并发口径</b>：限流窗口表（{@link #windows}）的所有访问 synchronized 在 reporter 实例上——
+ * 上报发生在违规/解析失败路径，QPS 低（正常流量不触发），实例级互斥的锁开销可忽略，
+ * 窗口计数最终一致即可（日志限流口径）。例外过期去重集（{@link #expiredWarned}）是例外：
+ * 它可能在高频过期场景下并发触发，故用 {@link ConcurrentHashMap#newKeySet()} 有界并发集
+ * 而非实例锁（tech-MC-01 / FC-M05），{@link #reportExemptionExpired} 不持实例锁。</p>
  */
 public class ViolationReporter {
 
@@ -142,14 +144,26 @@ public class ViolationReporter {
     private long evictions;
 
     /**
+     * 过期告警去重集容量上限（FC-M05 / MN-02）：防台账频繁续期/增删时无界增长。
+     * 超限整体清空（best-effort 去重，非安全闸）——清空后至多让已告警条目再告警一次，
+     * 而 {@code ExemptionExpired} 指标在 disposer 侧逐次累加，持续可观测不受影响。
+     */
+    public static final int MAX_EXPIRED_WARNED = 4096;
+
+    /**
      * 过期告警去重集（entry 级，AC-004-05）：键 = {@code id|reviewBy}。
      *
      * <p>reporter 是<b>长生命周期</b>对象（Filter 持 volatile 字段），而 disposer 每条 SQL 新建，
      * 故去重状态必须落在这里而非 disposer。键含 reviewBy：条目续期后再次过期视为新的过期事件，
      * 允许再告警一次（避免「续期→再过期」静默）。同一过期条目的高频命中只 WARN 一次，
      * 但 ExemptionExpired 指标在 disposer 侧逐次累加，持续可观测。</p>
+     *
+     * <p><b>并发与有界（FC-M05 / tech-MC-01 / MN-02）</b>：用 {@link ConcurrentHashMap#newKeySet()}
+     * 而非 HashSet + 实例锁——过期告警可能在高频过期场景下并发触发，并发集消除锁竞争；
+     * 容量超 {@link #MAX_EXPIRED_WARNED} 时整体清空，杜绝长生命周期无界增长。
+     * 去重是 best-effort 日志口径（清空/并发竞态至多影响个别 WARN 次数），非安全判定。</p>
      */
-    private final Set<String> expiredWarned = new HashSet<String>();
+    private final Set<String> expiredWarned = ConcurrentHashMap.newKeySet();
 
     @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW", justification = "构造期 fail-fast 校验，属设计意图")
     public ViolationReporter() {
@@ -348,19 +362,29 @@ public class ViolationReporter {
      * 避免高频命中刷屏；{@code ExemptionExpired} 指标由 disposer 逐次累加，不受本去重影响
      * （AC-004-05）。键含 reviewBy：续期后再次过期是新事件，允许再告警。</p>
      *
-     * @return true=本次实际输出告警；false=该 entry 已告警过（去重抑制）
+     * <p>无实例锁：去重集为并发有界集（{@link #expiredWarned}），不触碰限流窗口表，
+     * 故无需与 {@link #report} 互斥（tech-MC-01）。WARN 关闭时<b>不登记去重</b>（MN-01），
+     * 使后续启用日志级仍能补发首次过期告警。</p>
+     *
+     * @return true=本次实际输出告警；false=WARN 关闭或该 entry 已告警过（去重抑制）
      */
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", justification = "CRLF_INJECTION_LOGS 日志实参为内部状态/配置值/审批台账字段，非外部不可信输入，无日志注入面")
-    public synchronized boolean reportExemptionExpired(ExemptionEntry entry, Violation violation, String fingerprint) {
+    public boolean reportExemptionExpired(ExemptionEntry entry, Violation violation, String fingerprint) {
+        // MN-01：先判日志级再登记去重——WARN 关闭时不占用去重槽，后续启用仍能补发首次过期告警
+        if (!EXEMPTION_LOG.isWarnEnabled()) {
+            return false;
+        }
         String dedupKey = entry.id() + "|" + entry.reviewBy();
+        // FC-M05 / MN-02：有界去重，超限整体清空（best-effort，竞态至多影响个别 WARN 次数）
+        if (expiredWarned.size() >= MAX_EXPIRED_WARNED) {
+            expiredWarned.clear();
+        }
         if (!expiredWarned.add(dedupKey)) {
             return false;
         }
-        if (EXEMPTION_LOG.isWarnEnabled()) {
-            EXEMPTION_LOG.warn(EXPIRED_PATTERN, // NOPMD GuardLogStatement 守卫在本方法 isWarnEnabled 判断中
-                    violation.getRuleId(), fingerprint, violation.getDbType(),
-                    entry.id(), entry.reviewBy(), entry.owner(), entry.reason());
-        }
+        EXEMPTION_LOG.warn(EXPIRED_PATTERN, // NOPMD GuardLogStatement 守卫在本方法 isWarnEnabled 判断中
+                violation.getRuleId(), fingerprint, violation.getDbType(),
+                entry.id(), entry.reviewBy(), entry.owner(), entry.reason());
         return true;
     }
 
@@ -641,6 +665,11 @@ public class ViolationReporter {
     /** 当前窗口数（观测/测试用） */
     public synchronized int windowCount() {
         return windows.size();
+    }
+
+    /** 当前过期告警去重集大小（观测/测试用，验证有界）：并发集 size 为最终一致快照。 */
+    public int expiredWarnedCount() {
+        return expiredWarned.size();
     }
 
     /** 容量上限 */

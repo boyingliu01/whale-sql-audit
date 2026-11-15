@@ -645,4 +645,36 @@ class ViolationReporterTest {
                 exemption("EX-2", LocalDate.of(2026, 11, 12)), violation("WH001"), "fp")).isTrue();
         assertThat(exemptionAppender.list).hasSize(2);
     }
+
+    @Test
+    void expiredWarnNotRegisteredWhenWarnDisabled() {
+        // MN-01（走查 R1 架构 minor）：WARN 关闭时不登记去重，后续启用仍能补发首次过期告警
+        Logger exemptionLogger = (Logger) LoggerFactory.getLogger("whale.audit.exemption");
+        Level original = exemptionLogger.getLevel();
+        try {
+            exemptionLogger.setLevel(Level.OFF);
+            ExemptionEntry entry = exemption("EX-1", LocalDate.of(2026, 11, 12));
+            assertThat(reporter.reportExemptionExpired(entry, violation("WH001"), "fp")).isFalse();
+            assertThat(exemptionAppender.list).isEmpty();
+
+            exemptionLogger.setLevel(Level.WARN);
+            assertThat(reporter.reportExemptionExpired(entry, violation("WH001"), "fp"))
+                    .as("WARN 关闭期间未登记去重，启用后应补发首次告警").isTrue();
+            assertThat(exemptionAppender.list).hasSize(1);
+        } finally {
+            exemptionLogger.setLevel(original);
+        }
+    }
+
+    @Test
+    void expiredWarnedSetIsBounded() {
+        // FC-M05 / MN-02（走查 R1）：去重集有界，台账频繁续期/增删不致长生命周期无界增长
+        int cap = ViolationReporter.MAX_EXPIRED_WARNED;
+        for (int i = 0; i < cap + 100; i++) {
+            reporter.reportExemptionExpired(
+                    exemption("EX-" + i, LocalDate.of(2026, 11, 12)), violation("WH001"), "fp");
+        }
+        assertThat(reporter.expiredWarnedCount())
+                .as("过期去重集必须有界（<= 上限）").isLessThanOrEqualTo(cap);
+    }
 }
