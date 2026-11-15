@@ -157,14 +157,15 @@
    - REDOS-safe 正则：`(?m)^[ \t]*(?:public[ \t]+)?static[ \t]+final[ \t]+String[ \t]+ID[ \t]*=[ \t]*"(WH[0-9]{3})"[ \t]*;`（量词均被固定关键字分隔，无嵌套/重叠；`[ \t]*` 有界）。**public 设为可选组 `(?:public[ \t]+)?`，与文字描述 `[public]` 一致（R2 arch mc-01）**：当前 8 类均 public，未来非 public 的 ID 声明亦提取，不静默 fail-closed；行首锚 + `= "WHxxx";` 尾部仍排除 Javadoc/注释伪声明。
    - 恰 1 处命中 → 取 group(1)；0 处 → fail-closed 点名 className「找不到 ID 字面量常量，命名契约或提取契约失效」；>1 处 → fail-closed「ID 常量重复声明」。
    - 初始化器非字面量（表达式/拼接/引用，如 `ID = PREFIX+"001"`）→ 正则不命中（要求 `"WHxxx"` 纯字面量）→ fail-closed。
-   - 注释/字符串内伪声明：行首锚 `^[ \t]*public…` + 要求 `= "WHxxx";` 尾部 → Javadoc 行（` * …{@code public static final String ID}…`）不命中。
+   - 注释/字符串内伪声明：匹配前先过 `stripComments` 剥去 `//` 与 `/* … */`（含顶格块注释），再施行首锚正则——Javadoc 行（` * …public static final String ID…`）与**无星号顶格块注释内的伪声明**都不命中（BUILD 期盲审补强：仅靠 `^[ \t]*` 行首锚挡不住 `/*` 换行后顶格书写的伪声明）。
+   - 实现落地口径（偏差登记）：行首/关键字间空白类实作 `\\s` 而非本节字面的 `[ \t]`。原因＝SpotBugs REDOS 启发式对「可选量词组 `(?:public…)?` 邻接 `[ \t]` 类量词」判红，而 gate 包既有已知安全写法即 `\s`（ArchitectureConstraintTest:64、DocNumericConsistencyTest、MetricsDocConsistencyTest）；`(?m)` 下伪声明能否命中取决于其自身行首，`\s` 与 `[ \t]` 在此等价，注释防护由上一条的 `stripComments` 承担。不靠豁免、不动 exemptions.yaml。
 5. diskRuleIds 空 → fail-closed。
 
 #### 3.3.2 AST 注册表侧 `extractAstRuleIds(String whaleRulesSource, Path rulesDir)`（REQ-02，Fork 1=B 文本机制）
 
-1. **起锚**：`indexOf("Arrays.<WhaleRule>asList(")`（E5 泛型见证，WhaleRules:21）；<0 → fail-closed 点名文件+锚「DEFAULT_RULES 列表锚缺失，重构后同步提取契约」。
-2. **止锚**：`indexOf("));", start)`（asList 闭 + unmodifiableList 闭 + 分号；8 个无参构造 `new Whale00X()` 内无 `))`，故首个 `));` 即正确终止，不提前截断）；<0 → fail-closed「列表未闭合」。
-3. **块内歧义 fail-closed（AC-02.8）**：块 substring 内若含 `//` 或 `/*` → fail-closed「asList 块含注释，结构歧义，人工修复解析器」；含嵌套 `asList(` → fail-closed。
+1. **起锚**：`indexOf("Arrays.<WhaleRule>asList(")`（E5 泛型见证，WhaleRules:21）。**计数须恰 1 处**（BUILD 期盲审补强）：0 处 → fail-closed 点名文件+锚「DEFAULT_RULES 列表锚缺失，重构后同步提取契约」；>1 处 → fail-closed「多列表块归属歧义」，不静默取首个块。
+2. **止锚**：`indexOf("));", start)`（asList 闭 + unmodifiableList 闭 + 分号）；<0 → fail-closed「列表未闭合」。今 8 个无参构造 `new Whale00X()` 内无 `))`，故首个 `));` 即真列表尾；该事实**不作为静默前提**，而由步骤 3 的嵌套括号检测显式守住（AC-02.8「多 )); 歧义 fail-closed 不提前截断」）。
+3. **块内歧义 fail-closed（AC-02.8）**：块 substring 内若含 `//` 或 `/*` → fail-closed「asList 块含注释，结构歧义，人工修复解析器」；含嵌套 `asList(` → fail-closed；**含 `))` → fail-closed「块含嵌套括号，首个 `));` 非真列表尾（提前截断歧义）」**——带参/工厂式构造（`named(new Whale002())`）会让首个 `));` 落在块内，届时旧行为会把「注册了无实现/实现了未注册」报成假因，现按契约报结构歧义。
 4. 提取构造类名：REDOS-safe 正则 `new[ \t]+(Whale[0-9]{3}[A-Za-z0-9]*)[ \t]*\([ \t]*\)`（无参构造）；0 命中 → fail-closed。
 5. 每类名 → 定位 `rulesDir/<className>.java` → `extractIdLiteral` → astRuleIds（与磁盘侧同一 ID 归约，AC-02.2/02.8）。
 6. astRuleIds 空 → fail-closed。
@@ -185,10 +186,10 @@
 
 1. 枚举 explain 包全部 `*.java`（含嵌套类同文件）；0 文件 → fail-closed。
 2. 每文件扫**全部** `[修饰符] static final String RULE_ID = "WHxxx"` 字面量常量（同文件多常量全取）。
-   - REDOS-safe 正则：`(?m)^[ \t]*(?:public[ \t]+)?static[ \t]+final[ \t]+String[ \t]+RULE_ID[ \t]*=[ \t]*"(WH[0-9]{3})"[ \t]*;`（public 可选，与 §3.3.1 统一，R2 arch mc-01）。
+   - REDOS-safe 正则：`(?m)^[ \t]*(?:public[ \t]+)?static[ \t]+final[ \t]+String[ \t]+RULE_ID[ \t]*=[ \t]*"(WH[0-9]{3})"[ \t]*;`（public 可选，与 §3.3.1 统一，R2 arch mc-01；空白类实作同 §3.3.1 落地口径＝`\s`）。**字面量与「声明存在但非字面量」两次计数均在 `stripComments` 之后进行**（BUILD 期盲审补强）：否则被注释掉的 `// String RULE_ID = OLD;` 会只进声明计数、造成「非字面量」误报。
    - 非字面量 → 不命中 → 若该文件有 `RULE_ID` 声明但无字面量命中 → fail-closed 点名类「RULE_ID 非字面量，改契约」。
 3. 0 个 planRuleIds → fail-closed（E7 今 1 处：PlanRuleEvaluator:39 `RULE_ID="WH009"`）。
-4. **不硬编码 "WH009"**：未来新增同形态常量自动纳入；注释/字符串内伪声明因行首锚+字面量尾部不命中。
+4. **不硬编码 "WH009"**：未来新增同形态常量自动纳入；注释/字符串内伪声明由 `stripComments` + 行首锚 + 字面量尾部共同排除。
 
 #### 3.3.5 文档表侧 `extractDocTable(String docText, String anchor, String label)`（REQ-04，AC-04.5）
 
@@ -227,7 +228,7 @@
 
 返回 `Set<String>`（示例 ID）。core/demo 各调一次。
 1. 逐行处理（split `\n`，剥 `\r`）；**注释行与生效行都提取**（E11 形态不对称：core 全注释、demo 全生效）。
-2. 剥行首注释标记：若行 trim 后以 `#` 开头 → 去 `#` 及随后空白得 `effective`；否则 `effective` = 行 trim。
+2. 剥行首注释标记：若行 trim 后以 `#` 开头 → **逐层**去全部前导 `#` 及其后空白得 `effective`（`## whale.audit.rule.…` 与 `# …` 同形，BUILD 期盲审补强：只剥一层会把双井号注释误判成「前缀不符」）；否则 `effective` = 行 trim。
 3. **词干过滤（AC-06.5）**：`effective` 须含规则词干 `whale.audit.rule`（indexOf）；不含 → 忽略（散文注释含 WHxxx 但无词干 → 不误报）。
 4. **键值切分**：`indexOf('=')`；无 `=` → 该行非 key=value（纯散文）→ 忽略（但含词干却无 `=` 属 near-miss，见步骤 6）。key = `=` 前子串 trim，value = `=` 后子串。
 5. **只对键位置含 WH[0-9]{3} 的行施 canonical（AC-06.1，feas FC-03）**：key 须含 `WH[0-9]{3}`；WHxxx 仅在 value 或散文 → 不触发 canonical。
@@ -266,11 +267,11 @@
 
 全部经 RuleInventoryParser 的 package-private static 提取器注入**合成 String/Path/集合**，不改真实文件。每 REQ ≥1 负例 @Test（多场景合并进同一 @Test 多断言，AC-07.3）：
 
-- **REQ-02 负例**：① 合成 rulesDir 含一个未注册 `Whale099Fake.java`（有 ID 字面量、implements WhaleRule）但 ast 文本无它 → A1 报「实现了未注册」；② 合成基础设施类（`RuleSupport.java`/abstract `AbstractFoo.java`）→ 谓词排除，不误报；③ 合成实现类**无 ID 字面量** / **双 ID 常量** / **非字面量初始化器**（`ID=PREFIX+"001"`）→ extractIdLiteral 0/＞1/不命中 fail-closed；④ 合成 ast 文本 asList 块内**含 `//` 注释** / **嵌套 `asList(`** / **无参构造 0 命中** → 块歧义 fail-closed；⑤ 合成 ast 起锚 `Arrays.<WhaleRule>asList(` 缺失 / 止锚 `));` 缺失 → fail-closed；⑥ disk/ast 任一侧 **0 ID** → fail-closed。（覆盖 §8 分支表 G7–G11）
+- **REQ-02 负例**：① 合成 rulesDir 含一个未注册 `Whale099Fake.java`（有 ID 字面量、implements WhaleRule）但 ast 文本无它 → A1 报「实现了未注册」；② 合成基础设施类（`RuleSupport.java`/abstract `AbstractFoo.java`）→ 谓词排除，不误报；③ 合成实现类**无 ID 字面量** / **双 ID 常量** / **非字面量初始化器**（`ID=PREFIX+"001"`）/ **顶格块注释内伪声明** → extractIdLiteral 0/＞1/不命中 fail-closed；④ 合成 ast 文本 asList 块内**含 `//` 注释** / **嵌套 `asList(`** / **嵌套括号 `))`（首个 `));` 落块内）** / **无参构造 0 命中** → 块歧义 fail-closed；⑤ 合成 ast 起锚 `Arrays.<WhaleRule>asList(` 缺失**或 >1 处** / 止锚 `));` 缺失 → fail-closed；⑥ disk/ast 任一侧 **0 ID** → fail-closed。（覆盖 §8 分支表 G7–G11）
 - **REQ-03 负例**：① 合成 ast 文本混入 WH009 → A2/A3 报红；② 合成 levels 文本删一个 AST ID（如 WH003）→ A2 报红；③ 合成 levels 文本含 **2 个 `static {` 块** / **声明锚前已有 static 块** → 定位歧义 fail-closed；④ 声明锚与 static 块间**插入其他语句** → 块前新增代码 fail-closed；⑤ 删块后 **`DEFAULT_RULE_LEVELS = Collections.unmodifiableMap` 赋值行** → 末行锚缺失 fail-closed；⑥ 块内**同 ID 两 `m.put`**（重复键）/ **0 条 put** / **put 行数与命中数不符**（非字面量键值）→ fail-closed；⑦ 合成 explain 文件 **RULE_ID 非字面量** / **0 个 planRuleIds** → fail-closed。（覆盖 §8 分支表 G1–G6、G12）
 - **REQ-04 负例**：① 删表行 → 代码有文档无；② 加不存在 ID（WH999）→ 文档有代码无；③ 级别改未知 token（`fatal`）→ 04.3；④ 重复 ID → 04.5；⑤ 合法但错误级别（doc WH001=warn vs code error）→ A6/A7 报红；⑥ **嵌套括注** `**off（默认（不报））**` → normalizeLevel indexOf 配对剥外层后内层残留 → token 非 {error,warn,off,info} → fail-closed「括注嵌套，契约失效」（R2 feas FC-N3）；⑦ 数据行**列数≠3**（增/删列）/ **0 数据行** / 锚 **0 或>1 处** → 表结构契约 fail-closed。（覆盖 §8 分支表 G13–G15）
-- **REQ-05 负例**：① 删 README WH009 条目 → A9 不全等；② 条数短语改 0 处或 2 处 → 05.1 fail；③ MVP 句锚缺失 → 05.2 fail；④ 级别未知 token → **复用 REQ-04 断言 AC-04.3**（normalizeLevel 级别白名单，README MVP 句与文档表共用同一规范化，故跨 REQ 复用而非本 REQ 新断言）（R2 arch mc-03）。
-- **REQ-06 负例**：① `whale.audit.rule.WH999.level=warn` → 未知 ID（A10）；② `whale.audit.rules.WH001.level=warn` → 06.4 前缀不符；③ `whale.audit.rule.WH001.level = warn`（等号空格）→ 06.1 near-miss；④ `whale.audit.rule.WH001=warn`（缺 property）→ 06.4 结构不符；⑤ 某份无任何规则行 → 06.2；⑥ 注释散文含 WH001 但无词干非 key=value → 不误报。
+- **REQ-05 负例**：① 删 README WH009 条目 → A9 不全等（另测改级别→「级别不一致」、改条数→「条数不一致」、多列 ID→「README 多 ID」）；② 条数短语改 0 处或 2 处 → 05.1 fail；③ MVP 句锚缺失**或 >1 处** / 锚后缺句末句号 / 句号前跨行折行 → 05.2/05.3 fail；④ 级别未知 token → **复用 REQ-04 断言 AC-04.3**（normalizeLevel 级别白名单，README MVP 句与文档表共用同一规范化，故跨 REQ 复用而非本 REQ 新断言）（R2 arch mc-03）；⑤ 元素非 `WH[0-9]{3}=<level>`（缺等号、ID 位数不足）/ 重复 ID / 0 元素 → fail-closed。
+- **REQ-06 负例**：① `whale.audit.rule.WH999.level=warn` → 未知 ID（A10）；② `whale.audit.rules.WH001.level=warn` → 06.4 前缀不符；③ `whale.audit.rule.WH001.level = warn`（等号空格）**或值内多一个 `=`** → 06.1 near-miss；④ `whale.audit.rule.WH001=warn`（缺 property）→ 06.4 结构不符；⑤ 某份无任何规则行 → 06.2；⑥ 注释散文含 WH001 但无词干非 key=value → 不误报；⑦ 值加引号、行尾续行 `\` → 06.1 near-miss；⑧ `## whale.audit.rule.WH001.level=error`（双井号注释）→ 正常提取 WH001，不误判前缀不符。
 
 ### 3.6 CCN 预算与拆分（AC-07.3 / feas FC-14）
 
@@ -392,18 +393,18 @@ void m0lReq01LayerPathsArePairwiseDisjoint() { … }
 | G4 | levels put 重复键 | REQ-03 ⑥ |
 | G5 | levels put 0 条 / 行数与命中不符（非字面量） | REQ-03 ⑥ |
 | G6 | levels 声明锚误定位（注释/引用先出现） | REQ-03 ③ 变体 |
-| G7 | ID 常量缺失 / 重复 / 非字面量初始化器 | REQ-02 ③ |
-| G8 | asList 块含注释 / 嵌套 asList | REQ-02 ④ |
+| G7 | ID 常量缺失 / 重复 / 非字面量初始化器 / 块注释内伪声明 | REQ-02 ③ |
+| G8 | asList 块含注释 / 嵌套 asList / 嵌套括号 `))` | REQ-02 ④ |
 | G9 | asList 无参构造 0 命中 | REQ-02 ④ |
-| G10 | ast 起锚/止锚缺失 | REQ-02 ⑤ |
+| G10 | ast 起锚缺失或 >1 处 / 止锚缺失 | REQ-02 ⑤ |
 | G11 | disk/ast 任一侧 0 ID | REQ-02 ⑥ |
-| G12 | plan RULE_ID 非字面量 / 0 planRuleIds | REQ-03 ⑦ |
+| G12 | plan RULE_ID 非字面量 / 0 planRuleIds / 注释掉的声明不误报 | REQ-03 ⑦ |
 | G13 | 表列数≠3 / 0 数据行 / 锚 0 或>1 | REQ-04 ⑦ |
 | G14 | 表级别未知 token / 重复 ID | REQ-04 ③④ |
 | G15 | 嵌套括注剥不净 | REQ-04 ⑥ |
 | G16 | README 条数短语 0 或>1 | REQ-05 ② |
-| G17 | README MVP 锚缺失 / 跨行折行 | REQ-05 ③ + 折行变体 |
-| G18 | properties 前缀不符/等号空格/缺 property/某份 0 ID | REQ-06 ②③④⑤ |
+| G17 | README MVP 锚 0 或>1 / 缺句末句号 / 句号前跨行折行 | REQ-05 ③ + 折行变体 |
+| G18 | properties 前缀不符/等号空格或多等号/缺 property/引号/续行/某份 0 ID/双井号注释正常提取 | REQ-06 ②③④⑤⑦⑧ |
 | G19 | D1 glob 形态不支持（单星/中段 **） | D1 负例 ⑦ |
 | G20 | D1 层名重复（Set 去重漏报防护） | D1 负例 ⑧（合成重复层名） |
 
