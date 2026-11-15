@@ -1,8 +1,9 @@
 # Code Walkthrough — 违规例外（豁免/waiver）机制
 
 > code-walkthrough ｜ whale-sql-audit（Java 8 / Maven 多模块 Druid JDBC Filter）
-> 分支 sprint/2026-11-12-01 ｜ 范围 `main...HEAD`（merge-base `0cd7a27`=origin/main tip；13 提交，47 文件，+5053/−304，截至版本发布提交 `77b1ae2`=0.8.5.0）
-> 已合并 origin/main(0.8.4.0) 并调和（注释入键/版本中立，仅验证侧）；`main...HEAD` 为**纯特性 diff**，不含合并带入的 PG/NFR 主干代码——本走查只审例外/豁免机制。例外核心实现自 2936895 起逐字未变（已核对 HEAD）。
+> 分支 sprint/2026-11-12-01 ｜ 范围 `main...HEAD`（merge-base `0cd7a27`=origin/main tip；15 提交，47 文件，+5279/−308，截至 R1 整改提交 `85472d6`，版本 0.8.5.0）
+> 已合并 origin/main(0.8.4.0) 并调和（注释入键/版本中立，仅验证侧）；`main...HEAD` 为**纯特性 diff**，不含合并带入的 PG/NFR 主干代码——本走查只审例外/豁免机制。
+> **R1 走查整改（提交 `85472d6`，见 §3A）**：§3.6 台账失败复用改按路径绑定 + 健康度 gauge；§3.7 过期去重改有界并发集 + WARN 关闭不登记去重。核心 fail-closed 判定语义（解析器/匹配/dispose 单点收口/指标互斥/指纹闭环）自 2936895 起逐字未变——本轮仅改两处验证侧无关的加载/去重稳健性。本 docs-refresh 提交仅改走查输入文档，不含代码 hunk。
 > 因单席位 prompt 预算硬约束（technical 席 ~30KB 实测上限），按重要性呈现**安全关键核心代码原文**，
 > §2 显式列出因体积省略/摘录的文件。代码摘录保留判定逻辑原文，冗长 javadoc 从略（完整源码见仓库）。
 
@@ -29,6 +30,7 @@ REQ：001 数据模型+fail-closed 解析器+不可变匹配集｜002 热加载�
 08bcbd0 REQ-005  df87fce REQ-004  28db9ad REQ-006  50970b6 fix(接线 appName 守卫+指纹跨 overload 闭环,盲评周期1)
 9145fd8 docs(评审输入)  2936895 test(REQ-006 文档同源守卫 ExemptionDocConsistencyTest + AC 追溯标注,对齐分 66.4→95.4；仅验证侧,§3 实现不变)
 996efb3 docs(刷新输入至2936895)  27c7044 Merge origin/main(0.8.4.0)+调和(注释入键/版本中立,仅验证侧)  77b1ae2 release: bump 0.8.5.0(VERSION/poms/spec/docs/CHANGELOG)
+6096af4 docs(刷新输入至77b1ae2)  85472d6 fix(exemption): R1 整改(§3.6 路径绑定+gauge / §3.7 有界并发去重 / MN-01)  <docs 刷新输入至 85472d6>
 ```
 
 ## 2. 文件清单与呈现状态（47 文件）
@@ -239,29 +241,46 @@ private void waiveExpired(ExemptionEntry entry, Violation violation, String fing
 ```
 > 构造器链 6→8(+WH009/证据)→9(+Clock 默认 systemUTC)→10(+appNameGuard 默认 shared())。guard null 回退 shared();clock 不可 null。第 10 参在 ParameterNumberCheck max=10 边界(已登记)。盲评 Major-1：守卫经构造器注入(与 Clock 同模式)，tryWaive 确实 consult(有接线测试)。
 
-### 3.6 RuleConfigLoader — 热加载 fail-closed 隔离（REQ-002）
+### 3.6 RuleConfigLoader — 热加载 fail-closed 隔离 + 路径绑定 + 健康度 gauge（REQ-002 / R1 整改 MC-01+FC-M06）
 ```java
-private volatile ExemptionSet lastGoodExemptionSet;   // 上次成功;null=从未成功(firstLoad)
+private volatile ExemptionSet lastGoodExemptionSet;   // 上次成功;与 path 成对,首次/切换→null
+private volatile String lastGoodExemptionPath;         // MC-01:lastGood 对应路径,仅同路径失败才复用
 private volatile int lastExpiredExemptionCount;
+private final AtomicLong exemptionLoadFailureCount = new AtomicLong();   // FC-M06 gauge(累计失败数)
+private volatile long lastExemptionSuccessEpochMillis;                   // FC-M06 gauge(0=从未成功)
 // 每 reload 无条件重读重解析(不做 mtime/签名短路);不外抛 doLoad,rules 仍正常更新不冻结
 private ExemptionSet resolveExemptionSet(Properties props) {
     String path = parseExemptionsPath(props);          // trim 后非空才生效;null/空白→null
-    if (path == null) return ExemptionSet.empty();     // 未配置→空台账(opt-in,非错误)
+    if (path == null) {                                 // 取消配置=应急旁路:清空 lastGood,全部例外失效(MC-01)
+        this.lastGoodExemptionSet = null; this.lastGoodExemptionPath = null;
+        return ExemptionSet.empty();
+    }
     try {
         ExemptionSet parsed = ExemptionSet.of(ExemptionsParser.parse(Paths.get(path)));
-        this.lastGoodExemptionSet = parsed;
+        this.lastGoodExemptionSet = parsed; this.lastGoodExemptionPath = path;
+        this.lastExemptionSuccessEpochMillis = System.currentTimeMillis();
         return parsed;
     } catch (IOException | RuntimeException e) { return handleExemptionLoadFailure(path, e); }
 }
 private ExemptionSet handleExemptionLoadFailure(String path, Exception e) {   // 爆炸半径仅限例外
-    ExemptionSet lastGood = this.lastGoodExemptionSet;
+    long failures = this.exemptionLoadFailureCount.incrementAndGet();
+    boolean samePath = path.equals(this.lastGoodExemptionPath);   // MC-01:仅同路径失败才复用旧台账
+    ExemptionSet lastGood = samePath ? this.lastGoodExemptionSet : null;
     boolean firstLoad = lastGood == null;
-    ExemptionSet result = firstLoad ? ExemptionSet.empty() : lastGood;        // 复用旧值或首次空台账
-    if (LOG.isErrorEnabled())
-        LOG.error("whaleAudit 例外台账加载失败（fail-closed，绝不放行）path={} exceptionType={} reusedLastGood={} firstLoad={}",
-                path, e.getClass().getName(), !firstLoad, firstLoad, e);
+    ExemptionSet result = firstLoad ? ExemptionSet.empty() : lastGood;
+    if (!samePath) { this.lastGoodExemptionSet = null; this.lastGoodExemptionPath = null; }  // 丢弃退役路径台账
+    long lastSuccess = this.lastExemptionSuccessEpochMillis;
+    long ageMillis = (!firstLoad && lastSuccess != 0L) ? System.currentTimeMillis() - lastSuccess : -1L;
+    if (LOG.isErrorEnabled())   // FC-M06:累计失败数+复用陈旧度+生效条目数,暴露台账腐化
+        LOG.error("whaleAudit 例外台账加载失败（fail-closed，绝不放行）path={} exceptionType={} reusedLastGood={} firstLoad={} "
+                + "loadFailureCount={} lastSuccessAgeMillis={} reusedEntryCount={}",
+                path, e.getClass().getName(), !firstLoad, firstLoad, failures, ageMillis, result.size(), e);
     return result;
 }
+// gauge API 级(对齐既有 getLastExpiredExemptionCount 先例,未新造 MXBean):reload()/load() synchronized 单写者,自增+volatile 赋值安全
+public long getExemptionLoadFailureCount() { return exemptionLoadFailureCount.get(); }
+public long getLastExemptionSuccessEpochMillis() { return lastExemptionSuccessEpochMillis; }
+public int getExemptionEntryCount() { LoadedConfig c = this.current; return c == null ? 0 : c.getExemptionSet().size(); }
 private void scanExpiredExemptions(ExemptionSet set) {   // 无流量也暴露台账腐化(gauge+WARN)
     int expired = countExpired(set, LocalDate.now(ZoneOffset.UTC));
     this.lastExpiredExemptionCount = expired;
@@ -273,9 +292,9 @@ static int countExpired(ExemptionSet set, LocalDate today) {
 }
 public ExemptionSet getExemptionSet() { return exemptionSet; }   // LoadedConfig 透传,恒非 null,volatile 原子发布
 ```
-> build() 内 resolveExemptionSet→new LoadedConfig(auditConfig,rules,exemptions)；reload() 末尾 scanExpiredExemptions。增删例外无需清模板缓存(匹配在 dispose)。
+> build() 内 resolveExemptionSet→new LoadedConfig(auditConfig,rules,exemptions)；reload() 末尾 scanExpiredExemptions。增删例外无需清模板缓存(匹配在 dispose)。**MC-01**：路径切换/取消配置清空 lastGood→已退役豁免绝不因新坏文件复活(fail-closed 对当前配置意图)；同路径失败仍复用旧值。**FC-M06**：3 gauge + 结构化 ERROR 暴露腐化频率/陈旧度/生效规模。
 
-### 3.7 ViolationReporter — 独立留痕流 + 去重（REQ-004）
+### 3.7 ViolationReporter — 独立留痕流 + 有界并发去重（REQ-004 / R1 整改 FC-M05+MN-01+tech-MC-01）
 ```java
 private static final Logger WAIVED_LOG = LoggerFactory.getLogger("whale.audit.waived");      // INFO 独立流
 private static final Logger EXEMPTION_LOG = LoggerFactory.getLogger("whale.audit.exemption"); // WARN 独立流
@@ -284,22 +303,25 @@ private static final String WAIVED_PATTERN = "whaleAudit waived | ruleId={} | fi
         + "| dbType={} | exemptionId={} | reason=\"{}\" | owner={} | reviewBy={} | attribution=\"{}\"";
 private static final String EXPIRED_PATTERN = "whaleAudit exemption-expired | ruleId={} | fingerprint=\"{}\" "
         + "| dbType={} | exemptionId={} | reviewBy={} | owner={} | reason=\"{}\" | action=失效回阻断";
-private final Set<String> expiredWarned = new HashSet<String>();   // 长生命周期对象持有去重态
+public static final int MAX_EXPIRED_WARNED = 4096;   // FC-M05/MN-02:有界上限,超限整体清空(best-effort 去重,非安全闸)
+private final Set<String> expiredWarned = ConcurrentHashMap.newKeySet();   // tech-MC-01:并发集,非 HashSet+实例锁
 public void reportWaived(ExemptionEntry entry, Violation violation, String fingerprint, String attribution) {
     if (!WAIVED_LOG.isInfoEnabled()) return;     // INFO 关闭只是不留痕,豁免决策不受影响(SQL 照常放行);不限流
     WAIVED_LOG.info(WAIVED_PATTERN, violation.getRuleId(), fingerprint, violation.getDbType(),
             entry.id(), entry.reason(), entry.owner(), entry.reviewBy(), attribution);
 }
-public synchronized boolean reportExemptionExpired(ExemptionEntry entry, Violation violation, String fingerprint) {
+public boolean reportExemptionExpired(ExemptionEntry entry, Violation violation, String fingerprint) {   // 去 synchronized
+    if (!EXEMPTION_LOG.isWarnEnabled()) return false;   // MN-01:WARN 关闭不登记去重→后续启用仍能补发首次过期告警
     String dedupKey = entry.id() + "|" + entry.reviewBy();   // 含 reviewBy:续期后再过期是新事件,允许再告警
+    if (expiredWarned.size() >= MAX_EXPIRED_WARNED) expiredWarned.clear();   // FC-M05/MN-02:有界(best-effort)
     if (!expiredWarned.add(dedupKey)) return false;
-    if (EXEMPTION_LOG.isWarnEnabled())
-        EXEMPTION_LOG.warn(EXPIRED_PATTERN, violation.getRuleId(), fingerprint, violation.getDbType(),
-                entry.id(), entry.reviewBy(), entry.owner(), entry.reason());
+    EXEMPTION_LOG.warn(EXPIRED_PATTERN, violation.getRuleId(), fingerprint, violation.getDbType(),
+            entry.id(), entry.reviewBy(), entry.owner(), entry.reason());
     return true;
 }
+public int expiredWarnedCount() { return expiredWarned.size(); }   // 观测/测试:验证有界(并发集最终一致快照)
 ```
-> 独立流:豁免是预期正常路径,混入 violation 会污染 e2e ViolationCapture 取证。过期绝不放 waived 流(过期违规未被豁免,它重新被阻断;混入会被 WaivedCapture 误提取)。去重态落长生命周期 reporter(Filter 持 volatile),非每条 SQL 新建的 disposer。指标逐次累加不受去重影响。
+> 独立流:豁免是预期正常路径,混入 violation 会污染 e2e ViolationCapture 取证。过期绝不放 waived 流(过期违规未被豁免,它重新被阻断;混入会被 WaivedCapture 误提取)。去重态落长生命周期 reporter(Filter 持 volatile),非每条 SQL 新建的 disposer。指标逐次累加不受去重影响。**tech-MC-01/FC-M05/MN-02**:reportExemptionExpired 仅触碰并发集 + 线程安全 logger(不碰限流窗口表 windows),故去实例锁;去重集有界并发,超限整体清空至多让已告警条目再告警一次,ExemptionExpired 指标在 disposer 侧逐次累加不受影响。**MN-01**:先判 isWarnEnabled 再登记,关闭 WARN 不占去重槽。
 
 ### 3.8 AuditMetrics — 豁免计数与 violation 互斥（REQ-004）
 ```java
@@ -335,6 +357,17 @@ static String escape(String fingerprint) {   // ExemptionsParser 双引号标量
 ### 3.10 AuditConfig — appName 经 Builder 接入（REQ-003，摘要）
 `private final String appName`(未配置=null→所有例外不生效)。规范构造 `AuditConfig(Builder b)` 唯一入口,`this.appName=b.appName`;既有 4 个 telescoping 公共构造器逐级 delegate,appName 留 null 兼容存量。`Builder.appName(String)`/`getAppName()`。**不扩第 13 参**(遵守 :110 builder 契约)。Loader.build() 经 `KEY_APP_NAME="whale.audit.appName"`(trim 非空才生效,null/空白→null)显式设置。
 
+## 3A. R1 走查整改映射（提交 `85472d6`，供 R2 复核）
+
+| R1 编号 | 席位/级别 | 问题 | 整改 | 证据(测试/文档) |
+|---|---|---|---|---|
+| MC-01 | arch major | `lastGoodExemptionSet` 不按路径绑定：切换/取消配置后新坏文件可复活**已退役**台账 | §3.6 加 `lastGoodExemptionPath` 配对，仅同路径失败才复用；取消/切换清空 lastGood | RuleConfigLoaderExemptionTest：`pathSwitchToBrokenFileDoesNotResurrectOldLedger` / `unsettingPathClearsLastGoodSoLaterBrokenReloadStaysEmpty` / `samePathBrokenStillReusesLastGood`（RED 2 红→GREEN） |
+| FC-M05 + arch MN-02 + tech-MC-01 | feas/arch/tech | `expiredWarned` HashSet 无界 + `reportExemptionExpired` 实例锁瓶颈（高频过期） | §3.7 改 `ConcurrentHashMap.newKeySet()` 有界（上限 4096 整体清空）+ 去实例锁 | ViolationReporterTest：`expiredWarnedSetIsBounded` |
+| MN-01 | arch minor | WARN 关闭时仍登记去重→后续启用永久静默 | §3.7 先判 `isWarnEnabled` 再登记去重 | ViolationReporterTest：`expiredWarnNotRegisteredWhenWarnDisabled`（RED 1 红→GREEN） |
+| FC-M06 | feas major | 台账腐化不可观测：命中/过期有 JMX，但加载失败频率/陈旧度/生效规模无 gauge | §3.6 加 `exemptionLoadFailureCount`(AtomicLong) / `lastExemptionSuccessMillis` / `entryCount` gauge + 结构化 ERROR | RuleConfigLoaderExemptionTest：`loadFailureCountAndLastSuccessGauges` / `entryCountGaugeReflectsEffectiveLedger` / `failureLogCarriesCumulativeCountAndStaleness` |
+
+TDD：RED 58 定向测试 3 红（2 路径复活 + 1 WARN 关闭登记去重）→ GREEN 62 定向测试 0 红；全量 `mvn verify` **1804 测试 0 失败 0 错误 3 跳过**，core/demo 覆盖率检查满足（line≥0.91/branch≥0.81 棘轮未破），ArchitectureConstraintTest 9/9，pre-commit 静态门（Gate 1 Code Quality / Gate 3 Complexity / Gate 4 Principles / Gate 5 Coverage 93.95%）PASS。
+
 ## 4. 测试覆盖与锁定边界（16 测试文件，全套件绿，TDD 同提交）
 
 - **归一后同键**：IN 列表元素个数/注释/大小写/空白归一后四元组同键命中。
@@ -347,7 +380,7 @@ static String escape(String fingerprint) {   // ExemptionsParser 双引号标量
 - **留痕分流**：WAIVED 独立 INFO(e2e ViolationCapture 看不见)；过期独立 WARN entry 去重；ruleId=(WH\d{3}) 可提取。
 - **字节级往返**：escape→台账→decode→match，三方言一致；多行指纹 \n\r\t 承载。
 - **热加载隔离**：坏台账不冻结 rules；不可变原子发布无 torn read；过期扫描 gauge 无流量也暴露腐化。
-- **架构合规**：ArchitectureConstraintTest 6/6(新类归层)；CCN 清零；覆盖率棘轮 line≥0.91/branch≥0.81。
+- **架构合规**：ArchitectureConstraintTest 9/9(新类归层+分层不变量)；CCN 清零；覆盖率棘轮 line≥0.91/branch≥0.81。
 - **文档同源**(新 ExemptionDocConsistencyTest,REQ-006/AC-006-01/03/04)：手册/审批模板安全声明(威胁模型/0640/PR/UTC/回滚/漂移/WH005 模板级)改文档即红；指标文档⇄MXBean 双向一致。
 
 ## 5. 各席位走查问题
@@ -358,6 +391,18 @@ static String escape(String fingerprint) {   // ExemptionsParser 双引号标量
 
 **feasibility**：每 reload 无条件重读重解析(不做 mtime 短路)成本与 30s/JMX 周期是否可接受？O(1) 匹配在数百万次/日热路径开销？运维录入闭环(违规日志带 ruleId+指纹+dbType 可直接复制+指纹工具)是否降歧义？到期回阻断+过期 gauge+审批模板(reason/owner 必填,WH005 模板级豁免显式声明)是否可运维？受限 YAML 子集(零新依赖手写解析器)相对 SnakeYAML 取舍是否合理？
 
+## 5A. 锁定决策澄清与省略取证（不改代码，供 R2 复核）
+
+以下 R1 意见指向**用户已锁定设计**，本轮不改代码，逐条说明为何成立 + 取证位置：
+
+- **FC-M01（keep-last-good 语义）**：坏台账复用上一份有效台账是锁定 fail-closed 设计（绝不因解析失败放行）。R1 担忧「复活已退役豁免」已由 **MC-01 路径绑定**消除（见 §3.6/§3A）；应急止血旁路 = 移除/置空 `whale.audit.exemptions.path` → 空台账 → 全部例外即时失效（手册 §11.9 回滚路径，**无需 redeploy**）。
+- **FC-M02（每 reload 无条件重读，不做 mtime 短路）**：`reload()`/`load()` synchronized 单写者 + O(1) 不可变 Set 匹配；台账规模在数百~数千条级，重解析在 30s/JMX 周期内开销可忽略（feasibility 席实测）；不做短路是为即时感知运维手改，符合热加载意图。
+- **FC-M03（WAIVED INFO 不限流）**：豁免是**预期正常路径 + 审批问责留痕**（reason/owner 必填），INFO 独立流混入 violation 会污染 e2e ViolationCapture 取证；每条 WAIVED 必留痕是设计意图，非刷屏缺陷。
+- **FC-M04（WH005 模板级豁免 = 放行所有绑定值）**：值敏感规则（深分页大 OFFSET）parameterize 指纹模板归一后**不含具体绑定值**，豁免该指纹即豁免该模板下所有值——手册 §11.10 与审批模板第四节**显式声明并经 ExemptionDocConsistencyTest 同源锁定**（改文档即红）。这是用户明确锁定的安全口径，非漏洞。
+- **FC-M06 取证补强**：命中/过期指标经 `AuditMetrics.getExemptionHits/getExemptionExpired`（289/294）+ `AuditVerdictMXBean` 接口声明（34/43）走 **JMX** 暴露；§3.6 新增 3 gauge 为 **API 级**（对齐既有 `getLastExpiredExemptionCount` 先例，**未新造 MXBean**——避免过度设计与内聚破坏）。
+- **FC-M07 取证**：appName 未配置 fail-closed 由 `ExemptionAppNameGuardTest`（闩锁永久静默、判定仍每次 false）+ `unconfiguredPathYieldsEmptySetWithoutError` + 手册 §11.9 回滚路径覆盖。
+- **FC-N03/N06/N07**：威胁模型（appName 非安全边界）、补偿控制（版本控制 + PR 审批 + 0640）、UTC 当日 inclusive 到期口径、parameterize 漂移 fail-safe —— 均由 **ExemptionDocConsistencyTest**（REQ-006 / AC-006-01/03/04）文档同源强制。
+
 ## 6. 裁决请求
 
-基于以上安全关键核心代码原文，按 code-walkthrough 格式给出 APPROVED/REQUEST_CHANGES/REJECTED + confidence + critical_issues/major_concerns/minor_concerns。Critical/Major 零容忍。省略文件(§2)已显式列出，验证侧由 §4+全套件绿保证；若认为某省略文件含必须直审的安全判定面，请点名，我将补充原文重审(不隐形截断核心 hunk)。
+基于以上安全关键核心代码原文，按 code-walkthrough 格式给出 APPROVED/REQUEST_CHANGES/REJECTED + confidence + critical_issues/major_concerns/minor_concerns。Critical/Major 零容忍。省略文件(§2)已显式列出，验证侧由 §4+全套件绿保证；若认为某省略文件含必须直审的安全判定面，请点名，我将补充原文重审(不隐形截断核心 hunk)。**R2 请重点复核**：§3A（R1 四个真实整改 MC-01/FC-M05+MN-01+tech-MC-01/FC-M06 的整改原文 + TDD 证据）是否闭合，§5A（FC-M01/M02/M03/M04 锁定设计澄清 + FC-M06/M07/N03/N06/N07 取证）是否接受为设计意图而非缺陷。
