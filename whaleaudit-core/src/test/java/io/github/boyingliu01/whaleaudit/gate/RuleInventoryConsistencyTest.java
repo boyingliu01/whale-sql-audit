@@ -124,6 +124,10 @@ class RuleInventoryConsistencyTest {
                 "/**\n * public static final String ID = \"WH099\";\n */\npublic class Whale099Fake {}",
                 "Whale099Fake"))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("找不到 ID 字面量");
+        assertThatThrownBy(() -> RuleInventoryParser.extractIdLiteral(
+                "/*\npublic static final String ID = \"WH099\";\n*/\npublic class Whale099Fake {}",
+                "Whale099Fake"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("找不到 ID 字面量");
 
         // ④ asList 块歧义：含注释 / 嵌套 asList / 0 无参构造
         assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
@@ -145,6 +149,15 @@ class RuleInventoryConsistencyTest {
         assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
                 "Arrays.<WhaleRule>asList(\n    new Whale001NoWhereUpdateDelete()", rules1))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("未闭合");
+        // AC-02.8：多 ));/嵌套括号歧义 与 起锚 >1 处 均 fail-closed，不提前截断、不静默取首个块
+        assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
+                "Arrays.<WhaleRule>asList(\n    new Whale001NoWhereUpdateDelete(),\n"
+                        + "    named(new Whale002BareSelectStar())),\n    new Whale003());", rules1))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("嵌套括号");
+        assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
+                "Arrays.<WhaleRule>asList(\n    new Whale001NoWhereUpdateDelete());\n"
+                        + "Arrays.<WhaleRule>asList(\n    new Whale002BareSelectStar());", rules1))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("起锚");
 
         // ⑥ 0 ID fail-closed：空目录 / 仅基础设施 / ast 空块
         Path empty = newRulesDir(tempDir, "empty");
@@ -179,8 +192,8 @@ class RuleInventoryConsistencyTest {
         Map<String, String> levels = RuleInventoryParser.extractDefaultRuleLevels(
                 RuleInventoryParser.readText(repoRoot.resolve(RULE_CONFIG_LOADER_RELATIVE)));
         assertIdentitySeparation(ast, plan, levels.keySet());
-        // 代码侧产出恰 9 条级别（WH001–WH009），与 ast(8)∪plan(1) 同基数（AC-03.1 刻意不对称：8 vs 9）
-        assertThat(levels).hasSize(9);
+        // 级别侧基数随 ast∪plan 动态成立（AC-03.1 刻意不对称 8 vs 9 由 A2/A3 保证，不硬编码条数）
+        assertThat(levels).hasSize(ast.size() + plan.size());
     }
 
     /**
@@ -248,6 +261,14 @@ class RuleInventoryConsistencyTest {
                         .getBytes(StandardCharsets.UTF_8));
         assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(explain))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("非字面量");
+        Path commentedExplain = tempDir.resolve("explain-commented");
+        Files.createDirectories(commentedExplain);
+        Files.write(commentedExplain.resolve("PlanBaz.java"),
+                ("package x;\npublic final class PlanBaz {\n"
+                        + "    // public static final String RULE_ID = OLD;\n"
+                        + "    public static final String RULE_ID = \"WH009\";\n}\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThat(RuleInventoryParser.extractPlanRuleIds(commentedExplain)).containsExactly("WH009");
         Path emptyExplain = tempDir.resolve("explain-empty");
         Files.createDirectories(emptyExplain);
         Files.write(emptyExplain.resolve("PlanBar.java"),
@@ -426,6 +447,12 @@ class RuleInventoryConsistencyTest {
         assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels("# 标题\n没有那句\n"))
                 .isInstanceOf(AssertionError.class).hasMessageContaining(MVP_ANCHOR);
         assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=error、WH002=warn、\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("句号");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                ok + "\n" + MVP_ANCHOR + "WH003=error。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("恰 1 处");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
                 MVP_ANCHOR + "WH001=error、\nWH002=warn。\n"))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("单行");
         assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
@@ -531,6 +558,8 @@ class RuleInventoryConsistencyTest {
         assertThat(RuleInventoryParser.extractPropertiesRuleIds(
                 "whale.audit.rule.WH001.level=error\n# 散文里提到 WH012 但无键值\n", "合成"))
                         .containsExactly("WH001");
+        assertThat(RuleInventoryParser.extractPropertiesRuleIds(
+                "## whale.audit.rule.WH001.level=error\n", "合成")).containsExactly("WH001");
         Set<String> known = new TreeSet<>(Arrays.asList("WH001", "WH008"));
         assertPropertiesLegal(known, known, "合成");
         assertThatThrownBy(() -> assertPropertiesLegal(

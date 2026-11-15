@@ -145,11 +145,12 @@ final class RuleInventoryParser {
      * 无参构造类名 → 读该类 ID 字面量归约（与磁盘侧同一 ID 归约，AC-02.2/02.8 语义等价）。
      */
     static Set<String> extractAstRuleIds(String whaleRulesSource, Path rulesDir) throws IOException {
-        int start = whaleRulesSource.indexOf(AST_START_ANCHOR);
-        if (start < 0) {
-            throw new AssertionError("WhaleRules: DEFAULT_RULES 列表起锚 '" + AST_START_ANCHOR
-                    + "' 缺失（重构后同步提取契约，fail-closed）");
+        int startAnchorCount = countOccurrences(whaleRulesSource, AST_START_ANCHOR);
+        if (startAnchorCount != 1) {
+            throw new AssertionError("WhaleRules: DEFAULT_RULES 列表起锚 '" + AST_START_ANCHOR + "' 须恰 1 处，实为 "
+                    + startAnchorCount + " 处（多列表块归属歧义，fail-closed 人工修复）");
         }
+        int start = whaleRulesSource.indexOf(AST_START_ANCHOR);
         int blockStart = start + AST_START_ANCHOR.length();
         int end = whaleRulesSource.indexOf(AST_STOP_ANCHOR, blockStart);
         if (end < 0) {
@@ -176,7 +177,7 @@ final class RuleInventoryParser {
         return ids;
     }
 
-    /** asList 块内歧义 fail-closed（AC-02.8）：注释 / 嵌套 asList → 结构歧义，人工修复解析器。 */
+    /** asList 块内歧义 fail-closed（AC-02.8）：注释 / 嵌套 asList / 嵌套括号 → 结构歧义，人工修复解析器。 */
     private static void assertAsListBlockUnambiguous(String block) {
         if (block.contains("//") || block.contains("/*")) {
             throw new AssertionError("WhaleRules: asList 块含注释，结构歧义（fail-closed，人工修复解析器）");
@@ -184,14 +185,19 @@ final class RuleInventoryParser {
         if (block.contains("asList(")) {
             throw new AssertionError("WhaleRules: asList 块含嵌套 asList，结构歧义（fail-closed，人工修复解析器）");
         }
+        if (block.contains("))")) {
+            throw new AssertionError("WhaleRules: asList 块含嵌套括号，首个 '));' 非真列表尾（提前截断歧义，"
+                    + "fail-closed，人工修复解析器）");
+        }
     }
 
     /**
      * ID 字面量提取（AC-02.2）：恰 1 处 {@code [public] static final String ID = "WHxxx";} → group(1)；
-     * 0 处 / &gt;1 处 / 非字面量初始化器 → fail-closed 点名 className。注释/字符串伪声明因行首锚 + 字面量尾部不命中。
+     * 0 处 / &gt;1 处 / 非字面量初始化器 → fail-closed 点名 className。匹配前先剥注释，
+     * 故注释内伪声明（含顶格块注释）不取，字符串与代码保留原文。
      */
     static String extractIdLiteral(String classSource, String className) {
-        Matcher m = ID_LITERAL.matcher(classSource);
+        Matcher m = ID_LITERAL.matcher(stripComments(classSource));
         if (!m.find()) {
             throw new AssertionError(className + ": 找不到 ID 字面量常量（命名契约或提取契约失效，fail-closed）");
         }
@@ -277,7 +283,7 @@ final class RuleInventoryParser {
         }
         Set<String> ids = new TreeSet<>();
         for (Path f : files) {
-            String src = readText(f);
+            String src = stripComments(readText(f));
             String className = f.getFileName().toString();
             int literalCount = countRegexLiteral(src);
             Matcher lit = PLAN_RULE_ID_LITERAL.matcher(src);
@@ -563,9 +569,13 @@ final class RuleInventoryParser {
         return ids;
     }
 
-    /** 行首 {@code #} 注释标记剥离（注释行与生效行同形提取，E11 形态不对称）。 */
+    /** 行首注释标记逐层剥离（{@code #}、{@code ##} 与生效行同形提取，E11 形态不对称）。 */
     private static String stripCommentMarker(String line) {
-        return line.startsWith("#") ? line.substring(1).trim() : line;
+        String out = line;
+        while (out.startsWith("#")) {
+            out = out.substring(1).trim();
+        }
+        return out;
     }
 
     /** 键值切分后只对键含 WH[0-9]{3} 的行施 canonical；含词干的散文注释（无 {@code =} 或键无 ID）忽略。 */
