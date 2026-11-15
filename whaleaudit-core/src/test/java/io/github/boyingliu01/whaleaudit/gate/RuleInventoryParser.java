@@ -124,20 +124,34 @@ final class RuleInventoryParser {
         return ids;
     }
 
-    /** 谓词③④：类声明非 abstract 且 implements WhaleRule 或 extends AbstractDmlRule（行文本定位，禁 REDOS）。 */
+    /** 谓词③④：类声明非 abstract 且 implements WhaleRule 或 extends AbstractDmlRule（类头可跨行，先遮蔽注释/字面量花括号）。 */
     private static boolean isRuleImplementation(String src, String className) {
-        Pattern decl = Pattern.compile(
-                "(?m)^[^\\n]*\\bclass[ \\t]+" + Pattern.quote(className) + "\\b[^\\n]*");
-        Matcher m = decl.matcher(src);
+        String code = maskBracesAndComments(src);
+        Matcher m = Pattern.compile("\\bclass[ \t]+" + Pattern.quote(className) + "\\b").matcher(code);
         if (!m.find()) {
             throw new AssertionError(className + ": 找不到类声明（提取契约失效，fail-closed）");
         }
-        String line = m.group();
-        String modifiers = line.substring(0, line.indexOf("class "));
+        int classIdx = m.start();
+        if (m.find()) {
+            throw new AssertionError(className + ": 同名 class 声明 >1 处（类头归属歧义，fail-closed 人工修复）");
+        }
+        String header = classHeader(code, classIdx, className).replaceAll("\\s+", " ");
+        String modifiers = header.substring(0, header.indexOf("class "));
         if (modifiers.contains("abstract")) {
             return false;
         }
-        return line.contains("implements WhaleRule") || line.contains("extends AbstractDmlRule");
+        return header.contains("implements WhaleRule") || header.contains("extends AbstractDmlRule");
+    }
+
+    /** 类头＝从所属语句起点（前一个 {@code ; } { } 之后）到 class 名之后第一个 '{'（不含）；'{@code '{' 缺失 fail-closed。 */
+    private static String classHeader(String code, int classIdx, String className) {
+        int brace = code.indexOf('{', classIdx);
+        if (brace < 0) {
+            throw new AssertionError(className + ": 类声明后未找到 '{'（类头截取失效，fail-closed）");
+        }
+        int start = Math.max(Math.max(code.lastIndexOf(';', classIdx), code.lastIndexOf('}', classIdx)),
+                code.lastIndexOf('{', classIdx)) + 1;
+        return code.substring(start, brace);
     }
 
     /**
@@ -216,30 +230,31 @@ final class RuleInventoryParser {
      * 默认级别侧（REQ-03，AC-03.6）：从 RuleConfigLoader 源文本提取 ID → ViolationLevel 常量名。
      * 锚＝独占行字段声明 {@code ... DEFAULT_RULE_LEVELS;} → 紧邻唯一 static 块（括号计数定位）→ 块内 m.put
      * → 块后 {@code DEFAULT_RULE_LEVELS = Collections.unmodifiableMap} 赋值锚。各失效分支 fail-closed。
+     * 全程在遮蔽后的等长文本上定位：注释与字面量里的花括号不参与括号计数，伪 m.put 不被提取（否则取错块＝假绿）。
      */
     static Map<String, String> extractDefaultRuleLevels(String src) {
-        int declStart = findFieldDeclStart(src, DEFAULT_LEVELS_FIELD);
+        String code = maskBracesAndComments(src);
+        int declStart = findFieldDeclStart(code, DEFAULT_LEVELS_FIELD);
         if (declStart < 0) {
             throw new AssertionError("DEFAULT_RULE_LEVELS 字段声明锚误定位（须独占行字段声明，注释/引用/赋值不计，fail-closed）");
         }
-        int declLineEnd = endOfLine(src, declStart);
-        if (countOccurrences(src, STATIC_BLOCK_ANCHOR) != 1) {
+        int declLineEnd = endOfLine(code, declStart);
+        if (countOccurrences(code, STATIC_BLOCK_ANCHOR) != 1) {
             throw new AssertionError("DEFAULT_RULE_LEVELS static 块定位歧义（全文 static 块须恰 1 处，fail-closed 人工修复）");
         }
-        int staticStart = src.indexOf(STATIC_BLOCK_ANCHOR, declLineEnd);
+        int staticStart = code.indexOf(STATIC_BLOCK_ANCHOR, declLineEnd);
         if (staticStart < 0) {
             throw new AssertionError("DEFAULT_RULE_LEVELS static 块定位歧义（声明锚之后未找到 static 块，fail-closed）");
         }
-        String between = src.substring(declLineEnd, staticStart);
-        if (!stripComments(between).trim().isEmpty()) {
+        if (!code.substring(declLineEnd, staticStart).trim().isEmpty()) {
             throw new AssertionError("DEFAULT_RULE_LEVELS 块前新增代码（声明与 static 块之间仅允许空白/注释，fail-closed）");
         }
         int braceIdx = staticStart + STATIC_BLOCK_ANCHOR.length() - 1;
-        int blockEnd = findBlockEnd(src, braceIdx);
+        int blockEnd = findBlockEnd(code, braceIdx);
         if (blockEnd < 0) {
             throw new AssertionError("DEFAULT_RULE_LEVELS static 块未闭合（括号计数失败，fail-closed）");
         }
-        String block = src.substring(braceIdx + 1, blockEnd);
+        String block = code.substring(braceIdx + 1, blockEnd);
         if (!block.contains(DEFAULT_LEVELS_FIELD + " = Collections.unmodifiableMap")) {
             throw new AssertionError("DEFAULT_RULE_LEVELS 赋值锚缺失（static 块末须含 unmodifiableMap 赋值，fail-closed）");
         }
@@ -509,7 +524,8 @@ final class RuleInventoryParser {
         int start = readmeText.indexOf(MVP_SENTENCE_ANCHOR) + MVP_SENTENCE_ANCHOR.length();
         int stop = readmeText.indexOf('。', start);
         if (stop < 0) {
-            throw new AssertionError("README: MVP 句缺句末句号（锚后须单行成句并以句号收束，fail-closed）");
+            throw new AssertionError("README: MVP 句缺中文句末句号「。」（锚后须单行成句并以「。」收束；"
+                    + "改用英文句号或整句缺失均视为契约破坏，fail-closed）");
         }
         int newline = readmeText.indexOf('\n', start);
         if (newline >= 0 && newline < stop) {
@@ -676,6 +692,58 @@ final class RuleInventoryParser {
             }
         }
         return -1;
+    }
+
+    /**
+     * 索引保形遮蔽：注释体整段、以及字符串/字符字面量内部的花括号替换为空格（换行与长度不变）。
+     * 只遮蔽花括号而保留字面量其余内容，是因为 m.put 的键本身就在字面量里，不能被抹平。
+     */
+    static String maskBracesAndComments(String src) {
+        StringBuilder out = new StringBuilder(src);
+        int i = 0;
+        int n = src.length();
+        while (i < n) {
+            if (src.startsWith("//", i)) {
+                i = blankRange(out, i, skipLineComment(src, i));
+            } else if (src.startsWith("/*", i)) {
+                i = blankRange(out, i, skipBlockComment(src, i));
+            } else if (src.charAt(i) == '"' || src.charAt(i) == '\'') {
+                i = maskBracesInLiteral(out, i);
+            } else {
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /** 遮蔽一个字面量内部的花括号，正确处理反斜杠转义；返回闭引号之后的下标。 */
+    private static int maskBracesInLiteral(StringBuilder out, int openQuote) {
+        char quote = out.charAt(openQuote);
+        int i = openQuote + 1;
+        while (i < out.length()) {
+            char c = out.charAt(i);
+            if (c == '\\') {
+                i += 2;
+            } else if (c == quote) {
+                return i + 1;
+            } else {
+                if (c == '{' || c == '}') {
+                    out.setCharAt(i, ' ');
+                }
+                i++;
+            }
+        }
+        return i;
+    }
+
+    /** [from, to) 内非换行字符置为空格，返回 to（保持下标与行号对齐）。 */
+    private static int blankRange(StringBuilder out, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (out.charAt(i) != '\n') {
+                out.setCharAt(i, ' ');
+            }
+        }
+        return to;
     }
 
     /** 去注释（// 行注释、/* 块注释）后的文本，用于「声明与 static 块之间仅空白/注释」校验。 */

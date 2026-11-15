@@ -129,6 +129,24 @@ class RuleInventoryConsistencyTest {
                 "Whale099Fake"))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("找不到 ID 字面量");
 
+        // ⑤ 多行类声明（implements 换行）：不识别会把未注册实现静默漏掉（假绿），换行的 abstract 仍须排除
+        Path rules3 = newRulesDir(tempDir, "rules3");
+        writeRule(rules3, "Whale001NoWhereUpdateDelete.java",
+                implSource("Whale001NoWhereUpdateDelete", "WH001", false));
+        writeRule(rules3, "Whale099Wrapped.java",
+                "public class Whale099Wrapped\n        implements WhaleRule {\n"
+                        + "    public static final String ID = \"WH099\";\n}\n");
+        writeRule(rules3, "Whale098WrappedAbstract.java",
+                "public abstract class Whale098WrappedAbstract\n        implements WhaleRule {\n"
+                        + "    public static final String ID = \"WH098\";\n}\n");
+        Set<String> disk3 = RuleInventoryParser.extractDiskRuleIds(rules3);
+        assertThat(disk3).containsExactly("WH001", "WH099");
+        assertThatThrownBy(() -> alignDiskAst(disk3,
+                RuleInventoryParser.extractAstRuleIds(astSource("Whale001NoWhereUpdateDelete"), rules3)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("实现了未注册")
+                .hasMessageContaining("WH099");
+
         // ④ asList 块歧义：含注释 / 嵌套 asList / 0 无参构造
         assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
                 "Arrays.<WhaleRule>asList(\n    new Whale001NoWhereUpdateDelete(), // x\n"
@@ -251,6 +269,14 @@ class RuleInventoryConsistencyTest {
                 .replace("        m.put(\"WH002\", ViolationLevel.WARN);\n",
                         "        m.put(PREFIX, ViolationLevel.WARN);\n")))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("结构歧义");
+
+        // 注释与字符串字面量里的花括号/伪 m.put 不得参与块定位与提取（否则取错块＝假绿，或误判重复键＝假红）
+        Map<String, String> noisy = RuleInventoryParser.extractDefaultRuleLevels(
+                VALID_LEVELS_SRC.replace("        m.put(\"WH001\", ViolationLevel.ERROR);\n",
+                          "        // 历史口径曾写：m.put(\"WH001\", ViolationLevel.OFF);\n"
+                        + "        String brace = \"}\";\n"
+                        + "        m.put(\"WH001\", ViolationLevel.ERROR);\n"));
+        assertThat(noisy.keySet()).containsExactly("WH001", "WH002");
 
         // 计划级侧解析契约（AC-03.3/03.5，§8 分支 G12）
         Path explain = tempDir.resolve("explain");
