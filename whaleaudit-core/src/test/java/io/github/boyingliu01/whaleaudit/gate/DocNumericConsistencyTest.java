@@ -43,6 +43,8 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+// sprint-20261112-52 REQ-006 / AC-006-01 / AC-006-05：本守卫强制活文档版本号⇄VERSION 一致
+// （AC-006-05 的「DocNumericConsistency 通过」项）与覆盖率阈值⇄pom 一致（AC-006-01 文档同源项）。
 @DisplayName("活文档数字⇄代码同源守卫（覆盖率阈值 / 项目版本号）")
 class DocNumericConsistencyTest {
 

@@ -54,6 +54,13 @@ public final class AuditConfig {
      */
     private final AttributionConfig attributionConfig;
 
+    /**
+     * 应用名（REQ-003，配置键 {@code whale.audit.appName}）：例外四元组的应用身份维。
+     * 未配置为 {@code null}——此时所有例外不生效（fail-closed，见 {@link ExemptionAppNameGuard}）。
+     * 经 {@link Builder} 设置；既有 telescoping 构造器留空（null）以兼容存量调用方。
+     */
+    private final String appName;
+
     public AuditConfig(boolean enabled,
                        boolean shadow,
                        Env env,
@@ -120,18 +127,33 @@ public final class AuditConfig {
                        GovernanceMode governanceMode,
                        long configVersion,
                        AttributionConfig attributionConfig) {
-        this.enabled = enabled;
-        this.shadow = shadow;
-        this.env = env == null ? Env.PROD : env;
-        this.dbType = dbType;
-        this.cacheMaxEntries = cacheMaxEntries;
-        this.negativeCacheMaxEntries = negativeCacheMaxEntries;
-        this.negativeCacheTtlSeconds = negativeCacheTtlSeconds;
-        this.parseFailAction = parseFailAction;
-        this.summaryLogEnabled = summaryLogEnabled;
-        this.governanceMode = governanceMode == null ? GovernanceMode.OFF : governanceMode;
-        this.configVersion = configVersion;
-        this.attributionConfig = attributionConfig == null ? new AttributionConfig() : attributionConfig;
+        this(new Builder()
+                .enabled(enabled).shadow(shadow).env(env).dbType(dbType)
+                .cacheMaxEntries(cacheMaxEntries).negativeCacheMaxEntries(negativeCacheMaxEntries)
+                .negativeCacheTtlSeconds(negativeCacheTtlSeconds).parseFailAction(parseFailAction)
+                .summaryLogEnabled(summaryLogEnabled).governanceMode(governanceMode)
+                .configVersion(configVersion).attributionConfig(attributionConfig));
+    }
+
+    /**
+     * 规范构造（Builder 唯一入口）：appName 经 {@link Builder} 设置，
+     * 不再扩第 13 个构造参数（:110「next addition must use a builder」契约，REQ-003 / Fork6A）。
+     * 既有 4 个 telescoping 公共构造器逐级 delegate 至此，appName 留空（null）兼容存量。
+     */
+    private AuditConfig(Builder b) {
+        this.enabled = b.enabled;
+        this.shadow = b.shadow;
+        this.env = b.env == null ? Env.PROD : b.env;
+        this.dbType = b.dbType;
+        this.cacheMaxEntries = b.cacheMaxEntries;
+        this.negativeCacheMaxEntries = b.negativeCacheMaxEntries;
+        this.negativeCacheTtlSeconds = b.negativeCacheTtlSeconds;
+        this.parseFailAction = b.parseFailAction;
+        this.summaryLogEnabled = b.summaryLogEnabled;
+        this.governanceMode = b.governanceMode == null ? GovernanceMode.OFF : b.governanceMode;
+        this.configVersion = b.configVersion;
+        this.attributionConfig = b.attributionConfig == null ? new AttributionConfig() : b.attributionConfig;
+        this.appName = b.appName;
     }
 
     public boolean isEnabled() {
@@ -196,6 +218,14 @@ public final class AuditConfig {
         return attributionConfig;
     }
 
+    /**
+     * 应用名（REQ-003）。未配置 {@code whale.audit.appName} 时为 {@code null}，
+     * 此时所有例外不生效（fail-closed，见 {@link ExemptionAppNameGuard}）。
+     */
+    public String getAppName() {
+        return appName;
+    }
+
     @Override
     public String toString() {
         return "AuditConfig{enabled=" + enabled + ", shadow=" + shadow + ", env=" + env + ", dbType=" + dbType
@@ -204,6 +234,104 @@ public final class AuditConfig {
                 + ", parseFailAction=" + parseFailAction + ", summaryLogEnabled=" + summaryLogEnabled
                 + ", governanceMode=" + governanceMode
                 + ", configVersion=" + configVersion
+                + ", appName=" + appName
                 + ", attribution=" + attributionConfig + '}';
+    }
+
+    /** 创建 Builder（REQ-003：新增字段一律经 Builder，不再扩构造参数）。 */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /**
+     * {@link AuditConfig} 构建器（Effective Java Item 2）。
+     *
+     * <p>默认值与既有构造器口径一致：env=null→PROD、governanceMode=null→OFF、
+     * attributionConfig=null→默认、appName=null（未配置）。其余标量给出保守默认，
+     * 生产加载器 {@code RuleConfigLoader.build()} 会显式设置全部字段。</p>
+     */
+    public static final class Builder {
+        private boolean enabled = true;
+        private boolean shadow = true;
+        private Env env;
+        private DbType dbType;
+        private int cacheMaxEntries = DEFAULT_CACHE_MAX_ENTRIES;
+        private int negativeCacheMaxEntries = DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES;
+        private int negativeCacheTtlSeconds = DEFAULT_NEGATIVE_CACHE_TTL_SECONDS;
+        private ParseFailAction parseFailAction = ParseFailAction.ALLOW;
+        private boolean summaryLogEnabled = true;
+        private GovernanceMode governanceMode;
+        private long configVersion;
+        private AttributionConfig attributionConfig;
+        private String appName;
+
+        public Builder enabled(boolean v) {
+            this.enabled = v;
+            return this;
+        }
+
+        public Builder shadow(boolean v) {
+            this.shadow = v;
+            return this;
+        }
+
+        public Builder env(Env v) {
+            this.env = v;
+            return this;
+        }
+
+        public Builder dbType(DbType v) {
+            this.dbType = v;
+            return this;
+        }
+
+        public Builder cacheMaxEntries(int v) {
+            this.cacheMaxEntries = v;
+            return this;
+        }
+
+        public Builder negativeCacheMaxEntries(int v) {
+            this.negativeCacheMaxEntries = v;
+            return this;
+        }
+
+        public Builder negativeCacheTtlSeconds(int v) {
+            this.negativeCacheTtlSeconds = v;
+            return this;
+        }
+
+        public Builder parseFailAction(ParseFailAction v) {
+            this.parseFailAction = v;
+            return this;
+        }
+
+        public Builder summaryLogEnabled(boolean v) {
+            this.summaryLogEnabled = v;
+            return this;
+        }
+
+        public Builder governanceMode(GovernanceMode v) {
+            this.governanceMode = v;
+            return this;
+        }
+
+        public Builder configVersion(long v) {
+            this.configVersion = v;
+            return this;
+        }
+
+        public Builder attributionConfig(AttributionConfig v) {
+            this.attributionConfig = v;
+            return this;
+        }
+
+        public Builder appName(String v) {
+            this.appName = v;
+            return this;
+        }
+
+        public AuditConfig build() {
+            return new AuditConfig(this);
+        }
     }
 }

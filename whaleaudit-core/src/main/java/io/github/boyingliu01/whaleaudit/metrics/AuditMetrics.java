@@ -50,6 +50,12 @@ public class AuditMetrics implements AuditMetricsMXBean {
     /** 违规量：键 = ruleId|level（如 WH002|WARN）。跨 ruleId 聚合，故不属三组之一。 */
     private final ConcurrentMap<String, AtomicLong> violationCounts = new ConcurrentHashMap<String, AtomicLong>();
 
+    /** 例外命中量：键 = ruleId。命中例外的违规不计入 violationCounts，只计这里（设计 §3.1）。 */
+    private final ConcurrentMap<String, AtomicLong> exemptionHits = new ConcurrentHashMap<String, AtomicLong>();
+
+    /** 例外过期量：键 = ruleId。台账有匹配但 reviewBy 已过期 → 失效回阻断，逐次累加（AC-004-05）。 */
+    private final ConcurrentMap<String, AtomicLong> exemptionExpired = new ConcurrentHashMap<String, AtomicLong>();
+
     private volatile ScheduledExecutorService scheduler;
 
     @SuppressFBWarnings(value = "REC_CATCH_EXCEPTION", justification = "构造期初始化兜底：捕获宽异常保证指标对象构造成功（fail-open）")
@@ -72,12 +78,22 @@ public class AuditMetrics implements AuditMetricsMXBean {
     }
 
     public void incViolation(String ruleId, io.github.boyingliu01.whaleaudit.api.ViolationLevel level) {
-        String key = ruleId + "|" + level.name();
-        AtomicLong c = violationCounts.get(key);
-        if (c == null) {
-            c = violationCounts.computeIfAbsent(key, k -> new AtomicLong());
-        }
-        c.incrementAndGet();
+        bump(violationCounts, ruleId + "|" + level.name());
+    }
+
+    /** 例外命中：按 ruleId 累加（命中例外的违规不走 incViolation）。 */
+    public void incExemptionHit(String ruleId) {
+        bump(exemptionHits, ruleId);
+    }
+
+    /** 例外过期：按 ruleId 累加（失效回阻断，每次匹配都计，即便过期 WARN 已去重）。 */
+    public void incExemptionExpired(String ruleId) {
+        bump(exemptionExpired, ruleId);
+    }
+
+    /** 键计数自增：computeIfAbsent 保证原子建槽，避免「先 get 再 put」的竞态与重复样板。 */
+    private static void bump(ConcurrentMap<String, AtomicLong> counters, String key) {
+        counters.computeIfAbsent(key, k -> new AtomicLong()).incrementAndGet();
     }
 
     public void incShadow() {
@@ -238,9 +254,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
         double rate = parseCache.parseFailRate(total);
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
+                            + "exemptionHits={}, exemptionExpired={}, "
                             + "parseFail={}({}), parseRecovered={}, negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
                             + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
                     dataSourceId, total, violationCounts, verdict.shadowCount(), verdict.blockedCount(),
+                    exemptionHits, exemptionExpired,
                     parseCache.parseFailCount(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
                     parseCache.parseRecoveredCount(),
                     parseCache.negativeCacheHits(), parseCache.cacheHits(), parseCache.cacheMisses(),
@@ -264,8 +282,23 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     @Override
     public Map<String, Long> getViolationCounts() {
+        return snapshotOf(violationCounts);
+    }
+
+    @Override
+    public Map<String, Long> getExemptionHits() {
+        return snapshotOf(exemptionHits);
+    }
+
+    @Override
+    public Map<String, Long> getExemptionExpired() {
+        return snapshotOf(exemptionExpired);
+    }
+
+    /** 把一组原子计数读成不可变快照（最终一致观测口径，无需强一致）。 */
+    private static Map<String, Long> snapshotOf(ConcurrentMap<String, AtomicLong> counters) {
         ConcurrentMap<String, Long> snapshot = new ConcurrentHashMap<String, Long>();
-        for (Map.Entry<String, AtomicLong> e : violationCounts.entrySet()) {
+        for (Map.Entry<String, AtomicLong> e : counters.entrySet()) {
             snapshot.put(e.getKey(), e.getValue().get());
         }
         return snapshot;

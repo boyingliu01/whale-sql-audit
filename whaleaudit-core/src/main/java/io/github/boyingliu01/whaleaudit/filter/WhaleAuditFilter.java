@@ -507,7 +507,8 @@ public class WhaleAuditFilter extends FilterAdapter {
         return String.valueOf(ac.isEnabled()) + '|' + ac.isShadow() + '|' + ac.getEnv() + '|' + ac.getDbType()
                 + '|' + ac.getCacheMaxEntries() + '|' + ac.getNegativeCacheMaxEntries()
                 + '|' + ac.getNegativeCacheTtlSeconds() + '|' + ac.getParseFailAction()
-                + '|' + ac.isSummaryLogEnabled() + '|' + ac.getGovernanceMode() + '|' + lc.getRules();
+                + '|' + ac.isSummaryLogEnabled() + '|' + ac.getGovernanceMode()
+                + '|' + ac.getAppName() + '|' + lc.getRules();
     }
 
     private void scheduledReloadCheck() {

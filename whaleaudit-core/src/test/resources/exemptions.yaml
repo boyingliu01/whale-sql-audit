@@ -41,16 +41,66 @@
   reason: "日志实参为配置键/路径/异常消息，非外部不可信输入，无日志注入面"
   reviewBy: "2027-10-20"
 
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "例外台账加载失败 ERROR 实参为台账路径（运维配置）/内部异常类型名/布尔标志，非外部不可信输入，无日志注入面（REQ-002 handleExemptionLoadFailure）"
+  reviewBy: "2027-11-13"
+
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ConfigValueParser.java"
   rule: "CRLF_INJECTION_LOGS"
   reason: "日志实参为配置键/值，非外部不可信输入，无日志注入面（自 RuleConfigLoader 迁入的 env 解析）"
   reviewBy: "2027-10-20"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionEntry.java"
+  rule: "ParameterNumberCheck"
+  reason: "8 字段不可变值对象（四元组 + id/reason/owner/reviewBy），解析器是唯一生产者；与 AuditConfig 同口径，后续增字段改用 builder"
+  reviewBy: "2027-11-12"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionsParser.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "四元组重复 WARN 实参为台账 id/行号，运维配置非外部不可信输入，无日志注入面"
+  reviewBy: "2027-11-12"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionSet.java"
+  rule: "SING_SINGLETON_GETTER_NOT_SYNCHRONIZED"
+  reason: "EMPTY 为 static final 不可变实例（final 字段 + unmodifiable 视图 + 防御性拷贝），类加载期急切初始化，无懒加载竞态/可变状态，empty()/of() getter 无需同步（SpotBugs 误报）"
+  reviewBy: "2027-11-12"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "appName 缺失一次性 WARN 实参为固定提示文案与配置键名，均由本类生成，非外部不可信输入，无日志注入面"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+  rule: "SING_SINGLETON_HAS_NONPRIVATE_CONSTRUCTOR"
+  reason: "构造器有意非私有以供单测 new 独立实例（一次性闩锁永久静默、共享单例无法跨用例复位，须独立实例确定性验证去重）；生产恒用 shared() 的 static final 急切初始化单例，无重复告警面。文档化测试取舍，非封装缺陷"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+  rule: "SING_SINGLETON_GETTER_NOT_SYNCHRONIZED"
+  reason: "SHARED 为 static final 急切初始化（类加载期完成），无懒加载竞态；shared() 仅返回共享引用，闩锁并发由 AtomicBoolean.compareAndSet 保证，getter 无需同步（SpotBugs 误报，与 ExemptionSet 同口径）"
+  reviewBy: "2027-11-13"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
   rule: "DoubleCheckedLocking"
   reason: "current 字段已 volatile，DCL 语义正确（PMD 误报）"
   reviewBy: "2027-10-20"
 
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderExemptionTest.java"
+  rule: "CloseResource"
+  reason: "并发读+reload 冒烟用例的 ExecutorService 在 finally 中无条件 shutdownNow，PMD 认不出成对关闭路径"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderExemptionTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "并发读线程需捕获任何异常并计入 failures（断言无 torn read/异常），测试有意宽捕获"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderExemptionTest.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "并发写线程需捕获任何异常并计入 failures（reload 期间读一致性冒烟），测试有意宽捕获"
+  reviewBy: "2027-11-13"
+
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
   rule: "CRLF_INJECTION_LOGS"
   reason: "日志实参为违规描述/异常消息，内部生成，无日志注入面"
@@ -60,6 +110,16 @@
   rule: "CRLF_INJECTION_LOGS"
   reason: "日志实参为违规描述/异常消息，内部生成，无日志注入面"
   reviewBy: "2027-10-20"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "reportWaived 留痕实参为审批台账字段（id/reason/owner/reviewBy）/规则号/指纹/归因，经人工审批与内部生成，非外部不可信输入，无日志注入面（REQ-004）"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "reportExemptionExpired 告警实参为审批台账字段/规则号/指纹，经人工审批与内部生成，非外部不可信输入，无日志注入面（REQ-004）"
+  reviewBy: "2027-11-13"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
   rule: "CT_CONSTRUCTOR_THROW"
@@ -1334,6 +1394,16 @@
   rule: "GuardLogStatement"
   reason: "日志级别守卫位于调用方（logViolation 的 isWarnEnabled / logDowngraded 的 isInfoEnabled），PMD 无法跨方法识别"
   reviewBy: "2027-10-26"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "reportWaived 的 isInfoEnabled 守卫在本方法内早退，PMD 无法识别同方法内的级别门（REQ-004）"
+  reviewBy: "2027-11-13"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporter.java"
+  rule: "GuardLogStatement"
+  reason: "reportExemptionExpired 的 isWarnEnabled 守卫在本方法内，PMD 无法识别同方法内的级别门（REQ-004）"
+  reviewBy: "2027-11-13"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
   rule: "ParameterNumberCheck"
