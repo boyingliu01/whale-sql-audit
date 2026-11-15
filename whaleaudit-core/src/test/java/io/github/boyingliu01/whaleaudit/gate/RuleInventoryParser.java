@@ -5,8 +5,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,6 +43,27 @@ final class RuleInventoryParser {
 
     private static final String AST_START_ANCHOR = "Arrays.<WhaleRule>asList(";
     private static final String AST_STOP_ANCHOR = "));";
+
+    /** static 块内默认级别登记：m.put("WHxxx", ViolationLevel.CONST);（REDOS-safe，量词被固定 token 分隔）。 */
+    private static final Pattern PUT_ENTRY = Pattern.compile(
+            "m\\.put\\(\\s*\"(WH[0-9]{3})\"\\s*,\\s*ViolationLevel\\.([A-Z]+)\\s*\\)");
+
+    /** 计划级 RULE_ID 字面量：与 ID_LITERAL 同形态，仅常量名换为 RULE_ID（AC-03.3）。 */
+    private static final Pattern PLAN_RULE_ID_LITERAL = Pattern.compile(
+            "(?m)^\\s*(?:public\\s+)?static\\s+final\\s+String\\s+RULE_ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
+
+    /** 计划级 RULE_ID 声明探测（含非字面量）：{@code String RULE_ID =}；用于「声明但非字面量」fail-closed（AC-03.3）。 */
+    private static final Pattern PLAN_RULE_ID_DECL = Pattern.compile("String\\s+RULE_ID\\s*=");
+
+    private static final String DEFAULT_LEVELS_FIELD = "DEFAULT_RULE_LEVELS";
+    private static final String STATIC_BLOCK_ANCHOR = "static {";
+
+    /** 规范化后列1 ID 形态校验（AC-04.2）。 */
+    private static final Pattern WH_ID = Pattern.compile("WH[0-9]{3}");
+
+    /** 规范化后列3 级别白名单（AC-04.3）；未知 token fail-closed。 */
+    private static final Set<String> KNOWN_LEVELS =
+            new TreeSet<>(Arrays.asList("error", "warn", "off", "info"));
 
     private RuleInventoryParser() {
     }
@@ -175,5 +200,520 @@ final class RuleInventoryParser {
             throw new AssertionError(className + ": ID 常量重复声明（>1 处，fail-closed）");
         }
         return id;
+    }
+
+    // ------------------------------------------------------------------
+    // REQ-03：默认级别侧 + 计划级侧
+    // ------------------------------------------------------------------
+
+    /**
+     * 默认级别侧（REQ-03，AC-03.6）：从 RuleConfigLoader 源文本提取 ID → ViolationLevel 常量名。
+     * 锚＝独占行字段声明 {@code ... DEFAULT_RULE_LEVELS;} → 紧邻唯一 static 块（括号计数定位）→ 块内 m.put
+     * → 块后 {@code DEFAULT_RULE_LEVELS = Collections.unmodifiableMap} 赋值锚。各失效分支 fail-closed。
+     */
+    static Map<String, String> extractDefaultRuleLevels(String src) {
+        int declStart = findFieldDeclStart(src, DEFAULT_LEVELS_FIELD);
+        if (declStart < 0) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS 字段声明锚误定位（须独占行字段声明，注释/引用/赋值不计，fail-closed）");
+        }
+        int declLineEnd = endOfLine(src, declStart);
+        if (countOccurrences(src, STATIC_BLOCK_ANCHOR) != 1) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS static 块定位歧义（全文 static 块须恰 1 处，fail-closed 人工修复）");
+        }
+        int staticStart = src.indexOf(STATIC_BLOCK_ANCHOR, declLineEnd);
+        if (staticStart < 0) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS static 块定位歧义（声明锚之后未找到 static 块，fail-closed）");
+        }
+        String between = src.substring(declLineEnd, staticStart);
+        if (!stripComments(between).trim().isEmpty()) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS 块前新增代码（声明与 static 块之间仅允许空白/注释，fail-closed）");
+        }
+        int braceIdx = staticStart + STATIC_BLOCK_ANCHOR.length() - 1;
+        int blockEnd = findBlockEnd(src, braceIdx);
+        if (blockEnd < 0) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS static 块未闭合（括号计数失败，fail-closed）");
+        }
+        String block = src.substring(braceIdx + 1, blockEnd);
+        if (!block.contains(DEFAULT_LEVELS_FIELD + " = Collections.unmodifiableMap")) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS 赋值锚缺失（static 块末须含 unmodifiableMap 赋值，fail-closed）");
+        }
+        return parsePutEntries(block);
+    }
+
+    /** static 块内 m.put 解析：键数与字面量命中数不符 / 重复键 / 0 条 → fail-closed。返回 ID → 级别常量名。 */
+    private static Map<String, String> parsePutEntries(String block) {
+        int putCount = countOccurrences(block, "m.put(");
+        Map<String, String> levels = new TreeMap<>();
+        Matcher m = PUT_ENTRY.matcher(block);
+        while (m.find()) {
+            if (levels.put(m.group(1), m.group(2)) != null) {
+                throw new AssertionError("DEFAULT_RULE_LEVELS 重复键: " + m.group(1) + "（同一 ID 两次 m.put，fail-closed）");
+            }
+        }
+        if (levels.size() != putCount) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS 结构歧义（m.put 行数 " + putCount + " ≠ 字面量命中数 "
+                    + levels.size() + "，存在非字面量键/值，fail-closed）");
+        }
+        if (levels.isEmpty()) {
+            throw new AssertionError("DEFAULT_RULE_LEVELS static 块 0 条 m.put（fail-closed，级别提取契约破坏?）");
+        }
+        return levels;
+    }
+
+    /**
+     * 计划级侧（REQ-03，AC-03.3）：枚举 explain 包全部 *.java，取每个 {@code static final String RULE_ID = "WHxxx";}
+     * 字面量常量（含同文件多常量/嵌套类）。声明存在但非字面量 / 0 个 ID → fail-closed。不硬编码 WH009。
+     */
+    static Set<String> extractPlanRuleIds(Path explainDir) throws IOException {
+        if (!Files.isDirectory(explainDir)) {
+            throw new AssertionError("explain 目录不存在或不是目录: " + explainDir + "（fail-closed，不跳过）");
+        }
+        List<Path> files;
+        try (Stream<Path> list = Files.list(explainDir)) {
+            files = list.filter(f -> f.toString().endsWith(".java")).sorted().collect(Collectors.toList());
+        }
+        if (files.isEmpty()) {
+            throw new AssertionError("explain 目录 " + explainDir + " 下 0 个 .java（fail-closed）");
+        }
+        Set<String> ids = new TreeSet<>();
+        for (Path f : files) {
+            String src = readText(f);
+            String className = f.getFileName().toString();
+            int literalCount = countRegexLiteral(src);
+            Matcher lit = PLAN_RULE_ID_LITERAL.matcher(src);
+            while (lit.find()) {
+                if (!ids.add(lit.group(1))) {
+                    throw new AssertionError("计划级 RULE_ID 重复: " + lit.group(1) + "（类 " + className + "，fail-closed）");
+                }
+            }
+            int decls = countRegex(PLAN_RULE_ID_DECL, src);
+            if (decls > literalCount) {
+                throw new AssertionError(className + ": RULE_ID 非字面量，改契约（存在 String RULE_ID = 声明但无 WHxxx 字面量，fail-closed）");
+            }
+        }
+        if (ids.isEmpty()) {
+            throw new AssertionError("计划级侧 0 个 RULE_ID（explain 包，fail-closed，E7 契约失效?）");
+        }
+        return ids;
+    }
+
+    /** 同文本内 PLAN_RULE_ID_LITERAL 字面量命中数（每次新建 matcher，避免游标复用）。 */
+    private static int countRegexLiteral(String src) {
+        return countRegex(PLAN_RULE_ID_LITERAL, src);
+    }
+
+    // ------------------------------------------------------------------
+    // REQ-04：共享规范化 + 文档表侧
+    // ------------------------------------------------------------------
+
+    /**
+     * 规范化 ID（REQ-04/05/06 共享）：去 markdown 强调反引号/星号 → 去成对括号（含内容）
+     * → trim → 取首 token。括号内容整体丢弃（如「WH009（计划级）」→ WH009）。
+     */
+    static String normalizeId(String raw) {
+        String s = raw.replace("`", "").replace("*", "");
+        s = stripParenthetical(s);
+        return firstToken(s.trim());
+    }
+
+    /** 规范化级别（REQ-04/05/06 共享）：与 normalizeId 同源清洗后小写（ERROR/off → error/off）。 */
+    static String normalizeLevel(String raw) {
+        return normalizeId(raw).toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 文档规则表侧（REQ-04）：锚点恰 1 处（否则 fail-closed 点名 label+anchor）→ 锚后区域逐行，
+     * 首个非表格行截断；跳过分隔行与表头行；数据行 3 列，列1 规范化后须 WH[0-9]{3}，
+     * 列3 规范化后须 ∈ KNOWN_LEVELS；重复 ID / 0 数据行 fail-closed。返回 ID → 规范化级别。
+     */
+    static Map<String, String> extractDocTable(String docText, String anchor, String label) {
+        int anchorCount = countOccurrences(docText, anchor);
+        if (anchorCount != 1) {
+            throw new AssertionError(label + ": 内容锚须恰 1 处，实为 " + anchorCount + "（锚 \"" + anchor
+                    + "\"，fail-closed）");
+        }
+        String region = docText.substring(docText.indexOf(anchor) + anchor.length());
+        Map<String, String> result = new TreeMap<>();
+        boolean started = false;
+        for (String line : region.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("|")) {
+                if (started) {
+                    break;
+                }
+                continue;
+            }
+            started = true;
+            if (isSeparatorRow(trimmed) || isHeaderRow(trimmed)) {
+                continue;
+            }
+            String[] idLevel = parseDataRow(trimmed, label);
+            if (result.put(idLevel[0], idLevel[1]) != null) {
+                throw new AssertionError(label + ": 文档表重复 ID: " + idLevel[0] + "（fail-closed）");
+            }
+        }
+        if (result.isEmpty()) {
+            throw new AssertionError(label + ": 文档表 0 数据行（锚 \"" + anchor + "\" 后无 ID 表体，fail-closed）");
+        }
+        return result;
+    }
+
+    /** 数据行解析：列数≠3 / 列1 非 WH id / 列3 未知级别 token 均 fail-closed 点名 label+原始行。 */
+    private static String[] parseDataRow(String line, String label) {
+        String[] cols = dataColumns(line);
+        if (cols == null) {
+            throw new AssertionError(label + ": 文档表数据行列数≠3（行 \"" + line + "\"，fail-closed）");
+        }
+        String id = normalizeId(cols[0]);
+        if (!WH_ID.matcher(id).matches()) {
+            throw new AssertionError(label + ": 文档表非 ID 数据行列1 \"" + cols[0] + "\"（规范化后 " + id
+                    + " 不符 WH[0-9]{3}，fail-closed）");
+        }
+        String level = normalizeLevel(cols[2]);
+        if (!KNOWN_LEVELS.contains(level)) {
+            throw new AssertionError(label + ": 文档表列3 未知 token \"" + cols[2] + "\"（规范化后 " + level
+                    + " ∉ " + KNOWN_LEVELS + "，fail-closed）");
+        }
+        return new String[] {id, level};
+    }
+
+    /** 表格行拆 3 列（去首尾竖线后 split）；列数≠3 返回 null 交调用方 fail-closed。 */
+    private static String[] dataColumns(String line) {
+        String body = line;
+        if (body.startsWith("|")) {
+            body = body.substring(1);
+        }
+        if (body.endsWith("|")) {
+            body = body.substring(0, body.length() - 1);
+        }
+        String[] cols = body.split("\\|", -1);
+        if (cols.length != 3) {
+            return null;
+        }
+        for (int i = 0; i < cols.length; i++) {
+            cols[i] = cols[i].trim();
+        }
+        return cols;
+    }
+
+    /** markdown 分隔行：仅由 -、:、|、空白构成且至少含一个 -。 */
+    private static boolean isSeparatorRow(String line) {
+        boolean hasDash = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '-') {
+                hasDash = true;
+            } else if (c != ':' && c != '|' && !Character.isWhitespace(c)) {
+                return false;
+            }
+        }
+        return hasDash;
+    }
+
+    /** 表头行：3 列且列1 规范化后为「规则」。 */
+    private static boolean isHeaderRow(String line) {
+        String[] cols = dataColumns(line);
+        return cols != null && "规则".equals(normalizeId(cols[0]));
+    }
+
+    /** 迭代删除最内层之外的成对括号及其内容；未闭合括号保留原文（下游 ID/级别校验会 fail-closed）。 */
+    private static String stripParenthetical(String s) {
+        String out = s;
+        while (true) {
+            int open = earliestIndex(out, 0, '（', '(');
+            if (open < 0) {
+                return out;
+            }
+            int close = earliestIndex(out, open + 1, '）', ')');
+            if (close < 0) {
+                return out;
+            }
+            out = out.substring(0, open) + out.substring(close + 1);
+        }
+    }
+
+    /** 自 from 起 a、b 两字符的更早出现下标；均无返回 -1。 */
+    private static int earliestIndex(String s, int from, char a, char b) {
+        int ia = s.indexOf(a, from);
+        int ib = s.indexOf(b, from);
+        if (ia < 0) {
+            return ib;
+        }
+        if (ib < 0) {
+            return ia;
+        }
+        return Math.min(ia, ib);
+    }
+
+    /** 首个空白前的 token；无空白返回整串。 */
+    private static String firstToken(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isWhitespace(s.charAt(i))) {
+                return s.substring(0, i);
+            }
+        }
+        return s;
+    }
+
+    // ------------------------------------------------------------------
+    // REQ-05：README 侧 / REQ-06：配置示例侧
+    // ------------------------------------------------------------------
+
+    /** README 散文条数短语（AC-05.1）：阿拉伯数字+空格+条规则；中文数字/「每条规则」不命中。 */
+    private static final Pattern README_COUNT = Pattern.compile("([0-9]+) 条规则");
+
+    private static final String MVP_SENTENCE_ANCHOR = "MVP 规则默认级别：";
+    private static final String RULE_STEM = "whale.audit.rule";
+    private static final String RULE_KEY_CANONICAL = "whale.audit.rule.";
+    private static final String FIX_KEY_VALUE = "修复：改为 键=值，等号两侧无空格/无引号/无续行";
+
+    /**
+     * README 条数（REQ-05，AC-05.1）：全文匹配 {@code ([0-9]+) 条规则}，恰 1 处才解析；
+     * 0 或 &gt;1 fail-closed 列出所有起始下标 + 代码块提示（不排除代码块/注释＝安全口径）。
+     */
+    static int extractReadmeRuleCount(String readmeText) {
+        Matcher m = README_COUNT.matcher(readmeText);
+        String digits = null;
+        int hits = 0;
+        StringBuilder positions = new StringBuilder();
+        while (m.find()) {
+            hits++;
+            positions.append(m.start()).append(' ');
+            if (digits == null) {
+                digits = m.group(1);
+            }
+        }
+        if (hits != 1) {
+            throw new AssertionError("README: 条数短语须保持恰一处「[0-9]+ 条规则」，实为 " + hits
+                    + " 处（起始下标 " + positions.toString().trim() + "；命中若位于代码块内同样计入，fail-closed）");
+        }
+        return Integer.parseInt(digits);
+    }
+
+    /**
+     * README「MVP 规则默认级别」句（REQ-05，AC-05.2）：句锚恰 1 处 → 锚后至首个 {@code 。} 止；
+     * 句号前遇换行（跨行折行）fail-closed；按 {@code 、} split，每元素剥括注后须 {@code WH[0-9]{3}=<level>}。
+     */
+    static Map<String, String> extractReadmeMvpLevels(String readmeText) {
+        int anchorCount = countOccurrences(readmeText, MVP_SENTENCE_ANCHOR);
+        if (anchorCount != 1) {
+            throw new AssertionError("README: 句锚「" + MVP_SENTENCE_ANCHOR + "」须恰 1 处，实为 " + anchorCount
+                    + " 处（fail-closed）");
+        }
+        int start = readmeText.indexOf(MVP_SENTENCE_ANCHOR) + MVP_SENTENCE_ANCHOR.length();
+        int stop = readmeText.indexOf('。', start);
+        if (stop < 0) {
+            throw new AssertionError("README: MVP 句缺句末句号（锚后须单行成句并以句号收束，fail-closed）");
+        }
+        int newline = readmeText.indexOf('\n', start);
+        if (newline >= 0 && newline < stop) {
+            throw new AssertionError("README: MVP 句须单行不折行（句号之前遇到换行，fail-closed）");
+        }
+        Map<String, String> levels = new TreeMap<>();
+        for (String element : readmeText.substring(start, stop).split("、", -1)) {
+            putMvpEntry(levels, element);
+        }
+        if (levels.isEmpty()) {
+            throw new AssertionError("README: MVP 句 0 元素（锚与句号之间无 WH[0-9]{3}=级别 条目，fail-closed）");
+        }
+        return levels;
+    }
+
+    /** MVP 句单元素：去 markdown 强调与括注后须 ID=级别；空元素跳过，未知级别/重复 ID fail-closed。 */
+    private static void putMvpEntry(Map<String, String> levels, String element) {
+        String cleaned = stripParenthetical(element.replace("`", "").replace("*", "")).trim();
+        if (cleaned.isEmpty()) {
+            return;
+        }
+        int eq = cleaned.indexOf('=');
+        if (eq < 0) {
+            throw new AssertionError("README: MVP 句元素须形如 WH[0-9]{3}=<level>，实为 \"" + element
+                    + "\"（fail-closed）");
+        }
+        String id = normalizeId(cleaned.substring(0, eq));
+        if (!WH_ID.matcher(id).matches()) {
+            throw new AssertionError("README: MVP 句元素 ID 不符 WH[0-9]{3}: \"" + element + "\"（规范化后 " + id + "）");
+        }
+        String level = normalizeLevel(cleaned.substring(eq + 1));
+        if (!KNOWN_LEVELS.contains(level)) {
+            throw new AssertionError("README: MVP 句级别未知 token \"" + element + "\"（规范化后 " + level + " ∉ "
+                    + KNOWN_LEVELS + "，fail-closed）");
+        }
+        if (levels.put(id, level) != null) {
+            throw new AssertionError("README: MVP 句重复 ID: " + id + "（fail-closed）");
+        }
+    }
+
+    /**
+     * 配置示例规则 ID（REQ-06，AC-06.1/06.2/06.5）：逐行剥行首注释标记后须含词干 {@code whale.audit.rule}；
+     * 只对键位置含 WH[0-9]{3} 的行施 canonical；该份 0 ID fail-closed 点名 label。
+     */
+    static Set<String> extractPropertiesRuleIds(String propsText, String label) {
+        Set<String> ids = new TreeSet<>();
+        for (String rawLine : propsText.split("\n", -1)) {
+            String line = stripCommentMarker(rawLine.replace("\r", "").trim());
+            if (line.contains(RULE_STEM)) {
+                addRuleKeyId(ids, line, label);
+            }
+        }
+        if (ids.isEmpty()) {
+            throw new AssertionError(label + ": 0 个规则 ID（未找到 " + RULE_KEY_CANONICAL
+                    + "WHxxx.<property>=值 示例行，fail-closed）");
+        }
+        return ids;
+    }
+
+    /** 行首 {@code #} 注释标记剥离（注释行与生效行同形提取，E11 形态不对称）。 */
+    private static String stripCommentMarker(String line) {
+        return line.startsWith("#") ? line.substring(1).trim() : line;
+    }
+
+    /** 键值切分后只对键含 WH[0-9]{3} 的行施 canonical；含词干的散文注释（无 {@code =} 或键无 ID）忽略。 */
+    private static void addRuleKeyId(Set<String> ids, String line, String label) {
+        int eq = line.indexOf('=');
+        String key = eq < 0 ? null : line.substring(0, eq).trim();
+        if (key == null || !WH_ID.matcher(key).find()) {
+            return;
+        }
+        assertCanonicalKey(key, label);
+        assertCanonicalValue(line, eq, label);
+        ids.add(ruleIdOfKey(key));
+    }
+
+    /** 键侧 canonical：单数前缀 + WH[0-9]{3} + "." + 非空 property（复数 rules. 必被拒）。 */
+    private static void assertCanonicalKey(String key, String label) {
+        if (!key.startsWith(RULE_KEY_CANONICAL)) {
+            throw new AssertionError(label + ": 键前缀不符（须单数 " + RULE_KEY_CANONICAL + "，实为 \"" + key
+                    + "\"）；" + FIX_KEY_VALUE);
+        }
+        String rest = key.substring(RULE_KEY_CANONICAL.length());
+        int dot = rest.indexOf('.');
+        if (dot <= 0 || dot == rest.length() - 1) {
+            throw new AssertionError(label + ": 键结构不符（须 " + RULE_KEY_CANONICAL + "ID.property，ID 后须有 .property，"
+                    + "实为 \"" + rest + "\"）；" + FIX_KEY_VALUE);
+        }
+        if (!WH_ID.matcher(rest.substring(0, dot)).matches()) {
+            throw new AssertionError(label + ": 键 ID 不符 WH[0-9]{3}: \"" + rest.substring(0, dot) + "\"");
+        }
+    }
+
+    /** 值侧 canonical：恰一个 {@code =} 且两侧无空白、键值无引号、无续行、值去空白非空。 */
+    private static void assertCanonicalValue(String line, int eq, String label) {
+        boolean spaced = eq == 0 || eq == line.length() - 1
+                || Character.isWhitespace(line.charAt(eq - 1)) || Character.isWhitespace(line.charAt(eq + 1));
+        if (line.indexOf('=', eq + 1) >= 0 || spaced) {
+            throw new AssertionError(label + ": 等号两侧无空格且须恰一个等号（行 \"" + line + "\"）；" + FIX_KEY_VALUE);
+        }
+        if (line.indexOf('"') >= 0 || line.indexOf('\'') >= 0) {
+            throw new AssertionError(label + ": 键值无引号（行 \"" + line + "\"）；" + FIX_KEY_VALUE);
+        }
+        if (line.endsWith("\\")) {
+            throw new AssertionError(label + ": 键值无续行（行 \"" + line + "\" 以反斜杠结尾）；" + FIX_KEY_VALUE);
+        }
+        if (line.substring(eq + 1).trim().isEmpty()) {
+            throw new AssertionError(label + ": 值不得为空（行 \"" + line + "\"）；" + FIX_KEY_VALUE);
+        }
+    }
+
+    /** 已 canonical 的键取 ID 段（前缀之后、首个 {@code .} 之前）。 */
+    private static String ruleIdOfKey(String key) {
+        String rest = key.substring(RULE_KEY_CANONICAL.length());
+        return rest.substring(0, rest.indexOf('.'));
+    }
+
+    // ------------------------------------------------------------------
+    // 共享文本辅助（indexOf/substring，禁回溯正则）
+    // ------------------------------------------------------------------
+
+    /** name 首次出现在「独占行字段声明」的行首下标；该行 trim 后以 name+";" 结尾且非注释行；否则顺延找下一处；无命中返回 -1。 */
+    private static int findFieldDeclStart(String src, String name) {
+        int searchFrom = 0;
+        while (true) {
+            int hit = src.indexOf(name, searchFrom);
+            if (hit < 0) {
+                return -1;
+            }
+            int lineStart = src.lastIndexOf('\n', hit) + 1;
+            int lineEnd = endOfLine(src, hit);
+            String trimmed = src.substring(lineStart, lineEnd).trim();
+            boolean isFieldDecl = trimmed.endsWith(name + ";")
+                    && !trimmed.startsWith("//") && !trimmed.startsWith("*") && !trimmed.startsWith("/*");
+            if (isFieldDecl) {
+                return lineStart;
+            }
+            searchFrom = hit + name.length();
+        }
+    }
+
+    /** idx 所在行的行尾下标（指向 '\n' 或文末）。 */
+    private static int endOfLine(String src, int idx) {
+        int nl = src.indexOf('\n', idx);
+        return nl < 0 ? src.length() : nl;
+    }
+
+    /** 从 openBraceIdx（指向 '{'）括号计数找匹配 '}' 下标；不平衡返回 -1。 */
+    private static int findBlockEnd(String src, int openBraceIdx) {
+        int depth = 0;
+        for (int i = openBraceIdx; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    /** 去注释（// 行注释、/* 块注释）后的文本，用于「声明与 static 块之间仅空白/注释」校验。 */
+    private static String stripComments(String text) {
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        int n = text.length();
+        while (i < n) {
+            if (text.startsWith("//", i)) {
+                i = skipLineComment(text, i);
+            } else if (text.startsWith("/*", i)) {
+                i = skipBlockComment(text, i);
+            } else {
+                out.append(text.charAt(i));
+                i++;
+            }
+        }
+        return out.toString();
+    }
+
+    /** 返回行注释结束处（换行符位置，保留换行）。 */
+    private static int skipLineComment(String text, int start) {
+        int nl = text.indexOf('\n', start);
+        return nl < 0 ? text.length() : nl;
+    }
+
+    /** 返回块注释结束处的下一位置（跳过闭合星斜）。 */
+    private static int skipBlockComment(String text, int start) {
+        int close = text.indexOf("*/", start + 2);
+        return close < 0 ? text.length() : close + 2;
+    }
+
+    private static int countOccurrences(String src, String sub) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = src.indexOf(sub, idx)) >= 0) {
+            count++;
+            idx += sub.length();
+        }
+        return count;
+    }
+
+    private static int countRegex(Pattern p, String src) {
+        Matcher m = p.matcher(src);
+        int count = 0;
+        while (m.find()) {
+            count++;
+        }
+        return count;
     }
 }

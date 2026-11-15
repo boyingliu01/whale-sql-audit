@@ -8,7 +8,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,18 @@ class RuleInventoryConsistencyTest {
     private static final String RULES_DIR_RELATIVE =
             "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules";
     private static final String WHALE_RULES_RELATIVE = RULES_DIR_RELATIVE + "/WhaleRules.java";
+    private static final String EXPLAIN_DIR_RELATIVE =
+            "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain";
+    private static final String RULE_CONFIG_LOADER_RELATIVE =
+            "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java";
+    private static final String MANUAL_DOC_RELATIVE = "docs/whaleaudit-使用手册.md";
+    private static final String TRIAL_DOC_RELATIVE = "docs/试用指引-产品线-2026-10-25.md";
+    private static final String MANUAL_ANCHOR = "### 4.5 规则清单";
+    private static final String TRIAL_ANCHOR = "| 规则 | 检查什么 | 默认级别 |";
+    private static final String README_RELATIVE = "README.md";
+    private static final String CORE_PROPS_RELATIVE = "whaleaudit-core/src/main/resources/whale-audit.properties";
+    private static final String DEMO_PROPS_RELATIVE = "whaleaudit-demo/src/main/resources/whale-audit.properties";
+    private static final String MVP_ANCHOR = "MVP 规则默认级别：";
 
     /**
      * @test REQ-M0L-02
@@ -142,6 +157,484 @@ class RuleInventoryConsistencyTest {
         assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
                 "Arrays.<WhaleRule>asList());", rules1))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("0 命中");
+    }
+
+    /**
+     * @test REQ-M0L-03
+     * @covers AC-M0L-03-1
+     * @covers AC-M0L-03-3
+     * @covers AC-M0L-03-4
+     * @covers AC-M0L-03-6
+     * @covers AC-M0L-03-7
+     * @intent 默认级别 keyspace == AST∪计划级、AST 与计划级互斥（守 DD-1）、级别两侧同规范化——身份分离三断言全绿
+     */
+    @Test
+    @DisplayName("REQ-M0L-03 AST 与计划级身份分离 + 默认级别一致")
+    void m0lReq03AstPlanIdentitySeparation() throws IOException {
+        Path repoRoot = RuleInventoryParser.resolveRepoRoot();
+        Set<String> ast = RuleInventoryParser.extractAstRuleIds(
+                RuleInventoryParser.readText(repoRoot.resolve(WHALE_RULES_RELATIVE)),
+                repoRoot.resolve(RULES_DIR_RELATIVE));
+        Set<String> plan = RuleInventoryParser.extractPlanRuleIds(repoRoot.resolve(EXPLAIN_DIR_RELATIVE));
+        Map<String, String> levels = RuleInventoryParser.extractDefaultRuleLevels(
+                RuleInventoryParser.readText(repoRoot.resolve(RULE_CONFIG_LOADER_RELATIVE)));
+        assertIdentitySeparation(ast, plan, levels.keySet());
+        // 代码侧产出恰 9 条级别（WH001–WH009），与 ast(8)∪plan(1) 同基数（AC-03.1 刻意不对称：8 vs 9）
+        assertThat(levels).hasSize(9);
+    }
+
+    /**
+     * @test REQ-M0L-03
+     * @covers AC-M0L-03-1
+     * @covers AC-M0L-03-2
+     * @covers AC-M0L-03-4
+     * @covers AC-M0L-03-5
+     * @covers AC-M0L-03-6
+     * @intent 合成负例证明身份分离门禁非空转：计划级混入 AST/删一 AST ID/static 块歧义/块前插码/末行锚缺失/重复键/0 put/非字面量键值/plan 非字面量/0 plan 各 fail-closed
+     */
+    @Test
+    @DisplayName("REQ-M0L-03 合成负例：身份分离违规与解析契约 fail-closed")
+    void m0lReq03PlanIdInAstIsRejected(@TempDir Path tempDir) throws IOException {
+        // 身份分离逻辑：① 计划级混入 AST ② 默认级别删一个 AST ID
+        Set<String> ast = new TreeSet<>(Arrays.asList("WH001", "WH002", "WH003"));
+        Set<String> plan = new TreeSet<>(Arrays.asList("WH009"));
+        Map<String, String> goodLevels = new java.util.LinkedHashMap<>();
+        goodLevels.put("WH001", "ERROR");
+        goodLevels.put("WH002", "WARN");
+        goodLevels.put("WH003", "ERROR");
+        goodLevels.put("WH009", "OFF");
+        Set<String> astPolluted = new TreeSet<>(ast);
+        astPolluted.add("WH009");
+        assertThatThrownBy(() -> assertIdentitySeparation(astPolluted, plan, goodLevels.keySet()))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("计划级 ID 混入 AST");
+        Map<String, String> levelsMissing = new java.util.LinkedHashMap<>(goodLevels);
+        levelsMissing.remove("WH002");
+        assertThatThrownBy(() -> assertIdentitySeparation(ast, plan, levelsMissing.keySet()))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("默认级别缺失规则 ID");
+
+        // 默认级别侧解析契约（AC-03.6，§8 分支 G1–G6）
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(
+                VALID_LEVELS_SRC + "\n    static {\n        int z = 0;\n    }\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("static 块定位歧义");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(
+                "    static { }\n" + VALID_LEVELS_SRC))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("static 块定位歧义");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(VALID_LEVELS_SRC
+                .replace("DEFAULT_RULE_LEVELS;\n\n    static {",
+                        "DEFAULT_RULE_LEVELS;\n        int x = 1;\n    static {")))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("块前新增代码");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(VALID_LEVELS_SRC
+                .replace("        DEFAULT_RULE_LEVELS = Collections.unmodifiableMap(m);\n", "")))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("赋值锚缺失");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(VALID_LEVELS_SRC
+                .replace("        m.put(\"WH002\"", "        m.put(\"WH001\", ViolationLevel.WARN);\n"
+                        + "        m.put(\"WH002\"")))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("重复键");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(VALID_LEVELS_SRC
+                .replace("        m.put(\"WH001\", ViolationLevel.ERROR);\n"
+                        + "        m.put(\"WH002\", ViolationLevel.WARN);\n", "")))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("0 条");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDefaultRuleLevels(VALID_LEVELS_SRC
+                .replace("        m.put(\"WH002\", ViolationLevel.WARN);\n",
+                        "        m.put(PREFIX, ViolationLevel.WARN);\n")))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("结构歧义");
+
+        // 计划级侧解析契约（AC-03.3/03.5，§8 分支 G12）
+        Path explain = tempDir.resolve("explain");
+        Files.createDirectories(explain);
+        Files.write(explain.resolve("PlanFoo.java"),
+                ("package x;\npublic final class PlanFoo {\n"
+                        + "    public static final String RULE_ID = PREFIX + \"009\";\n}\n")
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(explain))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("非字面量");
+        Path emptyExplain = tempDir.resolve("explain-empty");
+        Files.createDirectories(emptyExplain);
+        Files.write(emptyExplain.resolve("PlanBar.java"),
+                "package x;\npublic final class PlanBar {\n    public static final int COUNT = 1;\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(emptyExplain))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("0 个");
+    }
+
+    /** 合法的最小 DEFAULT_RULE_LEVELS 代码片段（合成负例基准，经 replace 制造各失效分支）。 */
+    private static final String VALID_LEVELS_SRC =
+            "    private static final Map<String, ViolationLevel> DEFAULT_RULE_LEVELS;\n"
+            + "\n"
+            + "    static {\n"
+            + "        Map<String, ViolationLevel> m = new LinkedHashMap<String, ViolationLevel>();\n"
+            + "        m.put(\"WH001\", ViolationLevel.ERROR);\n"
+            + "        m.put(\"WH002\", ViolationLevel.WARN);\n"
+            + "        DEFAULT_RULE_LEVELS = Collections.unmodifiableMap(m);\n"
+            + "    }\n";
+
+    // ------------------------------------------------------------------
+    // REQ-04：文档规则表 ⇄ 代码双向对齐 + 逐 ID 级别一致
+    // ------------------------------------------------------------------
+
+    /**
+     * @test REQ-M0L-04
+     * @covers AC-M0L-04-1
+     * @covers AC-M0L-04-4
+     * @covers AC-M0L-04-7
+     * @intent 使用手册 §4.5 与试用指引两张规则表的 ID 集合 == 代码 ast∪plan 双向全等，逐 ID 归一化级别 == 代码级别
+     */
+    @Test
+    @DisplayName("REQ-M0L-04 文档规则表双向对齐 + 逐 ID 级别一致")
+    void m0lReq04DocTablesMatchCode() throws IOException {
+        Path repoRoot = RuleInventoryParser.resolveRepoRoot();
+        Set<String> ast = RuleInventoryParser.extractAstRuleIds(
+                RuleInventoryParser.readText(repoRoot.resolve(WHALE_RULES_RELATIVE)),
+                repoRoot.resolve(RULES_DIR_RELATIVE));
+        Set<String> plan = RuleInventoryParser.extractPlanRuleIds(repoRoot.resolve(EXPLAIN_DIR_RELATIVE));
+        Map<String, String> levels = RuleInventoryParser.extractDefaultRuleLevels(
+                RuleInventoryParser.readText(repoRoot.resolve(RULE_CONFIG_LOADER_RELATIVE)));
+        Set<String> ruleIds = new TreeSet<>(ast);
+        ruleIds.addAll(plan);
+        Map<String, String> docManual = RuleInventoryParser.extractDocTable(
+                RuleInventoryParser.readText(repoRoot.resolve(MANUAL_DOC_RELATIVE)), MANUAL_ANCHOR, "使用手册");
+        Map<String, String> docTrial = RuleInventoryParser.extractDocTable(
+                RuleInventoryParser.readText(repoRoot.resolve(TRIAL_DOC_RELATIVE)), TRIAL_ANCHOR, "试用指引");
+        assertDocMatchesCode(docManual, ruleIds, levels, "使用手册");
+        assertDocMatchesCode(docTrial, ruleIds, levels, "试用指引");
+    }
+
+    /**
+     * @test REQ-M0L-04
+     * @covers AC-M0L-04-1
+     * @covers AC-M0L-04-2
+     * @covers AC-M0L-04-3
+     * @covers AC-M0L-04-5
+     * @covers AC-M0L-04-6
+     * @covers AC-M0L-04-7
+     * @intent 合成负例：文档删行/加不存在 ID/未知 token/重复 ID/错误级别/嵌套括注/列数≠3/0 行/锚 0 或>1 各报红或 fail-closed
+     */
+    @Test
+    @DisplayName("REQ-M0L-04 合成负例：文档表漂移与结构契约 fail-closed")
+    void m0lReq04DocTableDriftIsRejected() {
+        Set<String> ruleIds = new TreeSet<>(Arrays.asList("WH001", "WH002", "WH009"));
+        Map<String, String> levels = new java.util.LinkedHashMap<>();
+        levels.put("WH001", "ERROR");
+        levels.put("WH002", "WARN");
+        levels.put("WH009", "OFF");
+
+        Map<String, String> docOk = new java.util.LinkedHashMap<>();
+        docOk.put("WH001", "error");
+        docOk.put("WH002", "warn");
+        docOk.put("WH009", "off");
+        assertDocMatchesCode(docOk, ruleIds, levels, "合成");
+
+        // ① 文档删一行（代码有文档无）→ 双向报红
+        Map<String, String> docMissing = new java.util.LinkedHashMap<>(docOk);
+        docMissing.remove("WH001");
+        assertThatThrownBy(() -> assertDocMatchesCode(docMissing, ruleIds, levels, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("代码有/文档无");
+        // ② 文档加不存在 ID → 双向报红
+        Map<String, String> docExtra = new java.util.LinkedHashMap<>(docOk);
+        docExtra.put("WH999", "warn");
+        assertThatThrownBy(() -> assertDocMatchesCode(docExtra, ruleIds, levels, "试用指引"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("文档有/代码无");
+        // ⑤ 合法但错误级别（doc WH001=warn vs code error）→ 逐 ID 级别报红
+        Map<String, String> docWrongLevel = new java.util.LinkedHashMap<>(docOk);
+        docWrongLevel.put("WH001", "warn");
+        assertThatThrownBy(() -> assertDocMatchesCode(docWrongLevel, ruleIds, levels, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("级别不一致");
+
+        // ③ 未知 token / ④ 重复 ID / ⑥ 嵌套括注 / ⑦ 列数≠3 / 0 行 / 锚 0 或>1 → extractDocTable fail-closed
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                docTable("| WH001 | d | fatal |"), MANUAL_ANCHOR, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("未知 token");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                docTable("| WH001 | d | error |", "| WH001 | d | warn |"), MANUAL_ANCHOR, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("重复 ID");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                docTable("| WH001 | d | **off（默认（不报））** |"), MANUAL_ANCHOR, "合成"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("未知 token");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                docTable("| WH001 | d |"), MANUAL_ANCHOR, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("列数");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                docTable(), MANUAL_ANCHOR, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("0 数据行");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                "| 规则 | 检查内容 | 默认级别 |\n|---|---|---|\n| WH001 | d | error |\n",
+                MANUAL_ANCHOR, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("恰 1 处");
+        assertThatThrownBy(() -> RuleInventoryParser.extractDocTable(
+                MANUAL_ANCHOR + "\n" + docTable("| WH001 | d | error |"),
+                MANUAL_ANCHOR, "使用手册"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("恰 1 处");
+    }
+
+    /** 合成合法文档表：使用手册锚 + 表头 + 分隔行 + 给定数据行（负例基准，永不落地仓库）。 */
+    private static String docTable(String... dataRows) {
+        StringBuilder sb = new StringBuilder(MANUAL_ANCHOR).append("\n\n")
+                .append("| 规则 | 检查内容 | 默认级别 |\n|---|---|---|\n");
+        for (String row : dataRows) {
+            sb.append(row).append('\n');
+        }
+        return sb.append("\n> 尾注\n").toString();
+    }
+
+    // ------------------------------------------------------------------
+    // REQ-05：README 条数 ⇄ 代码规则数 + MVP 级别句 ⇄ 代码级别
+    // ------------------------------------------------------------------
+
+    /**
+     * @test REQ-M0L-05
+     * @covers AC-M0L-05-1
+     * @covers AC-M0L-05-2
+     * @covers AC-M0L-05-3
+     * @intent README「N 条规则」条数 == DEFAULT_RULE_LEVELS size，「MVP 规则默认级别」句 ID→级别映射与代码归一后全等
+     */
+    @Test
+    @DisplayName("REQ-M0L-05 README 条数与 MVP 级别句与代码全等")
+    void m0lReq05ReadmeCountAndMvpLevels() throws IOException {
+        Path repoRoot = RuleInventoryParser.resolveRepoRoot();
+        Set<String> ast = RuleInventoryParser.extractAstRuleIds(
+                RuleInventoryParser.readText(repoRoot.resolve(WHALE_RULES_RELATIVE)),
+                repoRoot.resolve(RULES_DIR_RELATIVE));
+        Set<String> plan = RuleInventoryParser.extractPlanRuleIds(repoRoot.resolve(EXPLAIN_DIR_RELATIVE));
+        Map<String, String> levels = RuleInventoryParser.extractDefaultRuleLevels(
+                RuleInventoryParser.readText(repoRoot.resolve(RULE_CONFIG_LOADER_RELATIVE)));
+        String readme = RuleInventoryParser.readText(repoRoot.resolve(README_RELATIVE));
+        assertReadmeMatchesCode(RuleInventoryParser.extractReadmeRuleCount(readme),
+                RuleInventoryParser.extractReadmeMvpLevels(readme), levels, ast, plan);
+    }
+
+    /**
+     * @test REQ-M0L-05
+     * @covers AC-M0L-05-4
+     * @intent 合成 README 注入缝：条数短语 0/＞1 处、MVP 锚缺失、跨行折行、未知级别、重复 ID、0 元素、
+     *         非法 ID、删条目/改级别/改条数漂移一律 fail-closed
+     */
+    @Test
+    @DisplayName("REQ-M0L-05 合成负例：README 条数与 MVP 句漂移 fail-closed")
+    void m0lReq05ReadmeDriftIsRejected() {
+        String ok = "# 标题\n- **9 条规则**：无 WHERE 的 UPDATE\n\n"
+                + "MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）、WH002=warn、WH008=off。\n";
+        assertThat(RuleInventoryParser.extractReadmeRuleCount(ok)).isEqualTo(9);
+        assertThat(RuleInventoryParser.extractReadmeMvpLevels(ok))
+                .hasSize(3)
+                .containsEntry("WH001", "error")
+                .containsEntry("WH008", "off");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeRuleCount("# 标题\n八条规则全零命中。\n"))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("恰一处").hasMessageContaining("代码块");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeRuleCount(ok + "\n另有 3 条规则\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("2 处");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels("# 标题\n没有那句\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining(MVP_ANCHOR);
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=error、\nWH002=warn。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("单行");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=fatal。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("未知");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=error、WH001=warn。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("重复");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(MVP_ANCHOR + "。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("0 元素");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH01=error。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("WH[0-9]{3}");
+        assertThatThrownBy(() -> RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001 error。\n"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("WH[0-9]{3}=");
+
+        Map<String, String> code = new TreeMap<>();
+        code.put("WH001", "ERROR");
+        code.put("WH002", "WARN");
+        code.put("WH008", "OFF");
+        Set<String> ast = new TreeSet<>(Arrays.asList("WH001", "WH002"));
+        Set<String> plan = new TreeSet<>(Arrays.asList("WH008"));
+        assertReadmeMatchesCode(3, RuleInventoryParser.extractReadmeMvpLevels(ok), code, ast, plan);
+        assertThatThrownBy(() -> assertReadmeMatchesCode(3, RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=error、WH002=warn。\n"), code, ast, plan))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("README 缺 ID");
+        assertThatThrownBy(() -> assertReadmeMatchesCode(3, RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=warn、WH002=warn、WH008=off。\n"), code, ast, plan))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("级别不一致");
+        assertThatThrownBy(() -> assertReadmeMatchesCode(8, RuleInventoryParser.extractReadmeMvpLevels(ok),
+                code, ast, plan))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("条数不一致");
+        assertThatThrownBy(() -> assertReadmeMatchesCode(3, RuleInventoryParser.extractReadmeMvpLevels(
+                MVP_ANCHOR + "WH001=error、WH002=warn、WH008=off、WH009=off。\n"), code, ast, plan))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("README 多 ID");
+    }
+
+    // ------------------------------------------------------------------
+    // REQ-06：core/demo 配置示例规则 ID 合法性 + 键结构 canonical
+    // ------------------------------------------------------------------
+
+    /**
+     * @test REQ-M0L-06
+     * @covers AC-M0L-06-1
+     * @covers AC-M0L-06-2
+     * @covers AC-M0L-06-3
+     * @intent 两份 whale-audit.properties（core 全注释 / demo 全生效）示例 ID 均 ⊆ ast∪plan，逐份非空
+     */
+    @Test
+    @DisplayName("REQ-M0L-06 配置示例规则 ID 合法且键结构 canonical")
+    void m0lReq06PropertiesExampleIdsLegal() throws IOException {
+        Path repoRoot = RuleInventoryParser.resolveRepoRoot();
+        Set<String> ast = RuleInventoryParser.extractAstRuleIds(
+                RuleInventoryParser.readText(repoRoot.resolve(WHALE_RULES_RELATIVE)),
+                repoRoot.resolve(RULES_DIR_RELATIVE));
+        Set<String> plan = RuleInventoryParser.extractPlanRuleIds(repoRoot.resolve(EXPLAIN_DIR_RELATIVE));
+        Set<String> known = new TreeSet<>(ast);
+        known.addAll(plan);
+        Set<String> core = RuleInventoryParser.extractPropertiesRuleIds(
+                RuleInventoryParser.readText(repoRoot.resolve(CORE_PROPS_RELATIVE)), "core 示例");
+        Set<String> demo = RuleInventoryParser.extractPropertiesRuleIds(
+                RuleInventoryParser.readText(repoRoot.resolve(DEMO_PROPS_RELATIVE)), "demo 示例");
+        assertPropertiesLegal(core, known, "core 示例");
+        assertPropertiesLegal(demo, known, "demo 示例");
+    }
+
+    /**
+     * @test REQ-M0L-06
+     * @covers AC-M0L-06-4
+     * @covers AC-M0L-06-5
+     * @covers AC-M0L-06-6
+     * @intent 合成 properties 注入缝：复数前缀、等号两侧空格、缺 property 尾部、多等号、引号、续行、
+     *         某份 0 ID、散文 WHxxx 不误报、未登记 ID 报红
+     */
+    @Test
+    @DisplayName("REQ-M0L-06 合成负例：配置示例 near-miss 键结构 fail-closed")
+    void m0lReq06PropertiesNearMissIsRejected() {
+        String ok = "# 规则级配置示例：\n# whale.audit.rule.WH001.level=error\n"
+                + "whale.audit.rule.WH008.level=off\n";
+        assertThat(RuleInventoryParser.extractPropertiesRuleIds(ok, "合成")).containsExactly("WH001", "WH008");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rules.WH001.level=warn\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("前缀不符");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rule.WH001.level = warn\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("等号两侧无空格");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rule.WH001=warn\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("结构不符");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rule.WH001.level=a=b\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("等号两侧无空格");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rule.WH001.level=\"warn\"\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("无引号");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rule.WH001.level=warn \\\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("无续行");
+        assertThatThrownBy(() -> RuleInventoryParser.extractPropertiesRuleIds(
+                "# 说明：本文件覆盖 WH001 至 WH009\n", "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("0 个规则 ID");
+        assertThat(RuleInventoryParser.extractPropertiesRuleIds(
+                "whale.audit.rule.WH001.level=error\n# 散文里提到 WH012 但无键值\n", "合成"))
+                        .containsExactly("WH001");
+        Set<String> known = new TreeSet<>(Arrays.asList("WH001", "WH008"));
+        assertPropertiesLegal(known, known, "合成");
+        assertThatThrownBy(() -> assertPropertiesLegal(
+                RuleInventoryParser.extractPropertiesRuleIds("whale.audit.rule.WH999.level=warn\n", "合成"),
+                known, "合成"))
+                        .isInstanceOf(AssertionError.class).hasMessageContaining("未登记 ID");
+    }
+
+    // ------------------------------------------------------------------
+    // 编排辅助（断言矩阵 A1/A2/A3；解析全在 RuleInventoryParser）
+    // ------------------------------------------------------------------
+
+    /** A8 readmeCount==levels.size() + A9 readmeMvp 映射与代码归一后全等（双向）+ MVP 句 ID 须已登记。 */
+    private static void assertReadmeMatchesCode(int readmeCount, Map<String, String> readmeMvp,
+            Map<String, String> levels, Set<String> ast, Set<String> plan) {
+        if (readmeCount != levels.size()) {
+            throw new AssertionError("README 条数不一致：README 写 " + readmeCount + " 条，代码 DEFAULT_RULE_LEVELS 登记 "
+                    + levels.size() + " 条（改 README「[0-9]+ 条规则」或补级别登记）");
+        }
+        Set<String> known = new TreeSet<>(ast);
+        known.addAll(plan);
+        Set<String> missing = new TreeSet<>(levels.keySet());
+        missing.removeAll(readmeMvp.keySet());
+        if (!missing.isEmpty()) {
+            throw new AssertionError("README 缺 ID：MVP 句未列出代码已登记规则 " + missing + "（补该句条目）");
+        }
+        Set<String> extra = new TreeSet<>(readmeMvp.keySet());
+        extra.removeAll(levels.keySet());
+        if (!extra.isEmpty()) {
+            throw new AssertionError("README 多 ID：MVP 句列出未登记规则 " + extra + "（删该条目或先登记级别）");
+        }
+        for (Map.Entry<String, String> entry : readmeMvp.entrySet()) {
+            if (!known.contains(entry.getKey())) {
+                throw new AssertionError("README MVP 句 ID 不在 AST∪计划级登记内: " + entry.getKey());
+            }
+            String codeLevel = RuleInventoryParser.normalizeLevel(levels.get(entry.getKey()));
+            if (!codeLevel.equals(entry.getValue())) {
+                throw new AssertionError("README 级别不一致：" + entry.getKey() + " README=" + entry.getValue()
+                        + "，代码=" + codeLevel + "（归一后比较，改其中一处）");
+            }
+        }
+    }
+
+    /** A10 单向子集：示例 ID ⊆ ast∪plan（示例非清单，不要求覆盖全部），逐份非空由提取器保证。 */
+    private static void assertPropertiesLegal(Set<String> ids, Set<String> known, String label) {
+        Set<String> extra = new TreeSet<>(ids);
+        extra.removeAll(known);
+        if (!extra.isEmpty()) {
+            throw new AssertionError(label + "：示例引用未登记 ID " + extra
+                    + "（配置示例只应引用 AST∪计划级已登记规则）");
+        }
+    }
+
+    /** A2 levels.keySet()==ast∪plan（双向）+ A3 ast∩plan==∅（守 DD-1），各 isNotEmpty；偏差单条 AssertionError 点名。 */
+    private static void assertIdentitySeparation(Set<String> ast, Set<String> plan, Set<String> levelIds) {
+        assertThat(ast).as("AST 侧 ID 不得为空").isNotEmpty();
+        assertThat(plan).as("计划级 ID 不得为空（E7 今 1 处 WH009）").isNotEmpty();
+        Set<String> overlap = new TreeSet<>(ast);
+        overlap.retainAll(plan);
+        if (!overlap.isEmpty()) {
+            throw new AssertionError("计划级 ID 混入 AST 注册表（违反 DD-1：rules 层须纯 AST 零 DB）: " + overlap
+                    + "\n维护口径：计划级规则（如 WH009）只能经 PlanRuleEvaluator 登记，禁止进 WhaleRules.defaults()。");
+        }
+        Set<String> union = new TreeSet<>(ast);
+        union.addAll(plan);
+        Set<String> levelOnly = new TreeSet<>(levelIds);
+        levelOnly.removeAll(union);
+        Set<String> ruleOnly = new TreeSet<>(union);
+        ruleOnly.removeAll(levelIds);
+        if (!levelOnly.isEmpty() || !ruleOnly.isEmpty()) {
+            throw new AssertionError("默认级别 keyspace 与 规则身份(ast∪plan) 不同源（双向 fail-closed）。\n"
+                    + "默认级别缺失规则 ID（补进 DEFAULT_RULE_LEVELS）: " + ruleOnly + "\n"
+                    + "默认级别多出未登记规则 ID（规则已删/改名，须同步级别）: " + levelOnly + "\n"
+                    + "维护口径：新增规则须同时登记默认级别（levels.keySet()==ast∪plan，本测试强制）。");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 编排辅助（断言矩阵 A4/A6/A7；解析全在 RuleInventoryParser）
+    // ------------------------------------------------------------------
+
+    /** A4 doc.keySet()==ast∪plan（双向）+ A6/A7 逐 ID 归一化级别==代码级别；偏差单条 AssertionError 点名 label+ID。 */
+    private static void assertDocMatchesCode(Map<String, String> doc, Set<String> ruleIds,
+                                             Map<String, String> levels, String label) {
+        assertThat(doc).as(label + " 文档表 ID 不得为空").isNotEmpty();
+        Set<String> docOnly = new TreeSet<>(doc.keySet());
+        docOnly.removeAll(ruleIds);
+        Set<String> codeOnly = new TreeSet<>(ruleIds);
+        codeOnly.removeAll(doc.keySet());
+        if (!docOnly.isEmpty() || !codeOnly.isEmpty()) {
+            throw new AssertionError(label + " 文档表 ID 集合与代码侧(ast∪plan)不同源（双向 fail-closed）。\n"
+                    + "文档有/代码无（文档臆造或代码未登记，须对齐）: " + docOnly + "\n"
+                    + "代码有/文档无（补文档行）: " + codeOnly + "\n"
+                    + "维护口径：新增/删除规则须同步两份文档规则表（本测试强制）。");
+        }
+        for (Map.Entry<String, String> e : doc.entrySet()) {
+            String id = e.getKey();
+            String codeLevel = RuleInventoryParser.normalizeLevel(levels.get(id));
+            if (!e.getValue().equals(codeLevel)) {
+                throw new AssertionError(label + " 级别不一致：ID " + id
+                        + " 文档=" + e.getValue() + " 代码=" + codeLevel
+                        + "\n维护口径：文档默认级别须与 DEFAULT_RULE_LEVELS 一致（归一化后逐 ID 全等，本测试强制）。");
+            }
+        }
     }
 
     // ------------------------------------------------------------------
