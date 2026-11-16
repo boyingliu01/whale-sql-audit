@@ -37,8 +37,8 @@ final class RuleInventoryParser {
     private static final Pattern ID_LITERAL = Pattern.compile(
             "(?m)^\\s*(?:public\\s+)?static\\s+final\\s+String\\s+ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
 
-    /** asList 块内无参构造：new Whale00X()（REDOS-safe，量词均被固定字符分隔）。 */
-    private static final Pattern NEW_RULE = Pattern.compile(
+    /** asList 元素全形态：仅允许「裸无参构造」，整段 matches 校验（链式包装/静态工厂一律拒绝）。 */
+    private static final Pattern AST_ELEMENT = Pattern.compile(
             "new[ \t]+(Whale[0-9]{3}[A-Za-z0-9]*)[ \t]*\\([ \t]*\\)");
 
     private static final String AST_START_ANCHOR = "Arrays.<WhaleRule>asList(";
@@ -52,8 +52,8 @@ final class RuleInventoryParser {
     private static final Pattern PLAN_RULE_ID_LITERAL = Pattern.compile(
             "(?m)^\\s*(?:public\\s+)?static\\s+final\\s+String\\s+RULE_ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
 
-    /** 计划级 RULE_ID 声明探测（含非字面量）：{@code String RULE_ID =}；用于「声明但非字面量」fail-closed（AC-03.3）。 */
-    private static final Pattern PLAN_RULE_ID_DECL = Pattern.compile("String\\s+RULE_ID\\s*=");
+    /** 计划级 RULE_ID 声明探测（含无初始化器与任何非字面量形态）：{@code String RULE_ID}；用于「声明但非字面量」fail-closed（AC-03.3）。 */
+    private static final Pattern PLAN_RULE_ID_DECL = Pattern.compile("String\\s+RULE_ID\\b");
 
     private static final String DEFAULT_LEVELS_FIELD = "DEFAULT_RULE_LEVELS";
     private static final String STATIC_BLOCK_ANCHOR = "static {";
@@ -70,7 +70,12 @@ final class RuleInventoryParser {
 
     /** 照 MetricsDocConsistencyTest 范本：自 user.dir 向上找同含 core+demo 的祖先（每测试自带一份约定）。 */
     static Path resolveRepoRoot() {
-        Path start = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        return resolveRepoRootFrom(Paths.get(System.getProperty("user.dir")));
+    }
+
+    /** 起点可注入（便于合成负例验证 fail-closed 分支）：向上未找到同含 core+demo 的祖先即点名起点失败。 */
+    static Path resolveRepoRootFrom(Path startDir) {
+        Path start = startDir.toAbsolutePath();
         Path dir = start;
         while (dir != null) {
             if (Files.isDirectory(dir.resolve("whaleaudit-core"))
@@ -95,15 +100,18 @@ final class RuleInventoryParser {
         if (!Files.isDirectory(rulesDir)) {
             throw new AssertionError("rules 目录不存在或不是目录: " + rulesDir + "（fail-closed，不跳过）");
         }
-        List<Path> files;
+        List<Path> entries;
         try (Stream<Path> list = Files.list(rulesDir)) {
-            files = list.filter(f -> f.toString().endsWith(".java")).sorted().collect(Collectors.toList());
+            entries = list.sorted().collect(Collectors.toList());
         }
-        if (files.isEmpty()) {
-            throw new AssertionError("rules 目录 " + rulesDir + " 下 0 个 .java（fail-closed，扫描契约破坏?）");
-        }
+        assertFlatPackage(entries, rulesDir, "rules");
+        int javaCount = 0;
         Set<String> ids = new TreeSet<>();
-        for (Path f : files) {
+        for (Path f : entries) {
+            if (!f.toString().endsWith(".java")) {
+                continue;
+            }
+            javaCount++;
             String fileName = f.getFileName().toString();
             if (!IMPL_NAME.matcher(fileName).matches()) {
                 continue;
@@ -118,10 +126,26 @@ final class RuleInventoryParser {
                 throw new AssertionError("磁盘规则 ID 重复: " + id + "（类 " + className + "，fail-closed）");
             }
         }
+        if (javaCount == 0) {
+            throw new AssertionError("rules 目录 " + rulesDir + " 下 0 个 .java（fail-closed，扫描契约破坏?）");
+        }
         if (ids.isEmpty()) {
             throw new AssertionError("磁盘实现侧 0 个规则 ID（fail-closed，命名契约 Whale[0-9]{3}* 或实现谓词失效?）");
         }
         return ids;
+    }
+
+    /**
+     * 目录扫描假定扁平包（只覆盖直接子 .java）：出现子目录即 fail-closed。
+     * 静默跳过子目录会让子包内的规则实现/计划级身份漏计，跨产物集合看起来「恰好自洽」而全绿。
+     */
+    private static void assertFlatPackage(List<Path> entries, Path dir, String label) {
+        for (Path entry : entries) {
+            if (Files.isDirectory(entry)) {
+                throw new AssertionError(label + " 目录 " + dir + " 含子目录 " + entry.getFileName()
+                        + "（扫描只覆盖直接子 .java，子包内规则会被静默漏扫，fail-closed 人工核对包结构）");
+            }
+        }
     }
 
     /** 谓词③④：类声明非 abstract 且 implements WhaleRule 或 extends AbstractDmlRule（类头可跨行，先遮蔽注释/字面量花括号）。 */
@@ -157,6 +181,7 @@ final class RuleInventoryParser {
     /**
      * AST 注册表侧（REQ-02，Fork 1=B 文本机制）：WhaleRules.DEFAULT_RULES 的 asList 块内
      * 无参构造类名 → 读该类 ID 字面量归约（与磁盘侧同一 ID 归约，AC-02.2/02.8 语义等价）。
+     * 逐元素整段校验「裸无参构造」：元素被链式/工厂包装时命中数与注册数会脱节（静默漏计），一律 fail-closed。
      */
     static Set<String> extractAstRuleIds(String whaleRulesSource, Path rulesDir) throws IOException {
         int startAnchorCount = countOccurrences(whaleRulesSource, AST_START_ANCHOR);
@@ -172,9 +197,20 @@ final class RuleInventoryParser {
         }
         String block = whaleRulesSource.substring(blockStart, end);
         assertAsListBlockUnambiguous(block);
+        if (countRegex(AST_ELEMENT, block) == 0) {
+            throw new AssertionError("WhaleRules: asList 块无参构造 0 命中（fail-closed，提取契约破坏?）");
+        }
         Set<String> ids = new TreeSet<>();
-        Matcher m = NEW_RULE.matcher(block);
-        while (m.find()) {
+        for (String element : block.split(",", -1)) {
+            String trimmed = element.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            Matcher m = AST_ELEMENT.matcher(trimmed);
+            if (!m.matches()) {
+                throw new AssertionError("WhaleRules: asList 元素非『裸无参构造』形态: " + trimmed
+                        + "（链式包装/静态工厂会让注册数与命中数脱节，fail-closed 人工修复解析器）");
+            }
             String className = m.group(1);
             Path classFile = rulesDir.resolve(className + ".java");
             if (!Files.isRegularFile(classFile)) {
@@ -184,9 +220,6 @@ final class RuleInventoryParser {
             if (!ids.add(id)) {
                 throw new AssertionError("AST 注册 ID 重复: " + id + "（类 " + className + "，fail-closed）");
             }
-        }
-        if (ids.isEmpty()) {
-            throw new AssertionError("WhaleRules: asList 块无参构造 0 命中（fail-closed，提取契约破坏?）");
         }
         return ids;
     }
@@ -289,15 +322,18 @@ final class RuleInventoryParser {
         if (!Files.isDirectory(explainDir)) {
             throw new AssertionError("explain 目录不存在或不是目录: " + explainDir + "（fail-closed，不跳过）");
         }
-        List<Path> files;
+        List<Path> entries;
         try (Stream<Path> list = Files.list(explainDir)) {
-            files = list.filter(f -> f.toString().endsWith(".java")).sorted().collect(Collectors.toList());
+            entries = list.sorted().collect(Collectors.toList());
         }
-        if (files.isEmpty()) {
-            throw new AssertionError("explain 目录 " + explainDir + " 下 0 个 .java（fail-closed）");
-        }
+        assertFlatPackage(entries, explainDir, "explain");
+        int javaCount = 0;
         Set<String> ids = new TreeSet<>();
-        for (Path f : files) {
+        for (Path f : entries) {
+            if (!f.toString().endsWith(".java")) {
+                continue;
+            }
+            javaCount++;
             String src = stripComments(readText(f));
             String className = f.getFileName().toString();
             int literalCount = countRegexLiteral(src);
@@ -309,8 +345,11 @@ final class RuleInventoryParser {
             }
             int decls = countRegex(PLAN_RULE_ID_DECL, src);
             if (decls > literalCount) {
-                throw new AssertionError(className + ": RULE_ID 非字面量，改契约（存在 String RULE_ID = 声明但无 WHxxx 字面量，fail-closed）");
+                throw new AssertionError(className + ": RULE_ID 非字面量，改契约（存在 String RULE_ID 声明但无 WHxxx 字面量，fail-closed）");
             }
+        }
+        if (javaCount == 0) {
+            throw new AssertionError("explain 目录 " + explainDir + " 下 0 个 .java（fail-closed）");
         }
         if (ids.isEmpty()) {
             throw new AssertionError("计划级侧 0 个 RULE_ID（explain 包，fail-closed，E7 契约失效?）");
@@ -585,10 +624,10 @@ final class RuleInventoryParser {
         return ids;
     }
 
-    /** 行首注释标记逐层剥离（{@code #}、{@code ##} 与生效行同形提取，E11 形态不对称）。 */
+    /** 行首注释标记逐层剥离（Java Properties 的 {@code #}、{@code ##} 与 {@code !} 均与生效行同形提取，E11 形态不对称）。 */
     private static String stripCommentMarker(String line) {
         String out = line;
-        while (out.startsWith("#")) {
+        while (out.startsWith("#") || out.startsWith("!")) {
             out = out.substring(1).trim();
         }
         return out;
@@ -746,22 +785,48 @@ final class RuleInventoryParser {
         return to;
     }
 
-    /** 去注释（// 行注释、/* 块注释）后的文本，用于「声明与 static 块之间仅空白/注释」校验。 */
+    /**
+     * 去注释（// 行注释、/* 块注释）后的文本，用于「声明与 static 块之间仅空白/注释」校验。
+     * 字面量感知的必要性：源码里的 {@code "http://x"} 或 {@code "a/*b"} 含注释起始标记，若不按字面量整体
+     * 保留就会把其后的真实 ID 声明一并吞掉（假红），或恰好吞掉重复声明（假绿）。
+     */
     private static String stripComments(String text) {
         StringBuilder out = new StringBuilder();
         int i = 0;
         int n = text.length();
         while (i < n) {
-            if (text.startsWith("//", i)) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\'') {
+                i = copyLiteral(out, text, i);
+            } else if (text.startsWith("//", i)) {
                 i = skipLineComment(text, i);
             } else if (text.startsWith("/*", i)) {
                 i = skipBlockComment(text, i);
             } else {
-                out.append(text.charAt(i));
+                out.append(c);
                 i++;
             }
         }
         return out.toString();
+    }
+
+    /** 原样拷贝一段字符串/字符字面量（含首尾引号与转义对）；未闭合则拷到文本末尾。返回下一位置。 */
+    private static int copyLiteral(StringBuilder out, String text, int openQuote) {
+        char quote = text.charAt(openQuote);
+        out.append(quote);
+        int i = openQuote + 1;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            out.append(c);
+            i++;
+            if (c == '\\' && i < text.length()) {
+                out.append(text.charAt(i));
+                i++;
+            } else if (c == quote) {
+                return i;
+            }
+        }
+        return i;
     }
 
     /** 返回行注释结束处（换行符位置，保留换行）。 */
