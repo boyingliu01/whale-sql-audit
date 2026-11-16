@@ -345,25 +345,34 @@ class ArchitectureConstraintTest {
     @Test
     @DisplayName("REQ-M0L-01 真实文件基准：重叠必须用仓库实际路径检出")
     void m0lReq01OverlapUsesRealFilePaths() throws IOException {
+        String scanRoot = "whaleaudit-core/src/main/java";
         List<Path> realFiles = listMainJavaFiles();
         Set<String> realPaths = new LinkedHashSet<>();
         for (Path f : realFiles) {
             realPaths.add(relativeUnixPath(f).replace('\\', '/'));
         }
-        String module = "whaleaudit-core/";
+        assertTrue(!realPaths.isEmpty(), "主源码扫描 0 文件（扫描根 " + scanRoot + "），真实路径基准失效");
+        String sample = null;
+        for (String p : realPaths) {
+            if (p.indexOf("/whaleaudit/rules/") > 0 && p.endsWith(".java")) {
+                sample = p;
+                break;
+            }
+        }
+        assertTrue(sample != null, "真实路径基准缺失：扫描根 " + scanRoot + " 下未找到 rules 包文件");
+        String rulesPrefix = sample.substring(0, sample.lastIndexOf('/') + 1);
         LayerSpec broad = new LayerSpec("broad",
-                Collections.singletonList(module + "src/main/java/io/github/boyingliu01/whaleaudit/rules/**"),
-                Collections.emptyList());
+                Collections.singletonList(rulesPrefix + "**"), Collections.emptyList());
         LayerSpec narrow = new LayerSpec("narrow",
-                Collections.singletonList(module
-                        + "src/main/java/io/github/boyingliu01/whaleaudit/rules/Whale001NoWhereUpdateDelete.java"),
-                Collections.emptyList());
+                Collections.singletonList(sample), Collections.emptyList());
         List<Overlap> overlaps = findOverlaps(syntheticDecl(broad, narrow), realPaths);
-        assertTrue(!overlaps.isEmpty(), "宽层+精确文件层在真实路径上必须检出重叠，实际: "
-                + describeOverlaps(overlaps));
-        String hitPath = overlaps.get(0).path;
-        assertTrue(realPaths.contains(hitPath),
-                "重叠路径必须是仓库真实文件（模块根相对基准），实际: " + hitPath);
+        assertTrue(!overlaps.isEmpty(), "宽层+精确文件层在真实路径上必须检出重叠（基准文件 "
+                + sample + "），实际: " + describeOverlaps(overlaps));
+        Overlap hit = overlaps.get(0);
+        assertTrue(realPaths.contains(hit.path),
+                "重叠路径必须是仓库真实文件（模块根相对基准），实际: " + hit.path);
+        assertTrue("broad".equals(hit.layerA) && "narrow".equals(hit.layerB),
+                "重叠必须同时点名两层（broad/narrow），实际: " + hit.layerA + "/" + hit.layerB);
     }
 
     // ---------- 扫描与判定 ----------

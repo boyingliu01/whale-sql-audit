@@ -277,6 +277,9 @@ class RuleInventoryConsistencyTest {
                         + "        String brace = \"}\";\n"
                         + "        m.put(\"WH001\", ViolationLevel.ERROR);\n"));
         assertThat(noisy.keySet()).containsExactly("WH001", "WH002");
+        // 键集合相等不足以证明取到的是生效行：注释里的 OFF 若覆盖生效行会得到同样的键集，级别值必须逐条核（走查 FC-M2）。
+        assertThat(noisy.get("WH001")).isEqualTo("ERROR");
+        assertThat(noisy.get("WH002")).isEqualTo("WARN");
 
         // 计划级侧解析契约（AC-03.3/03.5，§8 分支 G12）
         Path explain = tempDir.resolve("explain");
@@ -662,6 +665,30 @@ class RuleInventoryConsistencyTest {
                         .getBytes(StandardCharsets.UTF_8));
         assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(explain))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("非字面量");
+    }
+
+    /**
+     * @test REQ-M0L-03
+     * @covers AC-M0L-03-3
+     * @intent 声明探测必须锚行首静态字段：方法形参/局部变量/字符串里的同名 {@code String RULE_ID} 词形
+     *         不得计入声明数，否则合法文件会被判成「非字面量」（走查 FC-MAJ-02 的假红回归）
+     */
+    @Test
+    @DisplayName("REQ-M0L-03 合成负例：非静态字段位置的 RULE_ID 词形不参与声明计数")
+    void m0lReq03RuleIdWordFormOutsideStaticFieldIsIgnored(@TempDir Path tempDir) throws IOException {
+        Path explain = tempDir.resolve("explain-wordform");
+        Files.createDirectories(explain);
+        Files.write(explain.resolve("PlanWordForm.java"),
+                ("public class PlanWordForm {\n"
+                        + "    public static final String RULE_ID = \"WH009\";\n"
+                        + "    private void check(String RULE_ID) { }\n"
+                        + "    private String local() {\n"
+                        + "        String RULE_ID = \"WH777\";\n"
+                        + "        return RULE_ID;\n"
+                        + "    }\n"
+                        + "    private String text() { return \"String RULE_ID\"; }\n"
+                        + "}\n").getBytes(StandardCharsets.UTF_8));
+        assertThat(RuleInventoryParser.extractPlanRuleIds(explain)).containsExactly("WH009");
     }
 
     /**

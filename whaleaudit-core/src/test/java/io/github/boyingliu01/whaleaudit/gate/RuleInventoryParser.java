@@ -52,8 +52,8 @@ final class RuleInventoryParser {
     private static final Pattern PLAN_RULE_ID_LITERAL = Pattern.compile(
             "(?m)^\\s*(?:public\\s+)?static\\s+final\\s+String\\s+RULE_ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
 
-    /** 计划级 RULE_ID 声明探测（含无初始化器与任何非字面量形态）：{@code String RULE_ID}；用于「声明但非字面量」fail-closed（AC-03.3）。 */
-    private static final Pattern PLAN_RULE_ID_DECL = Pattern.compile("String\\s+RULE_ID\\b");
+    /** 行内 {@code String RULE_ID} 词形；是否算「字段声明」由 {@link #isPlanRuleIdDeclLine(String)} 按行首 token 判定。 */
+    private static final Pattern PLAN_RULE_ID_WORD = Pattern.compile("String\\s+RULE_ID\\b");
 
     private static final String DEFAULT_LEVELS_FIELD = "DEFAULT_RULE_LEVELS";
     private static final String STATIC_BLOCK_ANCHOR = "static {";
@@ -343,7 +343,7 @@ final class RuleInventoryParser {
                     throw new AssertionError("计划级 RULE_ID 重复: " + lit.group(1) + "（类 " + className + "，fail-closed）");
                 }
             }
-            int decls = countRegex(PLAN_RULE_ID_DECL, src);
+            int decls = countPlanRuleIdDecls(src);
             if (decls > literalCount) {
                 throw new AssertionError(className + ": RULE_ID 非字面量，改契约（存在 String RULE_ID 声明但无 WHxxx 字面量，fail-closed）");
             }
@@ -360,6 +360,40 @@ final class RuleInventoryParser {
     /** 同文本内 PLAN_RULE_ID_LITERAL 字面量命中数（每次新建 matcher，避免游标复用）。 */
     private static int countRegexLiteral(String src) {
         return countRegex(PLAN_RULE_ID_LITERAL, src);
+    }
+
+    /**
+     * 声明计数：只认「修饰符序列（必含 static）+ String RULE_ID」的行首字段形态。
+     * 方法形参/局部变量/字符串里的同名伪形不计——否则合法文件会被判成「非字面量」（走查 FC-MAJ-02）。
+     * 行首 token 校验用 split 实现，避免把连续空白量词堆进正则触发 REDOS 告警。
+     */
+    private static int countPlanRuleIdDecls(String src) {
+        int count = 0;
+        for (String line : src.split("\n", -1)) {
+            if (isPlanRuleIdDeclLine(line)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean isPlanRuleIdDeclLine(String line) {
+        String trimmed = line.trim();
+        Matcher word = PLAN_RULE_ID_WORD.matcher(trimmed);
+        if (!word.find()) {
+            return false;
+        }
+        String prefix = trimmed.substring(0, word.start()).trim();
+        if (prefix.isEmpty()) {
+            return false;
+        }
+        for (String token : prefix.split("[ \t]+")) {
+            if (!"public".equals(token) && !"private".equals(token) && !"protected".equals(token)
+                    && !"final".equals(token) && !"static".equals(token)) {
+                return false;
+            }
+        }
+        return prefix.contains("static");
     }
 
     // ------------------------------------------------------------------
