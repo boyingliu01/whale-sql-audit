@@ -595,6 +595,131 @@ class RuleInventoryConsistencyTest {
     }
 
     // ------------------------------------------------------------------
+    // 代码走查 Round 1 加固：词法感知 / 目录扁平 / ! 注释 / 裸构造元素 / 无初始化器 / 两侧归一化
+    // ------------------------------------------------------------------
+
+    /**
+     * @test REQ-M0L-02
+     * @covers AC-M0L-02-1
+     * @covers AC-M0L-02-2
+     * @covers AC-M0L-02-8
+     * @intent 字符串字面量里的 /* 不是注释起点（旧剥注释会吞掉其后的真实 ID 声明＝假红）；
+     *         asList 元素被链式包装时构造名命中不代表元素形态合法，须 fail-closed 而非静默计入注册表；
+     *         rules/explain 出现子目录时不得静默只扫直接子文件
+     */
+    @Test
+    @DisplayName("REQ-M0L-02 合成负例：字面量内注释标记/链式构造元素/子目录 fail-closed")
+    void m0lReq02LexicalAndShapeNegatives(@TempDir Path tempDir) throws IOException {
+        Path rules = newRulesDir(tempDir, "rules-lex");
+        writeRule(rules, "Whale001NoWhereUpdateDelete.java",
+                implSource("Whale001NoWhereUpdateDelete", "WH001", false));
+
+        String regexLiteral = "public class Whale099Lex {\n"
+                + "    private static final String RE = \"a/*not-a-comment\";\n"
+                + "    public static final String ID = \"WH099\";\n}\n";
+        assertThat(RuleInventoryParser.extractIdLiteral(regexLiteral, "Whale099Lex")).isEqualTo("WH099");
+        String lineCommentInString = "public class Whale098Lex {\n"
+                + "    private static final String URL = \"http://x\";\n"
+                + "    public static final String ID = \"WH098\";\n}\n";
+        assertThat(RuleInventoryParser.extractIdLiteral(lineCommentInString, "Whale098Lex")).isEqualTo("WH098");
+
+        assertThatThrownBy(() -> RuleInventoryParser.extractAstRuleIds(
+                "Arrays.<WhaleRule>asList(\n    new Whale001NoWhereUpdateDelete().withLevel(ViolationLevel.OFF));",
+                rules))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("裸无参构造");
+
+        Files.createDirectories(rules.resolve("v2"));
+        assertThatThrownBy(() -> RuleInventoryParser.extractDiskRuleIds(rules))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("子目录");
+
+        Path explain = tempDir.resolve("explain-lex");
+        Files.createDirectories(explain);
+        Files.write(explain.resolve("PlanOk.java"),
+                "public class PlanOk {\n    public static final String RULE_ID = \"WH009\";\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThat(RuleInventoryParser.extractPlanRuleIds(explain)).containsExactly("WH009");
+        Files.createDirectories(explain.resolve("v2"));
+        assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(explain))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("子目录");
+    }
+
+    /**
+     * @test REQ-M0L-03
+     * @covers AC-M0L-03-3
+     * @intent 计划级只声明 {@code String RULE_ID;} 而在静态块里赋值：声明计数须含无初始化器形态，
+     *         同目录另有字面量文件也不得掩盖它（否则该规则身份被静默漏计）
+     */
+    @Test
+    @DisplayName("REQ-M0L-03 合成负例：RULE_ID 无初始化器 fail-closed")
+    void m0lReq03RuleIdWithoutInitializerIsRejected(@TempDir Path tempDir) throws IOException {
+        Path explain = tempDir.resolve("explain-lazy");
+        Files.createDirectories(explain);
+        Files.write(explain.resolve("PlanOk.java"),
+                "public class PlanOk {\n    public static final String RULE_ID = \"WH009\";\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        Files.write(explain.resolve("PlanLazy.java"),
+                "public class PlanLazy {\n    static final String RULE_ID;\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(explain))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("非字面量");
+    }
+
+    /**
+     * @test REQ-M0L-06
+     * @covers AC-M0L-06-1
+     * @intent Java Properties 的两种注释标记（{@code #} 与 {@code !}）都必须与生效行同形提取，
+     *         {@code !} 不得留在键里被误判成「前缀不符」而让示例静默脱离校验
+     */
+    @Test
+    @DisplayName("REQ-M0L-06 合成负例：! 注释标记与 # 同形提取")
+    void m0lReq06BangCommentMarkerIsExtracted() {
+        assertThat(RuleInventoryParser.extractPropertiesRuleIds(
+                "!whale.audit.rule.WH001.level=error\n! whale.audit.rule.WH002.level=warn\n", "合成"))
+                        .containsExactlyInAnyOrder("WH001", "WH002");
+    }
+
+    /**
+     * @test REQ-M0L-04
+     * @covers AC-M0L-03-7
+     * @covers AC-M0L-04-7
+     * @intent 级别比较两侧均须归一化（文档侧写大写 ERROR 与代码枚举名同源时应判等），
+     *         不得隐含任一侧已 canonical；代码侧缺该 ID 级别须给 AssertionError 而非 NPE
+     */
+    @Test
+    @DisplayName("REQ-M0L-04 级别比较两侧归一化 + 代码侧缺级别 fail-closed")
+    void m0lReq04LevelComparisonNormalizesBothSides() {
+        Map<String, String> levels = new TreeMap<>();
+        levels.put("WH001", "ERROR");
+        Map<String, String> docUpper = new TreeMap<>();
+        docUpper.put("WH001", "ERROR");
+        assertDocMatchesCode(docUpper, new TreeSet<>(Arrays.asList("WH001")), levels, "使用手册");
+        Map<String, String> docOnly = new TreeMap<>();
+        docOnly.put("WH002", "warn");
+        assertThatThrownBy(() -> assertDocMatchesCode(docOnly, new TreeSet<>(Arrays.asList("WH002")),
+                new TreeMap<String, String>(), "合成"))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("代码侧缺级别");
+        Map<String, String> readmeUpper = new TreeMap<>();
+        readmeUpper.put("WH001", "ERROR");
+        Map<String, String> emptyLevels = new TreeMap<>();
+        emptyLevels.put("WH001", "ERROR");
+        assertReadmeMatchesCode(1, readmeUpper, emptyLevels,
+                new TreeSet<>(Arrays.asList("WH001")), new TreeSet<String>());
+    }
+
+    /**
+     * @test REQ-M0L-02
+     * @covers AC-M0L-02-5
+     * @intent 仓库根解析是全部活体断言的隐式夹具：起点不在同含 core+demo 的祖先链上时必须
+     *         fail-closed 点名搜索起点，不得以 IOException 或空集合形式降级
+     */
+    @Test
+    @DisplayName("REQ-M0L-02 活体夹具：repo-root 解析失败 fail-closed 点名起点")
+    void repoRootResolutionFailsClosed(@TempDir Path tempDir) {
+        assertThatThrownBy(() -> RuleInventoryParser.resolveRepoRootFrom(tempDir))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("repo-root 解析失败");
+    }
+
+    // ------------------------------------------------------------------
     // 编排辅助（断言矩阵 A1/A2/A3；解析全在 RuleInventoryParser）
     // ------------------------------------------------------------------
 
@@ -621,8 +746,13 @@ class RuleInventoryConsistencyTest {
             if (!known.contains(entry.getKey())) {
                 throw new AssertionError("README MVP 句 ID 不在 AST∪计划级登记内: " + entry.getKey());
             }
-            String codeLevel = RuleInventoryParser.normalizeLevel(levels.get(entry.getKey()));
-            if (!codeLevel.equals(entry.getValue())) {
+            String rawLevel = levels.get(entry.getKey());
+            if (rawLevel == null) {
+                throw new AssertionError("README 代码侧缺级别：" + entry.getKey()
+                        + " 不在 DEFAULT_RULE_LEVELS 内（fail-closed，不以 NPE 形式降级）");
+            }
+            String codeLevel = RuleInventoryParser.normalizeLevel(rawLevel);
+            if (!codeLevel.equals(RuleInventoryParser.normalizeLevel(entry.getValue()))) {
                 throw new AssertionError("README 级别不一致：" + entry.getKey() + " README=" + entry.getValue()
                         + "，代码=" + codeLevel + "（归一后比较，改其中一处）");
             }
@@ -683,8 +813,13 @@ class RuleInventoryConsistencyTest {
         }
         for (Map.Entry<String, String> e : doc.entrySet()) {
             String id = e.getKey();
-            String codeLevel = RuleInventoryParser.normalizeLevel(levels.get(id));
-            if (!e.getValue().equals(codeLevel)) {
+            String rawLevel = levels.get(id);
+            if (rawLevel == null) {
+                throw new AssertionError(label + " 代码侧缺级别：文档表 ID " + id
+                        + " 不在 DEFAULT_RULE_LEVELS 内（fail-closed，不以 NPE 形式降级）");
+            }
+            String codeLevel = RuleInventoryParser.normalizeLevel(rawLevel);
+            if (!RuleInventoryParser.normalizeLevel(e.getValue()).equals(codeLevel)) {
                 throw new AssertionError(label + " 级别不一致：ID " + id
                         + " 文档=" + e.getValue() + " 代码=" + codeLevel
                         + "\n维护口径：文档默认级别须与 DEFAULT_RULE_LEVELS 一致（归一化后逐 ID 全等，本测试强制）。");

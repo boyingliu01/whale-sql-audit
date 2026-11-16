@@ -272,10 +272,13 @@ class ArchitectureConstraintTest {
      * @test REQ-M0L-01
      * @covers AC-M0L-01-1
      * @covers AC-M0L-01-3
+     * @covers AC-M0L-01-4
      * @covers AC-M0L-01-5
      * @covers AC-M0L-01-6
      * @covers AC-M0L-01-8
-     * @intent 内存合成重叠声明证明门禁真能抓到（宽 glob 排序在前、包根 glob、精确 vs glob、精确 vs 精确、>20 截断 N 精确、形态 fail-closed、层名重复），cache 同层多路径判合法不误报
+     * @intent 内存合成重叠声明证明门禁真能抓到（宽 glob 排序在前、包根 glob、精确 vs glob、精确 vs 精确、
+     *         >20 截断 N 精确、形态 fail-closed、层名重复、裸根/模块根 glob、空层列表与空白层名），
+     *         cache 同层多路径判合法不误报
      */
     @Test
     @DisplayName("REQ-M0L-01 合成负例：重叠 paths 必须被检出")
@@ -319,6 +322,48 @@ class ArchitectureConstraintTest {
         LayerSpec dup2 = new LayerSpec("rules",
                 Collections.singletonList(base + "cache/**"), Collections.emptyList());
         assertDuplicateLayerNameRejected(syntheticDecl(dup1, dup2));
+
+        // 场景 9：裸根 glob「/**」在共享 globMatches 下 dir 为空 → 匹配 0 文件＝静默放行，
+        //         与模块根「whaleaudit-core/**」同属不可判定形态，必须 fail-closed 而非派生探针假装审过
+        assertFormFailClosed("/**");
+        assertFormFailClosed("whaleaudit-core/**");
+
+        // 场景 10：空层列表 / 空白层名 fail-closed（否则两两不相交判定对空声明空跑通过）
+        assertDeclarationFailClosed(syntheticDecl(), "层列表为空");
+        assertDeclarationFailClosed(syntheticDecl(new LayerSpec("  ",
+                Collections.singletonList(base + "rules/**"), Collections.emptyList())), "层名为空白");
+    }
+
+    /**
+     * @test REQ-M0L-01
+     * @covers AC-M0L-01-1
+     * @covers AC-M0L-01-2
+     * @covers AC-M0L-01-3
+     * @intent 真实主源码路径（非派生探针）与声明模式同走模块根相对基准：宽层+窄层同时命中仓库里真实
+     *         存在的文件即证明重叠判定不依赖探针；若两侧基准不一致，真实跨层重叠会被静默漏报而门禁全绿
+     */
+    @Test
+    @DisplayName("REQ-M0L-01 真实文件基准：重叠必须用仓库实际路径检出")
+    void m0lReq01OverlapUsesRealFilePaths() throws IOException {
+        List<Path> realFiles = listMainJavaFiles();
+        Set<String> realPaths = new LinkedHashSet<>();
+        for (Path f : realFiles) {
+            realPaths.add(relativeUnixPath(f).replace('\\', '/'));
+        }
+        String module = "whaleaudit-core/";
+        LayerSpec broad = new LayerSpec("broad",
+                Collections.singletonList(module + "src/main/java/io/github/boyingliu01/whaleaudit/rules/**"),
+                Collections.emptyList());
+        LayerSpec narrow = new LayerSpec("narrow",
+                Collections.singletonList(module
+                        + "src/main/java/io/github/boyingliu01/whaleaudit/rules/Whale001NoWhereUpdateDelete.java"),
+                Collections.emptyList());
+        List<Overlap> overlaps = findOverlaps(syntheticDecl(broad, narrow), realPaths);
+        assertTrue(!overlaps.isEmpty(), "宽层+精确文件层在真实路径上必须检出重叠，实际: "
+                + describeOverlaps(overlaps));
+        String hitPath = overlaps.get(0).path;
+        assertTrue(realPaths.contains(hitPath),
+                "重叠路径必须是仓库真实文件（模块根相对基准），实际: " + hitPath);
     }
 
     // ---------- 扫描与判定 ----------
@@ -443,8 +488,8 @@ class ArchitectureConstraintTest {
 
     /**
      * 由一条声明 path 派生一个合成探针（纯字符串，不做磁盘 IO）。与 globMatches 同构：
-     * 尾部 /** → dir/M0LProbe.java（根 /** → M0LProbe.java）；精确 .java → 原样。
-     * 先校验形态，不支持的形态（单星 / 中段 ** / 无 /** 目录）fail-closed。
+     * 尾部 {@code dir/**} → {@code dir/M0LProbe.java}；精确 {@code .java} → 原样。
+     * 先校验形态，不支持的形态（单星 / 中段 ** / 无 /** 目录 / 无目录前缀的裸根 glob）fail-closed。
      */
     private static String probeForPath(String raw) {
         String p = raw.replace('\\', '/');
@@ -452,23 +497,27 @@ class ArchitectureConstraintTest {
                 ? p.substring("whaleaudit-core/".length()) : p;
         validatePathForm(moduleRelative, raw);
         if (moduleRelative.endsWith("/**")) {
-            String dir = moduleRelative.substring(0, moduleRelative.length() - 3);
-            return dir.isEmpty() ? "M0LProbe.java" : dir + "/M0LProbe.java";
+            return moduleRelative.substring(0, moduleRelative.length() - 3) + "/M0LProbe.java";
         }
         return moduleRelative;
     }
 
-    /** 形态校验：只支持｛尾部 /**（stem 无 *）、精确 .java（无 *）｝；其余 fail-closed 点名该 path。 */
+    /**
+     * 形态校验：只支持｛带目录前缀的尾部 {@code /**}（stem 无 *）、精确 {@code .java}（无 *）｝；
+     * 其余 fail-closed 点名该 path。裸根 {@code /**} 在共享 globMatches 下 dir 为空、匹配 0 文件，
+     * 等于把「静默放行」伪装成「已审」，故与单星/中段 ** 同列不可判定形态。
+     */
     private static void validatePathForm(String moduleRelative, String raw) {
         boolean trailingGlob = moduleRelative.endsWith("/**");
         String stem = trailingGlob
                 ? moduleRelative.substring(0, moduleRelative.length() - 3) : moduleRelative;
         boolean exactFile = !trailingGlob && moduleRelative.endsWith(".java");
-        boolean supported = (trailingGlob || exactFile) && !stem.contains("*");
+        boolean supported = (trailingGlob || exactFile) && !stem.contains("*") && !stem.isEmpty();
         if (!supported) {
             throw new AssertionError("不支持的 glob 形态: '" + raw + "'（moduleRelative='" + moduleRelative
-                    + "'）。本门禁探针派生只支持尾部 /** 或精确 .java 文件；"
-                    + "请收窄为 /** 或精确 .java，或扩展门禁探针派生契约（不要静默跳过）。");
+                    + "'）。本门禁探针派生只支持带目录前缀的尾部 /** 或精确 .java 文件；"
+                    + "裸根 /** 与模块根形态在共享 globMatches 下匹配 0 文件（＝静默放行），单星/中段 ** 无法判定；"
+                    + "请收窄为 dir/** 或精确 .java，或扩展门禁探针派生契约（不要静默跳过）。");
         }
     }
 
@@ -525,9 +574,16 @@ class ArchitectureConstraintTest {
         }
     }
 
-    /** 每层 paths 非空 + 每 path 形态合法（fail-closed）。 */
+    /** 层列表非空 + 层名非空白 + 每层 paths 非空 + 每 path 形态合法（各 fail-closed，空声明不得让判定空跑）。 */
     private static void assertPathsNonEmptyAndWellFormed(ArchitectureDeclaration decl) {
+        if (decl.layers().isEmpty()) {
+            throw new AssertionError("层列表为空：两两不相交判定对空声明会空跑通过（fail-closed，"
+                    + "architecture.yaml 必须声明全部层）。");
+        }
         for (LayerSpec spec : decl.layers()) {
+            if (spec.name().trim().isEmpty()) {
+                throw new AssertionError("层名为空白（fail-closed）：空白层名无法在重叠报告里定位冲突层。");
+            }
             if (spec.paths().isEmpty()) {
                 throw new AssertionError("层 '" + spec.name()
                         + "' 的 paths 为空（fail-closed）：空 paths 层无法参与不相交判定。");
@@ -613,6 +669,19 @@ class ArchitectureConstraintTest {
                     "形态 fail-closed 信息须点名形态契约: " + e.getMessage());
         }
         assertTrue(threw, "不支持的 glob 形态必须 fail-closed: " + rawPath);
+    }
+
+    /** 负例辅助：空层列表 / 空白层名必须 fail-closed（否则不相交判定对空声明空跑）。 */
+    private static void assertDeclarationFailClosed(ArchitectureDeclaration decl, String expectFragment) {
+        boolean threw = false;
+        try {
+            assertPathsNonEmptyAndWellFormed(decl);
+        } catch (AssertionError e) {
+            threw = true;
+            assertTrue(e.getMessage().contains(expectFragment),
+                    "空声明 fail-closed 信息须点名 '" + expectFragment + "': " + e.getMessage());
+        }
+        assertTrue(threw, "空层列表/空白层名必须 fail-closed（期望片段: " + expectFragment + "）");
     }
 
     /** 负例辅助：重复层名必须抛 AssertionError（防 Set 去重漏报）。 */
