@@ -366,11 +366,10 @@ class ArchitectureConstraintTest {
         LayerSpec narrow = new LayerSpec("narrow",
                 Collections.singletonList(sample), Collections.emptyList());
         List<Overlap> overlaps = findOverlaps(syntheticDecl(broad, narrow), realPaths);
-        assertTrue(!overlaps.isEmpty(), "宽层+精确文件层在真实路径上必须检出重叠（基准文件 "
+        assertEquals(1, overlaps.size(), "窄层只精确匹配基准文件，重叠应恰 1 条（基准文件 "
                 + sample + "），实际: " + describeOverlaps(overlaps));
         Overlap hit = overlaps.get(0);
-        assertTrue(realPaths.contains(hit.path),
-                "重叠路径必须是仓库真实文件（模块根相对基准），实际: " + hit.path);
+        assertEquals(sample, hit.path, "重叠路径必须等于基准真实文件（模块根相对基准）");
         assertTrue("broad".equals(hit.layerA) && "narrow".equals(hit.layerB),
                 "重叠必须同时点名两层（broad/narrow），实际: " + hit.layerA + "/" + hit.layerB);
     }

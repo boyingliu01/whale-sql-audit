@@ -33,9 +33,9 @@ final class RuleInventoryParser {
     /** 实现谓词②：文件名 Whale[0-9]{3}*（编号无关，覆盖 WH001–WH999，扩 WH033 不误伤）。 */
     private static final Pattern IMPL_NAME = Pattern.compile("Whale[0-9]{3}[A-Za-z0-9]*\\.java");
 
-    /** ID 字面量：行首锚 + 可选 public + static final String ID = "WHxxx";（量词被固定关键字分隔，沿用 gate 包 \s 惯用写法）。 */
+    /** ID 字面量：行首锚 + 可选 public/private/protected + static final String ID = "WHxxx";（量词被固定关键字分隔，沿用 gate 包 \s 惯用写法）。 */
     private static final Pattern ID_LITERAL = Pattern.compile(
-            "(?m)^\\s*(?:public\\s+)?static\\s+final\\s+String\\s+ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
+            "(?m)^\\s*(?:(?:public|private|protected)\\s+)?static\\s+final\\s+String\\s+ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
 
     /** asList 元素全形态：仅允许「裸无参构造」，整段 matches 校验（链式包装/静态工厂一律拒绝）。 */
     private static final Pattern AST_ELEMENT = Pattern.compile(
@@ -50,7 +50,7 @@ final class RuleInventoryParser {
 
     /** 计划级 RULE_ID 字面量：与 ID_LITERAL 同形态，仅常量名换为 RULE_ID（AC-03.3）。 */
     private static final Pattern PLAN_RULE_ID_LITERAL = Pattern.compile(
-            "(?m)^\\s*(?:public\\s+)?static\\s+final\\s+String\\s+RULE_ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
+            "(?m)^\\s*(?:(?:public|private|protected)\\s+)?static\\s+final\\s+String\\s+RULE_ID\\s*=\\s*\"(WH[0-9]{3})\"\\s*;");
 
     /** 行内 {@code String RULE_ID} 词形；是否算「字段声明」由 {@link #isPlanRuleIdDeclLine(String)} 按行首 token 判定。 */
     private static final Pattern PLAN_RULE_ID_WORD = Pattern.compile("String\\s+RULE_ID\\b");

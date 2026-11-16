@@ -692,6 +692,44 @@ class RuleInventoryConsistencyTest {
     }
 
     /**
+     * @test REQ-M0L-03
+     * @covers AC-M0L-03-3
+     * @intent 修饰符集合必须与声明探测一致：private/protected static final 也是合法字面量形态，
+     *         不得因正则只认 public 而误判「非字面量」（走查 FC-MAJ-01）
+     */
+    @Test
+    @DisplayName("REQ-M0L-03 私有/受保护修饰符的计划级 RULE_ID 字面量照常提取")
+    void m0lReq03PrivateAndProtectedRuleIdLiteralsAreExtracted(@TempDir Path tempDir) throws IOException {
+        Path explain = tempDir.resolve("explain-mods");
+        Files.createDirectories(explain);
+        Files.write(explain.resolve("PlanPriv.java"),
+                "class PlanPriv {\n    private static final String RULE_ID = \"WH009\";\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        Files.write(explain.resolve("PlanProt.java"),
+                "class PlanProt {\n    protected static final String RULE_ID = \"WH010\";\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThat(RuleInventoryParser.extractPlanRuleIds(explain)).containsExactly("WH009", "WH010");
+    }
+
+    /**
+     * @test REQ-M0L-03
+     * @covers AC-M0L-03-3
+     * @intent 契约形态是 static final：非 final 的静态 RULE_ID（运行期赋值）必须 fail-closed，
+     *         不得因探测只认字面量而静默漏掉违约形态（走查 FC-MAJ-02）
+     */
+    @Test
+    @DisplayName("REQ-M0L-03 合成负例：非 final 静态 RULE_ID 仍判非字面量")
+    void m0lReq03NonFinalStaticRuleIdIsRejected(@TempDir Path tempDir) throws IOException {
+        Path explain = tempDir.resolve("explain-nonfinal");
+        Files.createDirectories(explain);
+        Files.write(explain.resolve("PlanMutable.java"),
+                "class PlanMutable {\n    static String RULE_ID = System.getProperty(\"x\");\n}\n"
+                        .getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> RuleInventoryParser.extractPlanRuleIds(explain))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("非字面量");
+    }
+
+    /**
      * @test REQ-M0L-06
      * @covers AC-M0L-06-1
      * @intent Java Properties 的两种注释标记（{@code #} 与 {@code !}）都必须与生效行同形提取，
