@@ -199,4 +199,52 @@ class AuditMetricsTest { // NOPMD UseUtilityClass JUnit 测试类须可实例化
         assertThatCode(m::logSummary).doesNotThrowAnyException();
         // 日志文本由集成层（logback appender）按需断言
     }
+
+    // ---------- REQ-004：例外命中 / 过期计数（按 ruleId，与违规计数互斥） ----------
+
+    @Test
+    @DisplayName("例外命中/过期计数按 ruleId 独立累积，不混入违规计数")
+    void exemptionCountersAccumulateByRuleId() {
+        AuditMetrics m = new AuditMetrics("default");
+        m.incExemptionHit("WH001");
+        m.incExemptionHit("WH001");
+        m.incExemptionHit("WH002");
+        m.incExemptionExpired("WH001");
+        m.incExemptionExpired("WH001");
+        m.incExemptionExpired("WH003");
+        // 正常违规计数不受影响（互斥：命中例外的违规不走 incViolation）
+        m.incViolation("WH004", ViolationLevel.WARN);
+
+        assertThat(m.getExemptionHits())
+                .containsEntry("WH001", 2L)
+                .containsEntry("WH002", 1L);
+        assertThat(m.getExemptionExpired())
+                .containsEntry("WH001", 2L)
+                .containsEntry("WH003", 1L);
+        assertThat(m.getViolationCounts()).containsEntry("WH004|WARN", 1L);
+        // 例外计数绝不混入违规计数（否则「豁免」会被误读成「违规」）
+        assertThat(m.getViolationCounts()).doesNotContainKey("WH001");
+    }
+
+    @Test
+    @DisplayName("例外计数初始为空快照（未命中时不产生空键）")
+    void exemptionCountersStartEmpty() {
+        AuditMetrics m = new AuditMetrics("default");
+        assertThat(m.getExemptionHits()).isEmpty();
+        assertThat(m.getExemptionExpired()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("JMX 注册后 ExemptionHits/ExemptionExpired 属性可读")
+    void exemptionCountersReadableViaJmx() throws Exception {
+        AuditMetrics m = new AuditMetrics("ds-exemption");
+        m.incExemptionHit("WH001");
+        m.incExemptionExpired("WH002");
+        assertThat(m.register()).isTrue();
+        ObjectName name = new ObjectName("whale.audit:type=Metrics,ds=" + ObjectName.quote("ds-exemption"));
+        // MXBean 把 Map<String,Long> 映射为 TabularData，属性存在且可读即证明已暴露到运维面
+        assertThat(mbs.getAttribute(name, "ExemptionHits")).isNotNull();
+        assertThat(mbs.getAttribute(name, "ExemptionExpired")).isNotNull();
+        m.unregister();
+    }
 }
