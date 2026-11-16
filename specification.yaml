@@ -1,240 +1,209 @@
 specification:
-  sprint_id: sprint-20261030-72
-  version_target: 0.7.0.0
-  baseline: main @ 1b0dba9
-  design_doc: docs/plans/2026-10-31-postgresql-support-design.md
-  design_hash: c44e988be17eca0dd37fa09373d67d0ea55dda7325d3752d2c61f94725671edb
+  sprint_id: sprint-20261112-52
+  issue: "违规例外（豁免/waiver）机制"
+  version_target: 0.8.5.0
   summary: >
-    将 PostgreSQL 提升为 whaleAudit 的一等方言，端到端可用：静态规则/解析/指纹/染色
-    在 PG 语法下结论正确；EXPLAIN 采集、WH006 佐证与 WH009 全表扫描覆盖 PG；
-    demo/e2e/文档/验证清单同步。默认关闭、MySQL 零回归、所有 PG 失败路径 fail-open，
-    遵守 architecture.yaml 分层。
+    四元组（appName + SQL 参数化指纹 + ruleId WH001-009 + dbType）精确匹配的违规例外放行。
+    独立 YAML 台账 fail-closed 解析；ViolationDisposer 处置点单点收口插入例外匹配；
+    命中不阻断、不计正常违规指标、单独 ExemptionHits 指标、独立 whale.audit.waived（INFO）留痕；
+    reviewBy 可选到期失效回阻断；随 RuleConfigLoader 热加载，增删例外不清模板缓存；rules 层零改动。
+    R1 需求评审 APPROVED（100%，3/3，external）；R2 设计评审 APPROVED（100%，3/3，external，rounds=2）。
+    需求基线 .sprint-state/phase-outputs/requirements-statement.md（REQ-EX-01…15 + DR-001…017）；
+    设计文档 docs/plans/2026-11-12-exemption-waiver-design.md（6 Fork 全推荐 A）。
 
   requirements:
     - id: REQ-001
-      title: 方言配置、有效方言推导与首连探测
-      priority: critical
-      milestone: M1（静态接受/探测）+ M2（有效方言推导）
+      title: "S1 config 层例外数据模型 + 严格 fail-closed 解析器 + 不可变 O(1) 匹配集合"
+      priority: 1
+      status: pending
+      depends_on: []
       description: >
-        whale.audit.dbtype=postgresql 可被配置解析、缓存键、染色链路接受，首连探测判 MATCHED。
-        计划采集的有效方言按固定优先级推导：explicit > dbtype；mariadb→mysql；
-        explicit 与已知 dbtype 冲突时每 Filter 实例×每数据源一次性 WARN + planDialectMismatch；
-        有效方言不可采集时 planUnsupportedDialect；两计数器语义正交。
+        config 层（allowed_imports [api] 不变）新增 ExemptionEntry（不可变值对象，8 字段，
+        reviewBy 解析为 LocalDate 并回显 UTC 失效日）、ExemptionsParser（手写严格 YAML 子集：
+        双引号标量 \" \\ 转义、固定键序、仅整行 # 注释、禁 tab、剥 UTF-8 BOM、CRLF 兼容、
+        schema 外抛 IllegalArgumentException 带 1-based 行号；ruleId 校验复用
+        RuleConfigLoader.DEFAULT_RULE_LEVELS.keySet()，rule 先 trim+转大写再校验；
+        id 唯一性硬错误；四元组归一后重复 first-wins + WARN 带两 id+行号）、
+        ExemptionSet（不可变 final + unmodifiable + 预建 HashMap 四元组 O(1) 索引；
+        纯查询 match(appName, fingerprint, ruleId, dbType, LocalDate today) -> Optional<ExemptionEntry>，
+        含 reviewBy 当日 inclusive / 次日 UTC 失效判定；appName/dbType/rule 比较键 trim+转小写，
+        fingerprint 严格等于 parameterize 输出不做额外归一）。沿用 test ExemptionsParser 先例，零新依赖。
       acceptance_criteria:
-        - id: AC-001
-          criteria: 静态链路接受 dbtype=postgresql——配置解析（大小写/空白）、缓存键含方言段、染色方言白名单接受、首连探测 MATCHED；不涉及 explain 层计数器
+        - id: AC-001-01
+          criteria: "REQ-EX-01 四元组全等才命中；任一维（appName/fingerprint/rule/dbType）不等则不命中维持原处置"
           test_type: unit
-          milestone: M1
-        - id: AC-002
-          criteria: PG 探测判 MATCHED；不匹配配置判 MISMATCHED→WARN+ProbeMismatchCount，不拒绝启动；探测每数据源一次且随 Filter 实例保存；MySQL 既有断言保留
+        - id: AC-001-02
+          criteria: "REQ-EX-02 IN 列表元素个数/大小写/空白经 parameterize 归一后同键命中；用户注释保留为指纹键的一部分（Druid 1.2.28 起参数化输出保留注释，OwnMarkerStripper 只剥自有 whaleAudit 标记），注释不同则键不同"
           test_type: unit
-          milestone: M1
-        - id: AC-001b
-          criteria: 有效方言 7 组合矩阵逐项断言（含大小写/空白；postgresql+oracle 同时 mismatch=1 与 unsupported=1；一次性 WARN 按每 Filter 实例×每数据源）
+        - id: AC-001-03
+          criteria: "REQ-EX-05 解析器分支：语法错/未知 ruleId/非法字段/缺必填/reviewBy 非法格式（2026-13-45 等）→ 抛异常带行号（fail-closed，绝不放行）"
           test_type: unit
-          milestone: M2
+        - id: AC-001-04
+          criteria: "REQ-EX-14 appName/dbType/rule trim+小写比较键；fingerprint 严格等于 parameterize 输出（逐字符）"
+          test_type: unit
+        - id: AC-001-05
+          criteria: "REQ-EX-15 + R2 MN-02/MC-03：id 重复→硬错误；四元组归一后重复→first-wins + WARN（带两 id+行号，非静默覆盖），不阻断加载"
+          test_type: unit
+        - id: AC-001-06
+          criteria: "REQ-EX-08 WH005 模板级例外=豁免该指纹下所有绑定值（matcher 不区分绑定值）"
+          test_type: unit
+        - id: AC-001-07
+          criteria: "REQ-EX-06 matcher 到期：reviewBy 不填长期有效；当日 inclusive 有效；次日 UTC 失效（固定 today 传入）"
+          test_type: unit
+        - id: AC-001-08
+          criteria: "R2 FC-04：ExemptionEntry 序列化/toString 回显解析后的 UTC 失效日期，降低跨时区误读"
+          test_type: unit
 
     - id: REQ-002
-      title: 静态规则在 PG 方言下的正确性
-      priority: critical
-      milestone: M1
+      title: "S2 热加载透传 + 解析失败隔离 + 并发不可变发布"
+      priority: 2
+      status: pending
+      depends_on: [REQ-001]
       description: >
-        WH001–WH008 在 PG 常见语法下不静默漏判或假阳性。遍历补齐 UPDATE.getFrom()、
-        DELETE.getUsing()、ON CONFLICT DO UPDATE SET/WHERE、RETURNING、CTE 附着于 DML；
-        LATERAL 的 ON true 豁免仅限 SQLExprTableSource + SQLMethodInvokeExpr(LATERAL) 形态，
-        且右源正常下钻；非 LATERAL 的 ON true 仍命中 WH003。
+        RuleConfigLoader 持 volatile lastGoodExemptionSet；build() 每 reload 周期无条件重读重解析台账
+        （不做 mtime/签名短路），成功更新 lastGood，失败 catch+ERROR+复用旧值（不外抛 doLoad，rules 不冻结）；
+        首次失败（无旧值）→ 空台账 + ERROR(firstLoad=true)；文件缺失/路径不可达/运行期删除/权限拒绝/路径为目录
+        → 同失败分支，ERROR 带 path/exceptionType/reusedLastGood/firstLoad 字段；LoadedConfig 增 ExemptionSet
+        字段 + getter（不可变，原子引用发布，沿 current volatile 模式）；WhaleAuditFilter.configSignature
+        排除 ExemptionSet（台账变更不清模板缓存，configVersion 不因 YAML 内容递增）；reload 周期对
+        lastGoodExemptionSet 做过期扫描 → expired 计数 gauge/日志（无流量也暴露台账腐化）；台账解析规模基准测试。
       acceptance_criteria:
-        - id: AC-003
-          criteria: PG 回归语料逐条断言精确规则集合（UPDATE FROM/DELETE USING/ON CONFLICT/LATERAL/WH005 OFFSET/dollar-quote/ILIKE/ANY 数组/CTE+DML）
+        - id: AC-002-01
+          criteria: "REQ-EX-05 隔离：坏台账→保留上一份 ExemptionSet + ERROR，rules 仍正常更新不冻结（DR-005）"
+          test_type: integration
+        - id: AC-002-02
+          criteria: "REQ-EX-05 文件缺失/不可达/运行期删除→保留上一份 + ERROR（首次→空台账 + ERROR），绝不放行（DR-006）"
+          test_type: integration
+        - id: AC-002-03
+          criteria: "REQ-EX-09 台账增删经 reload ≤30s 生效，无需清模板缓存；configVersion 不因 YAML 内容递增"
+          test_type: integration
+        - id: AC-002-04
+          criteria: "REQ-EX-09 + R2 MN-04：ExemptionSet 原子替换无 torn read（结构性验证为主：不可变 final + volatile lastGood + 原子发布 + 代码审查/ArchitectureConstraintTest）"
+          test_type: integration
+        - id: AC-002-05
+          criteria: "R2 MC-01/mC-03：ERROR 日志区分 I/O 失败类型，带 path/exceptionType/reusedLastGood/firstLoad 字段"
           test_type: unit
-          milestone: M1
-        - id: AC-004
-          criteria: unknownNodes 逐语句精确计数；PG 常见容器进入已知分类白名单并作为容器下钻；遍历清单与使用手册同步
+        - id: AC-002-06
+          criteria: "R2 MC-02：reload 周期对 lastGoodExemptionSet 过期扫描→expired 计数 gauge/日志（过期但无流量也暴露）"
+          test_type: integration
+        - id: AC-002-07
+          criteria: "R2 MN-05：台账解析规模基准（数百~数千条 parse 耗时记录），不阻塞 reload 周期"
           test_type: unit
-          milestone: M1
 
     - id: REQ-003
-      title: PG 解析与 RETURNING 确定性矩阵
-      priority: high
-      milestone: M1
+      title: "S3 AuditConfig.Builder + appName 配置接入 + 一次性 WARN"
+      priority: 1
+      status: pending
+      depends_on: []
       description: >
-        RETURNING 行为逐形态固定：UPDATE/INSERT/DELETE RETURNING * 直接解析且 * 触发 WH002；
-        DELETE RETURNING 列清单剥离后恢复（parseRecovered+1，该 RETURNING 不参与规则）；
-        CTE 内 DML+RETURNING 与多语句解析失败 fail-open；任何形态不向 Filter 抛异常。
+        AuditConfig 引入 Builder（:110「next addition must use a builder」契约），appName 经 builder 设置；
+        既有 4 个 telescoping 构造器保留为 delegate（存量调用方不动，迁移爆炸半径最小）；新增 appName 字段 + getter；
+        whale.audit.appName 配置键解析；appName 缺失→所有例外不生效 + per-JVM AtomicBoolean 一次性 WARN；
+        appName 纳入 WhaleAuditFilter.configSignature 字段清单（属 AuditConfig，变更随签名清缓存）；
+        手册声明 WARN 去重语义（配置后再移除不重新告警）。ParameterNumberCheck 0 problem 为显式验收。
       acceptance_criteria:
-        - id: AC-005
-          criteria: §3.1 的 37 例固化为参数化测试，成功/失败与实测一致（Druid 1.2.28：31 直接解析 / 1 恢复 / 5 失败 / 6 个盲区）；6 个失败例不抛异常、fail-open、列入已知盲区；Druid 形状变化时测试显式失败
+        - id: AC-003-01
+          criteria: "REQ-EX-04 appName 未配置→所有例外不生效 + 一次性 WARN（per-JVM 至多一次）；appName 不匹配→不命中"
           test_type: unit
-          milestone: M1
-        - id: AC-006
-          criteria: RETURNING 矩阵逐行断言解析结果、parseFail/parseRecovered 计数与规则集合；不抛异常到 Filter
+        - id: AC-003-02
+          criteria: "REQ-EX-11 Builder：AuditConfig.Builder 路径 ParameterNumberCheck 0 problem；既有构造器 delegate 兼容存量调用方"
           test_type: unit
-          milestone: M1
-        - id: AC-007
-          criteria: MySQL 解析与恢复金样全部保持，既有测试断言不改
+        - id: AC-003-03
+          criteria: "R2 MN-03/FC-02：一次性 WARN per-JVM 去重；手册声明「appName 配置后再移除不重新告警」语义"
           test_type: unit
-          milestone: M1
+        - id: AC-003-04
+          criteria: "R2 mC-05：appName 纳入 configSignature 字段清单；appName 变更触发模板缓存清理（与既有 AuditConfig 字段一致）"
+          test_type: unit
 
     - id: REQ-004
-      title: 参数化指纹与缓存（dollar-quote 归一化）
-      priority: high
-      milestone: M1
+      title: "S4 dispose 例外匹配集成 + WAIVED 留痕 + 指标 + Clock"
+      priority: 3
+      status: pending
+      depends_on: [REQ-001, REQ-002, REQ-003]
       description: >
-        dollar-quoted 字面量在解析/参数化前统一重写。单一调用链
-        SqlFingerprints.parameterize → SqlParser.normalizeForDialect → 包私有 PgDollarQuoteRewriter；
-        cache→sql 仅允许 import SqlParser（ADR-001）；$1 不重写，未闭合原样保留；
-        重写结果仅用于解析与指纹，永不用于执行。
+        ViolationDisposer.dispose 在 effective 计算后（:158）、incViolation 前插入例外匹配（仅 effective≠OFF，DR-004）；
+        注入 java.time.Clock（默认 systemUTC），每批算一次 LocalDate.now(clock) 传 match；命中→不阻断 + 不计 incViolation
+        + ExemptionHits（按 ruleId）增长 + reportWaived；指纹 null→不匹配维持阻断；reviewBy 过期→失效回阻断
+        + WARN（entry 级去重）+ ExemptionExpired（按 ruleId）；ViolationReporter 增 whale.audit.waived logger（INFO）
+        + WAIVED_PATTERN + reportWaived（带 id/reason/指纹/ruleId/dbType/owner/attribution，复用 resolveAttribution）；
+        AuditMetrics 增 ExemptionHits + ExemptionExpired 经既有 MBean 路径注册 + MetricsDocConsistency；
+        e2e-verify 增 WaivedCapture 复用 ruleId=(WH\d{3})，现有 violation 取证断言不回归。
       acceptance_criteria:
-        - id: AC-008
-          criteria: 同形态不同字面量指纹一致且参数化输出不含字面量；$1 原样；未闭合不改写且解析失败；MySQL 金样不变；标识符扫描排除定义文件后仅 SqlParser.java 命中
+        - id: AC-004-01
+          criteria: "REQ-EX-07 命中→不阻断 + 不计 incViolation + ExemptionHits（按规则）增长 + WAIVED 留痕含 id/reason/指纹/ruleId/dbType"
+          test_type: integration
+        - id: AC-004-02
+          criteria: "REQ-EX-07 反向 + DR-004：effective==OFF→不评估例外 + ExemptionHits 不增长 + 不产 WAIVED"
+          test_type: integration
+        - id: AC-004-03
+          criteria: "REQ-EX-03 指纹 null（parameterize 失败）→不匹配维持阻断（绝不因指纹缺失放行）"
           test_type: unit
-          milestone: M1
+        - id: AC-004-04
+          criteria: "REQ-EX-06 到期处置：reviewBy 过期→失效回阻断 + WARN + ExemptionExpired；未到期/当日正常命中（固定 Clock）"
+          test_type: integration
+        - id: AC-004-05
+          criteria: "R2 MN-01：过期命中 WARN 按 entry 级去重（避免高频 dispose 刷屏），ExemptionExpired 指标 per-match 持续可观测"
+          test_type: unit
+        - id: AC-004-06
+          criteria: "REQ-EX-10 WAIVED 可被 e2e-verify ruleId=(WH\\d{3}) 提取（WaivedCapture）；现有 violation 取证断言不回归"
+          test_type: integration
+        - id: AC-004-07
+          criteria: "R2 mC-02：dispose 批处理跨 UTC 零点固定 Clock 边界用例（同一 today 判定前后条目）"
+          test_type: unit
+        - id: AC-004-08
+          criteria: "DR-007（设计 Fork4 refine）：WAIVED 日志级别 INFO（豁免是经审批预期正常路径，不触发告警规则）"
+          test_type: unit
 
     - id: REQ-005
-      title: SQL 染色锚点
-      priority: medium
-      milestone: M1
+      title: "S5 指纹小工具（字节级闭环）"
+      priority: 2
+      status: pending
+      depends_on: [REQ-001]
       description: >
-        PG 可显式加入 marking.dialects。单语句有尾分号时标记插在分号前（尾注释保留）；
-        无尾分号追加末尾，若尾部只有注释则插在注释前；多语句/解析失败/策略外类型不染色；
-        WITH...DML 不按 SELECT 处理。
+        SqlFingerprintTool main 类置 fingerprint 包（cache 层），直接复用 SqlFingerprints.parameterize
+        （同层 import 非跨层，architecture.yaml 零改动）；输入 SQL+dbType→输出 parameterize 指纹
+        （转义后可直接粘贴台账双引号标量）；文档声明为工具入口非公共 API；字节级闭环：
+        工具输出→台账→ExemptionsParser 接受→ExemptionSet.match 命中（无静默失配）。
       acceptance_criteria:
-        - id: AC-009
-          criteria: 九类锚点逐项断言（含尾分号+尾注释、无分号+尾注释、块注释/未闭合、多语句、WITH DELETE、已染色、非法 SQL）；染色后仍为单条可执行语句（H2 PG 模式成功）；MySQL 不变
+        - id: AC-005-01
+          criteria: "REQ-EX-13 工具输出 ≡ SqlFingerprints.parameterize（同 SQL+dbType），且为可直接粘贴台账的双引号转义标量"
           test_type: unit
-          milestone: M1
+        - id: AC-005-02
+          criteria: "R2 FC-01 字节级闭环：工具输出→粘贴台账→解析器接受→match 命中（byte-exact round-trip）"
+          test_type: integration
+        - id: AC-005-03
+          criteria: "R2 mC-01：文档声明 SqlFingerprintTool 为工具入口而非公共 API（不扩大 cache 层对外暴露面）"
+          test_type: unit
 
     - id: REQ-006
-      title: EXPLAIN 执行计划采集（PG）
-      priority: critical
-      milestone: M2
+      title: "S6 文档同源 + 版本 + 分层合规验证"
+      priority: 4
+      status: pending
+      depends_on: [REQ-001, REQ-002, REQ-003, REQ-004, REQ-005]
       description: >
-        PG 固定 EXPLAIN (FORMAT JSON)，绝不 ANALYZE；PG 额外要求恰好一条 SELECT，多语句拒绝并计数；
-        新增 query-timeout-seconds（0=不设置；1..86400；非法回落 0 + planQueryTimeoutInvalid + 一次 WARN）；
-        PG 42501→PERMISSION_DENIED，57014 与 H2 42001→COLLECT_ERROR；所有失败 close 恰一次、计数、
-        熔断、异常不外溢。explain 层新增包私有 PlanParser 接口，MySQL 解析逻辑一行不改。
+        使用手册例外机制章节（四元组契约 / 受限 YAML 子集声明 / 字段表 / fail-closed 全分支 /
+        威胁模型 appName 非安全边界 / UTC 口径 / 回滚路径无需 redeploy / parameterize 漂移 fail-safe /
+        完整性边界无校验和 + 版本控制 PR 审批补偿控制 + 文件权限基线 0640 / WARN 去重语义 /
+        WAIVED 不触发告警 / WH005 模板级豁免所有绑定值）+ 审批模板；README 能力一览；CHANGELOG(0.8.5.0)；
+        指标文档 ExemptionHits/ExemptionExpired 登记；版本号 VERSION=0.8.5.0 / pom=0.8.5；
+        ArchitectureConstraintTest 通过（config [api] 不变 / 无新层 / rules 零改动）；
+        DocNumericConsistency / MetricsDocConsistency 通过。
       acceptance_criteria:
-        - id: AC-010
-          criteria: JSON 解析器契约——输入上限 1 MiB UTF-8/深度 100/节点 10000（<=接受，>拒绝）；仅读取指定字段；9 类非法输入返回 unknown 不抛异常；重复键取首次；固定夹具 60 节点/深度 6 与容器夹具；固定种子 1000 条模糊
+        - id: AC-006-01
+          criteria: "REQ-EX-12 手册/README/CHANGELOG/指标文档与代码一致，DocNumericConsistency/MetricsDocConsistency 通过；含威胁模型/UTC/回滚/漂移声明"
           test_type: unit
-          milestone: M2
-        - id: AC-011
-          criteria: PG 单语句 SELECT 放行；多语句/非 SELECT/无 SQL/未知方言分别计数；MySQL 多 SELECT 行为保持
+        - id: AC-006-02
+          criteria: "REQ-EX-11 分层：config 层 allowed_imports [api] 不变、architecture.yaml 无需改动、ArchitectureConstraintTest 通过、rules 层零改动"
           test_type: unit
-          milestone: M2
-        - id: AC-012
-          criteria: 假 Connection/Statement 断言成功/SQL 异常/borrow 失败/超时/权限拒绝/executeQuery 抛非 SQLException 六路径 close 恰一次、计数、熔断迁移、无异常逃逸；timeout 0 不调用 setQueryTimeout，1..86400 按秒调用，非法值回落 0 且 WARN 恰一次（每非法值独立 Filter 实例）
+        - id: AC-006-03
+          criteria: "R2 FC-05/mC-04：手册显式指向版本控制+PR 审批补偿控制 + 推荐文件权限基线（0640+属主）"
           test_type: unit
-          milestone: M2
-        - id: AC-013
-          criteria: H2 PG 模式链路可装配/提交/借还；H2 42001 计 COLLECT_ERROR 且不抛出；不依赖真实 PG
-          test_type: integration
-          milestone: M2
-
-    - id: REQ-007
-      title: PG 计划证据映射、WH006 与 WH009
-      priority: critical
-      milestone: M2
-      description: >
-        PostgresPlanNormalizer：Seq Scan→ALL 且 estimatedRows 取 Seq Scan 最大 Plan Rows；
-        任一 Seq Scan→NONE；无 Seq Scan 时按 Index Cond 存在性判 EFFECTIVE/FULL_INDEX_SCAN/NONE；
-        usedKey 取首个有效索引名；possibleKeys 遍历序→截断 64→去重→前 8；Index Cond 内容不落库；
-        extra 为节点类型直方图。WH009 复用既有阈值键，仅 Seq Scan 最大估算行数 >= 阈值时告警，
-        混合 Seq Scan+Index Scan 有意判 NONE。
-      acceptance_criteria:
-        - id: AC-014
-          criteria: WH006 证据矩阵（EFFECTIVE 降级；FULL_INDEX_SCAN/NONE/无证据/悲观记忆不降级）；usedKey/possibleKeys 截断去重≤8、单项≤64、前 64 相同第 65 不同合并
+        - id: AC-006-04
+          criteria: "REQ-EX-08 文档：手册与审批模板显式声明 WH005 模板级例外=豁免该指纹下所有绑定值"
           test_type: unit
-          milestone: M2
-        - id: AC-015
-          criteria: WH009 矩阵（9999 不告警、10000 告警、双 Seq Scan 取最大、0/缺失不告警、非 ALL 不告警、无证据、规则关闭）；证据串不含 SQL/字面量
+        - id: AC-006-05
+          criteria: "版本：VERSION=0.8.5.0，pom=0.8.5；DocNumericConsistency 通过"
           test_type: unit
-          milestone: M2
-        - id: AC-016
-          criteria: MySQL 计划解析与 WH006/WH009 金样全部不变
-          test_type: unit
-          milestone: M2
-        - id: AC-023
-          criteria: 注入固定 PlanEvidence 的 filter 层闭环——WH006 在 EFFECTIVE 降 INFO、NONE/无证据保持；WH009 产出 WARN 且 ruleViolations+1；关闭规则不产出
-          test_type: integration
-          milestone: M2
-
-    - id: REQ-008
-      title: demo 与 e2e
-      priority: high
-      milestone: M2
-      description: >
-        demo 新增 H2 PostgreSQL 模式场景并断言规则命中与 JMX 采样；e2e-verify 新增 --mode pg
-        （默认 mysql 不变），报告载体为退出码 + stdout 稳定标记；用例名限定 [A-Za-z0-9._-]+；
-        结果→汇总→退出码抽为包私有聚合器供单测注入错误期望。
-      acceptance_criteria:
-        - id: AC-017
-          criteria: demo PG 场景通过且 MySQL 场景零回归
-          test_type: integration
-          milestone: M2
-        - id: AC-018
-          criteria: --mode pg 退出码 0、stdout 汇总与逐用例一致；无参数行为与报告不变；聚合器单测错误期望得到 failed=1、退出码 1 并点名用例
-          test_type: e2e
-          milestone: M2
-
-    - id: REQ-009
-      title: 文档、版本与质量门禁
-      priority: high
-      milestone: M1（文档基线）+ M2（指标/配置/版本）
-      description: >
-        README/使用手册/CHANGELOG/设计文档/验证清单准确描述 PG 范围、配置、指标与已知不支持项；
-        新增 planDialectMismatch、planMultiStatementSkipped、planQueryTimeoutInvalid 与
-        query-timeout-seconds 进入门禁；README 明确 PG 13–16；发布说明写明 M1 试用口径。
-      acceptance_criteria:
-        - id: AC-019
-          criteria: M1——DocConsistencyTest/DocNumericConsistencyTest 全绿，PG 静态能力描述与代码同源；M2——MetricsDocConsistencyTest 覆盖三计数器与超时配置键，既有 JMX 字段未重命名/删除
-          test_type: unit
-          milestone: M1 + M2
-        - id: AC-020
-          criteria: mvn verify 全绿（覆盖率 0.91/0.81 不降、架构、PMD/SpotBugs 0 problem、CCN ratchet、文档门禁）；VERSION=0.7.0.0、pom=0.7.0 同步
-          test_type: integration
-          milestone: M1 + M2
-
-    - id: REQ-010
-      title: 真实 PG 验证清单与可选 profile
-      priority: medium
-      milestone: M2
-      description: >
-        新增 docs/验证清单-真实PG-2026-10-31.md（≥18 项，P0/P1 分级，含命令/预期/执行栏），
-        覆盖版本/JSON 采集/大计划规模/42501/57014/Seq Scan/索引证据/连接归还/熔断/JMX/指纹/染色/
-        RETURNING/LATERAL/多语句；M2 前置确认真实 PG 实例（≥13），不可用则内部试用口径；
-        新增默认不激活的 pg-real profile 与 Assumptions 保护的冒烟。
-      acceptance_criteria:
-        - id: AC-021
-          criteria: 每个 JSON 计划夹具登记来源表（文件/大版本/语句/命令/日期）；复核按 Node Type/Index Name 精确、Index Cond 存在性精确、Plan Rows 同量级（max/min≤5）先序 DFS 配对，ANALYZE 后仍超阈值走人工确认
-          test_type: documentation
-          milestone: M2
-        - id: AC-022
-          criteria: 清单每项可执行；未执行项显式标记；P0 九项齐全且每项含命令/预期两列（PostgresChecklistConsistencyTest）；P0 未执行则发布说明写内部试用
-          test_type: documentation
-          milestone: M2
-        - id: AC-026
-          criteria: pg-real profile 默认不激活；WHALEAUDIT_PG_URL 空/空白→Assumptions 跳过（SKIPPED_NO_PG_URL）；非空但连接/认证失败→测试失败；驱动 test scope；默认 mvn verify 不依赖外部 PG；至少一条真实采集→解析→WH006/WH009 闭环冒烟
-          test_type: integration
-          milestone: M2
-
-    - id: REQ-011
-      title: 交付里程碑与发布口径
-      priority: high
-      milestone: M1 + M2
-      description: >
-        M1 静态能力可独立 mvn verify 并发版试用，不新增 explain 解析/映射/采集类、
-        不改变 PlanCollector/PlanAdmission/PlanMetricsSink 既有行为；M2 计划能力全部 AC 通过后
-        才允许升 0.7.0.0，升版本前二选一：真实 PG P0 执行记录，或发布说明标注内部试用。
-      acceptance_criteria:
-        - id: AC-024
-          criteria: M1 结束点完整 mvn verify 并记录；M1 无 explain 新增类且既有采集行为不变
-          test_type: process
-          milestone: M1
-        - id: AC-025
-          criteria: M2 结束点完整 mvn verify；全部 M2 AC 通过后才升 0.7.0.0；升版本前提供真实 PG P0 记录，或发布说明标注内部试用并记录 pg-real 冒烟是否执行
-          test_type: process
-          milestone: M2
 
     # ============================================================
     # M0-lite 架构约束加固 — sprint-20261112-73（纯测试增量，零主源码改动）
@@ -411,43 +380,51 @@ specification:
           test_type: unit
 
   design_decisions:
-    - id: ADR-001
-      decision: cache 层窄化依赖 sql，仅允许 import SqlParser；dollar-quote 重写器包私有于 sql
-      rationale: 单一调用链避免两份词法实现；编译期白名单 + 文本标识符扫描双层防线防依赖侵蚀
-      alternatives_considered: 新建 text 微层（为一个类增层）；重写器放 cache（依赖方向相反）；放 api（污染 SPI）
-    - id: ADR-002
-      decision: explain 层新增包私有 PlanParser 接口，按有效方言选择实现；MySQL 解析逻辑不改
-      rationale: 隔离方言解析差异，保持采集流程单一；接口不进 api 公共面
-      alternatives_considered: PlanCollector 内 if/else 分方言（职责膨胀）；公共 SPI 扩展（契约外溢）
-    - id: ADR-003
-      decision: PG 计划只来自 EXPLAIN (FORMAT JSON)，内置最小 JSON 解析器与固定上限
-      rationale: 不引入运行时依赖；上限保护（1 MiB/深度 100/节点 10000）防 OOM；失败一律 unknown
-      alternatives_considered: 引入成熟 JSON 库（违反 core 零第三方运行时依赖）；EXPLAIN 文本解析（格式不稳定）
-    - id: ADR-004
-      decision: 有效方言在 Filter 装配期解析一次，mismatch/unsupported 计数语义正交
-      rationale: 避免每次采集重复解析与计数漂移；Druid Filter.init 每数据源一次
-      alternatives_considered: 请求级推导（重复计数、热路径开销）
-    - id: ADR-005
-      decision: query-timeout-seconds 使用独立解析器，非法值回落 0 并计数告警
-      rationale: 与既有 readPositiveInt 的 fail-safe 口径隔离，使“未配置”与“配置非法”可区分
-      alternatives_considered: 复用 readPositiveInt（语义混淆）；直接抛异常（违反 fail-open）
-    - id: DR-001
-      decision: 完整端到端支持
-    - id: DR-002
-      decision: PG EXPLAIN 使用 FORMAT JSON + 内置解析器，不新增运行时依赖
-    - id: DR-003
-      decision: 真实 PG 验证采用固定夹具 + H2 链路 + 可选真实清单；CI 不依赖外部 PG
-    - id: DR-004
-      decision: 版本升至 0.7.0.0（pom 0.7.0）
-    - id: DR-005
-      decision: 设计文档作为 R2 评审与 BUILD 基线
-
-  milestones:
-    M1:
-      slices: [M1-A, M1-B, M1-C, M1-D, M1-E, M1-F]
-      acceptance: [AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-019-M1, AC-020-M1, AC-024]
-      exit: mvn verify 全绿；可独立发版试用；plan 能力仍默认关闭
-    M2:
-      slices: [M2-0, M2-A, M2-B, M2-C, M2-D, M2-E, M2-F]
-      acceptance: [AC-001b, AC-010, AC-011, AC-012, AC-013, AC-014, AC-015, AC-016, AC-017, AC-018, AC-019-M2, AC-020-M2, AC-021, AC-022, AC-023, AC-025, AC-026]
-      exit: 全部 M2 AC 通过后升 0.7.0.0；真实 PG P0 记录或内部试用口径
+    - id: DD-001
+      decision: "Fork1A 例外模型/解析器/匹配集合内聚 config 层，allowed_imports 保持 [api]，不新增层"
+      rationale: "config 现仅 import api；ruleId 校验复用 DEFAULT_RULE_LEVELS.keySet()（含 WH001-009）；匹配只比字符串+到期，指纹已由 filter 上游算好置 ctx；遵循既有 DD-001 拒绝新层为过度设计；architecture.yaml 零改动"
+      alternatives_considered: "新建 exemption 层（增层+增依赖方向，过度设计）；置 filter 层（配置数据混入编排层，职责错配）"
+    - id: DD-002
+      decision: "Fork2A 手写严格 YAML 子集解析器（沿用 test ExemptionsParser 先例），零新依赖"
+      rationale: "项目至今无 SnakeYAML；受限子集（双引号标量/固定键序/整行注释/禁 tab/剥 BOM/CRLF）与四元组全必填无通配的简单契约匹配；fail-closed by construction，schema 外抛异常带行号"
+      alternatives_considered: "引入 SnakeYAML（新增供应链依赖；anchors/多文档/类型 coercion 歧义复杂化 fail-closed）"
+    - id: DD-003
+      decision: "Fork3A 解析失败隔离：保留上一份有效 ExemptionSet + ERROR，rules 仍更新不冻结"
+      rationale: "fail-closed 体现在保留旧台账绝不放行，而非冻结整个配置；坏 YAML 爆炸半径仅限例外；loader 持 lastGoodExemptionSet，build() 内 catch 不外抛 doLoad"
+      alternatives_considered: "整体 reload 失败（坏例外文件冻结规则热加载，运维改规则不生效，排障困难）"
+    - id: DD-004
+      decision: "Fork4A 独立 whale.audit.waived logger，级别 INFO（refine 需求基线 DR-007 的 WARN）"
+      rationale: "violation 流语义纯净，现有 ViolationCapture 只挂 violation→不见 WAIVED，违规取证断言不回归；豁免是经审批预期正常路径非异常，INFO 避免 WARN 告警噪音（收口 R1 technical MC-07）；e2e-verify 增 WaivedCapture 复用 ruleId=(WH\\d{3})"
+      alternatives_considered: "复用 whale.audit.violation（被豁免违规仍计入 violation fired 集，污染阻断类断言）；WARN 级别（告警噪音）"
+    - id: DD-005
+      decision: "Fork5A HashMap 四元组键 O(1) 匹配，ExemptionSet 构建时一次性建索引（不可变）"
+      rationale: "dispose 热路径单次 O(1)，数百万次/日成本可忽略；键=归一化 appName|dbType|rule|fingerprint（收口 R1 MC-08/FC-06）"
+      alternatives_considered: "O(n) 线性扫描（长 fingerprint 字符串逐条比较在高频 dispose 下成本可观）"
+    - id: DD-006
+      decision: "Fork6A AuditConfig 引入 Builder，仅新增 appName 走 Builder，既有 telescoping 构造器保留为 delegate"
+      rationale: "AuditConfig:110 显式契约 next addition must use a builder；存量调用方不动，重构爆炸半径最小（收口 R1 FC-02）；ParameterNumberCheck 0 problem"
+      alternatives_considered: "第 13 构造参数（违反 :110 契约，ParameterNumberCheck 超标）；组合子配置（appName 单标量非内聚子领域，wrapper 别扭）"
+    - id: DD-007
+      decision: "四元组重复 resolution：id 唯一=硬错误；四元组归一后重复=first-wins + WARN（带两 id+行号）"
+      rationale: "收口 R2 technical MN-02 + architecture MC-03（两席）；honor R1 REQ-EX-15「WARN 不阻断加载」，同时消除 HashMap 静默覆盖歧义，运行期匹配结果不依赖解析器实现细节"
+      alternatives_considered: "四元组重复=解析期硬错误（MN-02 更强建议，但与 R1 已批准 REQ-EX-15 WARN 不阻断冲突，故取 WARN+确定性 first-wins）；last-wins（静默覆盖先录入条目）"
+    - id: DD-008
+      decision: "过期可观测：过期命中 WARN 按 entry 级去重 + ExemptionExpired per-match 指标 + reload 周期过期扫描 gauge/日志"
+      rationale: "收口 R2 MN-01（高频 dispose 过期 WARN 刷屏）+ architecture MC-02（过期但无流量条目永不暴露→台账腐化）；entry 级去重避免噪音，per-match 指标+reload 扫描保证持续可观测"
+      alternatives_considered: "每次 dispose 触发过期 WARN（夜间 job 逐条 SQL 刷屏）；仅 per-match 指标无 reload 扫描（无流量过期条目不可见）"
+    - id: DD-009
+      decision: "appName 缺失一次性 WARN 保持 per-JVM AtomicBoolean，手册显式声明去重语义"
+      rationale: "honor R1 DR-001/FC-04 锁定 per-JVM 进程内至多一次；收口 R2 MN-03/FC-02（配置后再移除不重新告警）取手册声明方案（专家接受的可选项），避免改状态翻转告警扩大范围"
+      alternatives_considered: "状态翻转时告警（更好 UX 但超出 R1 锁定语义，v1 取手册声明）；按配置代次去重"
+    - id: DD-010
+      decision: "volatile lastGoodExemptionSet + 原子发布；ERROR 日志带 path/exceptionType/reusedLastGood/firstLoad 字段"
+      rationale: "收口 R2 MN-04（lastGood 可见性）+ architecture MC-01（I/O 失败 vs 文件缺失区分）+ mC-03（首次失败 vs 曾成功后退化区分）；ExemptionSet 不可变已大幅缓解并发风险，volatile 发布补全可见性契约"
+      alternatives_considered: "限 reload 单线程写无 volatile（可见性未显式声明）；ERROR 日志无结构化字段（运维难判瞬时不可达 vs 配置错误）"
+    - id: DD-011
+      decision: "字节级工具闭环测试 + ExemptionEntry 回显 UTC 失效日 + 跨零点固定 Clock 用例"
+      rationale: "收口 R2 feasibility FC-01（受限 YAML 子集录入失败须显式报错非静默失配，字节级 round-trip 双保险）+ FC-04（跨时区 UTC 误读）+ architecture mC-02（dispose 批处理跨 UTC 零点边界）"
+      alternatives_considered: "仅断言工具输出==parameterize 不做台账 round-trip（录入闭环未验证）；不回显 UTC 失效日（运维误读风险）"
+    - id: DD-012
+      decision: "appName 纳入 configSignature 字段清单 + 台账解析规模基准 + 手册完整性补偿控制与文件权限基线"
+      rationale: "收口 R2 architecture mC-05（appName 属 AuditConfig 应随签名清缓存，显式列字段清单）+ MN-05（台账膨胀放大 reload 成本，留基准）+ feasibility FC-05/mC-04（完整性无技术控制须显式指向版本控制+PR 审批补偿控制+0640 权限基线）"
+      alternatives_considered: "appName 不进 configSignature（appName 变更不清缓存，与既有 AuditConfig 字段处理不一致）；无规模基准（台账数千条后 reload 成本不可知）"

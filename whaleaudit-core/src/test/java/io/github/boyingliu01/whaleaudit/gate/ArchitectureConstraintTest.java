@@ -50,6 +50,10 @@ import static org.junit.jupiter.api.Assertions.fail;
  *
  * <p><b>fail-closed 原则</b>：解析失败、目录不存在、找不到任何源文件，一律失败而不是跳过。
  * 一个"扫到 0 个文件就通过"的架构门禁，正是 Gate 6 当前被诟病的形态。</p>
+ *
+ * <p>本门禁同时是 sprint-20261112-52 REQ-006 / AC-006-02 的执行者：例外机制要求 config 层
+ * allowed_imports 保持 [api]、rules 层零改动、architecture.yaml 无需改动——这些分层不变量由
+ * 本测试的越层/归层/无环校验强制，而非仅写在文档里。</p>
  */
 class ArchitectureConstraintTest {
 

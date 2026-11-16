@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.8.4
+#    io.github.boyingliu01:whaleaudit-core:0.8.5
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -132,6 +132,15 @@ druid.validation-query=SELECT 1
   源库与容器之间的 1 字节差也**已定位为末尾换行**——按统一口径归一化后
   源库 ≡ PG 14 ≡ PG 15 ≡ PG 16 **逐字节相同**（21,419 B）。
   PG 上尚未覆盖的语法见下文「语法覆盖边界」。
+- **新增 —— 违规例外/豁免机制**：一刀切阻断不现实（如夜间 job 合法全表扫描）。
+  经人工分析确认安全的 SQL，可登记到独立 YAML 台账放行。按**四元组**精确匹配：
+  应用名 `appName` × SQL 参数化指纹 × 规则编号（WH001–WH009）× 数据库类型。
+  命中例外**不阻断、不计正常违规指标**，改记 `ExemptionHits` 并输出独立 `whale.audit.waived`
+  留痕日志（带例外 id/reason/owner/指纹/归因）。台账**fail-closed 解析**（语法错/未知
+  ruleId/非法字段 → 保留上一份有效台账 + ERROR，绝不解析失败即放行）；未配置 `appName`
+  时所有例外一律不生效（fail-closed）+ 一次性 WARN。`reviewBy` 可选到期日（UTC，当日含），
+  过期即**失效回阻断** + WARN + `ExemptionExpired` 指标。规则层零改动，热加载随现有 30s
+  周期，增删例外无需清模板缓存（见手册 §11 与[审批模板](docs/例外豁免审批模板.md)）。
 
 ## 诚实的边界
 
@@ -290,6 +299,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端�
 | [工程质量报告](#工程质量报告) | **给试用方的质量证据索引**：门禁、测试、真实库验证与未验证边界 |
 | [试用指引-产品线](docs/试用指引-产品线-2026-10-25.md) | **要把本工具推给别的团队试用时从这里开始**：不接业务库先看效果、接入步骤、试用期盯什么、能验证/不能验证什么 |
 | [使用手册](docs/whaleaudit-使用手册.md) | 安装、接入、开关、治理、排障——**接入方从这里开始** |
+| [例外豁免审批模板](docs/例外豁免审批模板.md) | **0.7 违规例外/豁免**：登记一条放行前必填的人工审批单（四元组/reason/owner/reviewBy），含 WH005 模板级豁免声明与台账权限/PR 审批要求 |
 | [e2e-verify](e2e-verify/README.md) | **端到端验证程序**：真实 Druid 连接池 + 真实 SQL 跑一遍，退出码即结论（0 通过 / 1 不通过） |
 | [设计-执行计划慢SQL审计](docs/设计-执行计划慢SQL审计-2026-10-22.md) | 0.4 执行计划能力的完整设计 |
 | [设计-SQL归因与染色](docs/设计-SQL染色归因-2026-10-26.md) | 0.5 归因/染色能力的完整设计（抓栈策略、指纹不变性证明、高熵值拦截） |
@@ -315,7 +325,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端�
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.8.4</version>
+  <version>0.8.5</version>
 </dependency>
 ```
 
@@ -566,6 +576,8 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 | `InternalErrorCount` | 审计器内部异常（fail-open 同步计数，应恒为 0） |
 | `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符；mysql 裸版本串如 `5.6.51` 自 0.3.1 正常匹配）。处置 playbook 见使用手册 §6.2「`ProbeMismatchCount` 告警处置 playbook」 |
 | `UnknownNodeCounts` | 遍历未下钻的 AST 节点类型计数（G4）。0.3.1 起普通 `FROM t` 表源与 `SQLIntervalExpr` 不再计入——**语义变更，非 0 即告警类看板请重拍基线（升级后该指标预期趋近 0，请将其告警基线重置为新稳态）**；语义与分类表见使用手册 §6.2.1（与代码白名单双向锁定） |
+| `ExemptionHits`（键 `ruleId`） | 例外（豁免）命中放行数（0.7 新增）。与 `ViolationCounts` **互斥**：命中例外的违规不计违规量，单独计这里。语义与治理见使用手册 §11 |
+| `ExemptionExpired`（键 `ruleId`） | 例外到期「失效回阻断」的**逐次命中**数（0.7 新增）。非 0 = 有台账条目已过 `reviewBy`，需复核更新或删除。详见使用手册 §11 |
 
 周期汇总日志：5 分钟一次（`whaleAudit metrics[ds=...]` 单行全量）。
 
@@ -573,6 +585,8 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 
 - `whale.audit.violation`（WARN）：违规上报。首见详报（结构化单行：ruleId/level/fingerprint/dbType/tables/desc/suppressedBefore）；同模板（参数化指纹 × ruleId × dbType）**5 分钟窗口限流 1 条**，窗口过期后下一命中重新输出并携带上一窗口抑制数；
 - `whale.audit.parse`（WARN）：解析失败上报。按原始 SQL 哈希限流，同样 5 分钟窗口 1 条。用 WARN 而非 ERROR，避免触发应用侧错误告警联动；
+- `whale.audit.waived`（INFO，0.7 新增）：豁免命中留痕。经审批的预期正常路径，用 **INFO 不限流**（不触发应用侧 WARN 告警联动），独立于 `violation` 流以免污染阻断类取证断言；
+- `whale.audit.exemption`（WARN，0.7 新增）：例外到期「失效回阻断」告警，按台账 **entry 级去重**（同一条目多批命中只报一次噪音，但 `ExemptionExpired` 指标逐次累加）；
 - 首连 dbType 探测：MISMATCHED → ERROR 日志 + `ProbeMismatchCount`（不拒绝启动）；UNKNOWN → 单次 WARN（降级链全部失败时）。
 
 ### 上线三阶段节奏与退出判据
@@ -653,8 +667,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.8.4），而 VERSION 是四段式（0.8.4.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.8.4.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.8.5），而 VERSION 是四段式（0.8.5.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.8.5.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）
