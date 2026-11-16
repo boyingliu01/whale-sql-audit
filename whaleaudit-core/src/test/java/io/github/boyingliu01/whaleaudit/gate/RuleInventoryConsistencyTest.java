@@ -725,6 +725,12 @@ class RuleInventoryConsistencyTest {
         assertThatThrownBy(() -> assertDocMatchesCode(docOnly, new TreeSet<>(Arrays.asList("WH002")),
                 new TreeMap<String, String>(), "合成"))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("代码侧缺级别");
+        // 大小写交叉必须归一：文档侧大写 vs 代码侧小写（走查 arch MA-02 / MN-03）。
+        Map<String, String> docCross = new TreeMap<>();
+        docCross.put("WH001", "ERROR");
+        Map<String, String> codeLower = new TreeMap<>();
+        codeLower.put("WH001", "error");
+        assertDocMatchesCode(docCross, new TreeSet<>(Arrays.asList("WH001")), codeLower, "交叉大小写");
         Map<String, String> readmeUpper = new TreeMap<>();
         readmeUpper.put("WH001", "ERROR");
         Map<String, String> emptyLevels = new TreeMap<>();
