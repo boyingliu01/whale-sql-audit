@@ -538,7 +538,7 @@ try {
 | `whale.audit.explain.negative-memory-ttl-seconds` | `1800` | 悲观记忆 TTL；**必须 > cache-ttl-seconds**（否则装配 fail-fast） |
 | `whale.audit.explain.max-tracked-fingerprints` | `10000` | 指纹表容量上限 |
 
-MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）、WH002=warn、WH003=error、WH004=warn、WH005=warn、WH006=warn、WH007=warn、WH008=off。
+MVP 规则默认级别：WH001=error（归属矩阵下 demo 降 warn 观测）、WH002=warn、WH003=error、WH004=warn、WH005=warn、WH006=warn、WH007=warn、WH008=off、WH009=off。
 热加载：外部文件 30s 定时检测 + 手动触发（`WhaleAuditFilter.reload()`，可挂 JMX）；变更即时生效并整体失效缓存。
 规则与 wall 的重叠归属（唯一 owner 原则）见设计文档 §4.1 及 `whaleaudit-demo/src/main/resources/application.yml` 注释。
 

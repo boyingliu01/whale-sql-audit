@@ -205,6 +205,180 @@ specification:
           criteria: "版本：VERSION=0.8.5.0，pom=0.8.5；DocNumericConsistency 通过"
           test_type: unit
 
+    # ============================================================
+    # M0-lite 架构约束加固 — sprint-20261112-73（纯测试增量，零主源码改动）
+    # design_doc: docs/plans/2026-11-12-m0-lite-architecture-gates-design.md
+    # design_hash: dd04ba34961b4f1c30dded5db448819288607f365f73b14197f386d33d190512
+    # 评审: R1 requirements-reviewed.json (Round 8, 3/3 APPROVED) + R2 delphi-reviewed.json (Round 2, 3/3 APPROVED, consensus 1.0)
+    # AC-id 形态 AC-M0L-RR-N（#367 真实 parser PoC 实证：含点 AC-01.1 / 单 dash AC-0101 拒，三段式接受；见 r2-poc-evidence.md）
+    # 需求陈述 AC-RR.N ↔ spec AC-M0L-RR-N 一一映射；解析机制细节见 design_doc（Round 8 下放 DESIGN/R2）
+    # REQ-M0L-07（项目纪律/质量门禁）由 mvn verify 执行核验、无 @Test，不登记 spec（避免 #367 spec⇒测试方向 fail-closed）
+    # 本 sprint 仅追加以下条目；上方 PostgreSQL sprint-20261030-72 既有条目逐字不动
+    # ============================================================
+    - id: REQ-M0L-01
+      title: 层 paths 两两不相交（D1）
+      priority: critical
+      description: >
+        新增 @Test 断言 architecture.yaml 任意两层 paths 不覆盖同一主源码探针，堵「宽 glob 排序在前静默
+        重新归层到更宽松白名单」的提权路径。纯增量：不改现有 9 @Test 断言/方法体、不改 architecture.yaml
+        schema/内容。需求 AC-01.1↔AC-M0L-01-1 … AC-01.8↔AC-M0L-01-8。
+      acceptance_criteria:
+        - id: AC-M0L-01-1
+          criteria: 新增 @Test 在 ArchitectureConstraintTest 内断言任意两层 paths 不覆盖同一探针（真实主源码文件∪派生探针）；派生探针对｛尾部 /**、精确 .java｝两形态重叠判定穷尽（前缀嵌套/根 /**/cache 多路径/精确 vs glob/精确 vs 精确）
+          test_type: unit
+        - id: AC-M0L-01-2
+          criteria: 复用现有 matchesAnyPath/globMatches（已支持尾部 /** 与精确文件两形态），不得新写 glob 语义；重叠判定一律调 globMatches，探针与模式同走模块根相对基准
+          test_type: unit
+        - id: AC-M0L-01-3
+          criteria: 探针集＝真实主源码 .java 模块根相对路径（限 whaleaudit-core/src/main/java，排除 src/test 与生成源码）∪每条声明 path 派生探针；纯字符串 globMatches 不做磁盘 IO；比较前规范化为 /；先断言每 path 属｛尾部 /**、精确 .java｝之一，其他形态（单星/中段 **/无 /** 目录）fail-closed
+          test_type: unit
+        - id: AC-M0L-01-4
+          criteria: fail-closed：0 文件、解析失败、任一层 paths 空→失败不跳过
+          test_type: unit
+        - id: AC-M0L-01-5
+          criteria: 失败信息列冲突层对+双重覆盖路径+两修法（收窄 glob/调层序），按层名与路径字典序排序，最多 20 条，超出附「另有 N 条」（N＝精确剩余非估算）
+          test_type: unit
+        - id: AC-M0L-01-6
+          criteria: 合成负例：内存构造宽 glob 且排序在前的声明证明能抓到；另构造 >20 对冲突验证截断与「另有 N 条」（N 精确）；不得把违规 YAML/源码写进仓库或真实扫描路径（沿用 syntheticSqlReverseImportsAreRejected 范式）
+          test_type: unit
+        - id: AC-M0L-01-7
+          criteria: 现有 9 个 @Test 与 architecture.yaml 逐字未改（git diff 为证）
+          test_type: unit
+        - id: AC-M0L-01-8
+          criteria: cache 双路径（cache/** + fingerprint/**）判合法同层多路径，不得误报为相交
+          test_type: unit
+    - id: REQ-M0L-02
+      title: 磁盘实现 ⇄ AST 注册表双向对齐（D2）
+      priority: critical
+      description: >
+        磁盘 WhaleRule 实现类集合与 WhaleRules.defaults() 注册 ID 集合双向对齐，堵「写了没注册（死代码）/
+        注册了无实现」。Fork1 裁决 B 纯文本（gate 包零主源码 import，保 E14）。需求 AC-02.1↔AC-M0L-02-1 … AC-02.8↔AC-M0L-02-8。
+      acceptance_criteria:
+        - id: AC-M0L-02-1
+          criteria: AST 语义权威＝WhaleRules.defaults()（非 DispatchRegistry/DEFAULT_RULE_LEVELS）；磁盘实现谓词四条件全满足才纳入（rules 包 + 类名 Whale[0-9]{3}* + 非 abstract + implements WhaleRule 或 extends AbstractDmlRule）；Whale[0-9]{3}* 命名为长期契约，改名致 fail-closed 须点名该契约
+          test_type: unit
+        - id: AC-M0L-02-2
+          criteria: 双向比较粒度＝ID 集合（diskRuleIds vs astRuleIds 同型才可 removeAll）；className 仅作诊断标签不参与比较；ID 取字面量 [修饰符] static final String ID = "WHxxx"，初始化器非字面量（表达式/拼接/引用）fail-closed 点名类；行首修饰符锚定容忍空白/tab；注释/字符串内伪声明不取；不得按 id() 文本识别
+          test_type: unit
+        - id: AC-M0L-02-3
+          criteria: 6 基础设施类（RuleSupport/AstWalker/DispatchRegistry/AbstractDmlRule/RuleAuditHook/WhaleRules）排除，依据类名不在 Whale[0-9]{3}* 契约/抽象类/不满足实现谓词，不得判为未注册规则
+          test_type: unit
+        - id: AC-M0L-02-4
+          criteria: 双向：两侧各自 isNotEmpty()，互 removeAll，单条 AssertionError 点名「实现了未注册」「注册了无实现」+维护指引（照 MetricsDocConsistencyTest 范本）
+          test_type: unit
+        - id: AC-M0L-02-5
+          criteria: 负例①未注册 Whale[0-9]{3}*→报红②基础设施/抽象类→不误报；注入缝＝只在测试代码、接受 String/Path/集合入参的 package-private static 提取函数，不读固定磁盘路径、不为测试暴露生产内部状态；缝对 Fork1 两机制通用但只测所选机制
+          test_type: unit
+        - id: AC-M0L-02-6
+          criteria: 类删/改名致编译失败非本门禁职责；只覆盖编译通过但清单不一致
+          test_type: unit
+        - id: AC-M0L-02-7
+          criteria: 访问机制（活体 API vs 纯文本）属 Fork1 R2 决策（已裁决 B 纯文本），只选其一实现不要求两者都实现；本 AC 锁语义权威与粒度；选纯文本无 E14 偏离
+          test_type: unit
+        - id: AC-M0L-02-8
+          criteria: defaults() 双机制语义等价契约：活体＝defaults() 逐 .id()→astRuleIds 空则 fail；文本＝从 WhaleRules.java DEFAULT_RULES 取 new Whale[0-9]{3}…( 构造类名按 02.2 归约 ID 字面量，0 构造/锚缺失/结构歧义 fail 点名文件锚点；两机制同语义，仅所选机制负例必测经 02.5 同一缝；不依赖反射改写/类加载器隔离；文本起止锚对注释/嵌套括号/多 )); 歧义 fail-closed 不提前截断
+          test_type: unit
+    - id: REQ-M0L-03
+      title: AST 与计划级身份分离 + 代码侧提取契约（D2）
+      priority: critical
+      description: >
+        显式区分 AST 规则（WH001–008，defaults()）与计划级规则（WH009，PlanRuleEvaluator.RULE_ID），
+        守 DD-1（rules 纯 AST 零 DB）。默认级别源文本提取。需求 AC-03.1↔AC-M0L-03-1 … AC-03.7↔AC-M0L-03-7。
+      acceptance_criteria:
+        - id: AC-M0L-03-1
+          criteria: 断言 DEFAULT_RULE_LEVELS.keySet() == astRuleIds ∪ planRuleIds 且交集为空；astRuleIds＝defaults() 注册 AST ID 集合；不得要求 defaults() 与 DEFAULT_RULE_LEVELS 相等（8 vs 9 刻意不对称）
+          test_type: unit
+        - id: AC-M0L-03-2
+          criteria: 默认级别比较统一用源文本提取，禁活体 load()（test-whale-audit.properties 污染 oracle，活体不可作权威）
+          test_type: unit
+        - id: AC-M0L-03-3
+          criteria: planRuleIds 可枚举：扫 explain 包全部 [修饰符] static final String RULE_ID = "WHxxx" 字面量常量（含嵌套类、同文件多常量全取）；非字面量/0 个 fail-closed 点名类；不得硬编码 WH009 为唯一权威；注释/字符串内伪声明不取
+          test_type: unit
+        - id: AC-M0L-03-4
+          criteria: 断言计划级 ID 不在 defaults() 中（守 DD-1 rules 纯 AST 零 DB 依赖）
+          test_type: unit
+        - id: AC-M0L-03-5
+          criteria: 负例：计划级 ID 混入 AST 集合→报红；从 DEFAULT_RULE_LEVELS 文本删一 AST ID→报红；缝同 02.5
+          test_type: unit
+        - id: AC-M0L-03-6
+          criteria: DEFAULT_RULE_LEVELS 源文本提取 ID→ViolationLevel 映射（键 WHxxx 字面量、级别 ViolationLevel 常量名）；重复键/0 条/结构歧义 fail-closed 点名文件锚点与读到内容；定位机制（static 块起止锚/put 解析/两次 indexOf）对多/错 static 块、块前新增代码 fail-closed 不静默取错块
+          test_type: unit
+        - id: AC-M0L-03-7
+          criteria: 代码侧与文档侧同一规范化算法：ID 比较两侧均保留大写 WH[0-9]{3}（不小写）；级别比较两侧均 trim+小写（代码侧 ViolationLevel 枚举名 ERROR→error，文档侧列3 已小写）后比较，不得隐含代码侧已 canonical
+          test_type: unit
+    - id: REQ-M0L-04
+      title: 文档规则表双向对齐 + 级别一致（D2）
+      priority: high
+      description: >
+        使用手册 §4.5 与试用指引两份规则表 ID 集合与代码双向全等、逐 ID 级别一致。内容锚定位（Fork3 裁决 A，
+        不引入哨兵）。需求 AC-04.1↔AC-M0L-04-1 … AC-04.7↔AC-M0L-04-7。
+      acceptance_criteria:
+        - id: AC-M0L-04-1
+          criteria: 覆盖两份表（使用手册 §4.5、试用指引），每份 ID 集合与 astRuleIds ∪ planRuleIds 双向全等
+          test_type: unit
+        - id: AC-M0L-04-2
+          criteria: 规范化不变量（先规范化再校验形态）：列1 ID 与列3 级别分别处理，剥｛*、反引号、首尾空白、（…）/(…) 括注｝取首 token；此后仅列3 级别再小写，列1 ID 保留大小写（不得小写 ID 否则大写 WH[0-9]{3} 校验恒假红）；只用 indexOf/substring/split 禁回溯正则
+          test_type: unit
+        - id: AC-M0L-04-3
+          criteria: 未知 token fail-closed：级别不在 {error,warn,off,info}→AssertionError 点名文档、行内容、token（info 为文档合法 token，代码侧今无 info，若文档现 info 而代码无对应级别→04.7 全等报红）
+          test_type: unit
+        - id: AC-M0L-04-4
+          criteria: 每份表与代码侧各自 isNotEmpty()（共 3 次）
+          test_type: unit
+        - id: AC-M0L-04-5
+          criteria: 两份表解析契约：内容锚不用行号且恰 1 处（0 或 >1 fail 点名文件锚点）——使用手册锚＝标题前缀 ### 4.5 规则清单，试用指引锚＝表头行 | 规则 | 检查什么 | 默认级别 |；每数据行先按 04.2 规范化再须恰 3 列（列1 ID 匹配 WH[0-9]{3}，列3 级别按 04.2，列2 描述不解析）；列数≠3/重复 ID/数据行数≠ID 数/0 数据行/非 ID 数据行 fail 点名
+          test_type: unit
+        - id: AC-M0L-04-6
+          criteria: 负例①删行→代码有文档无②加不存在 ID→文档有代码无③级别改未知 token→04.3④重复 ID→04.5⑤合法但错误级别（文档 WH001=warn 而代码 error）→04.7；内存注入不改真实文档
+          test_type: unit
+        - id: AC-M0L-04-7
+          criteria: 逐 ID 级别全等：每份表每 ID 归一化级别必须等于代码侧 DEFAULT_RULE_LEVELS（03.6 提取、03.7 归一）对应级别；不等→AssertionError 点名文件、ID、文档级别、代码级别；仅 ID 集合相等+token 合法不足以判级别一致
+          test_type: unit
+    - id: REQ-M0L-05
+      title: README 条数与级别列表（D2 + D3）
+      priority: high
+      description: >
+        README 散文条数与代码 map size 一致、「MVP 规则默认级别」句 ID→级别映射与代码全等。D3 先补该句
+        WH009=off（docs-only，D2 前置）。需求 AC-05.1↔AC-M0L-05-1 … AC-05.4↔AC-M0L-05-4。
+      acceptance_criteria:
+        - id: AC-M0L-05-1
+          criteria: README 散文条数 == 03.6 map size；条数短语契约 raw 全文匹配 [0-9]+ 条规则（阿拉伯数字+空格+条规则）恰 1 处，0 或 >1 fail 列所有位置+改写指引「保持恰一处」+「检查是否位于代码块内」提示（不排除代码块/注释为 fail-closed 安全口径）；十进制解析
+          test_type: unit
+        - id: AC-M0L-05-2
+          criteria: README「MVP 规则默认级别」句 ID→级别映射与代码侧全等（04.2/03.7 归一）；D3 必须先补 WH009=off 且保持该句单行不折行；句锚＝前缀 MVP 规则默认级别：恰 1 处（0 或 >1 fail）；每元素须匹配 WH[0-9]{3}=<level>，重复 ID/0 元素/锚后子串跨行折行 fail-closed 点名单句契约
+          test_type: unit
+        - id: AC-M0L-05-3
+          criteria: 两短语各自独立 fail-closed：05.1 与 05.2 分别定位分别报错，任一缺失即 AssertionError 点名锚点不跳过
+          test_type: unit
+        - id: AC-M0L-05-4
+          criteria: 负例与注入缝：README 文本经 package-private static 提取函数接受 String 入参（内存注入不改真实 README）；①删 WH009 条目→05.2 不全等报红②条数短语改 0 处或 2 处→05.1 fail③MVP 句锚缺失→05.2 fail④级别改未知 token→04.3
+          test_type: unit
+    - id: REQ-M0L-06
+      title: 配置示例规则 ID 合法性（D2）
+      priority: high
+      description: >
+        core 与 demo 两份 whale-audit.properties 示例规则 ID 合法（⊆ AST∪计划级）且键结构 canonical，
+        near-miss 构建期报红。需求 AC-06.1↔AC-M0L-06-1 … AC-06.6↔AC-M0L-06-6。
+      acceptance_criteria:
+        - id: AC-M0L-06-1
+          criteria: 扫 core 与 demo 两份 whale-audit.properties（形态不对称）；只对键位置含规则词干 whale.audit.rule 且键含 WH[0-9]{3} 的行施 canonical 校验；canonical＝RULE_KEY_PREFIX + ID + "." + property = value（前缀单数、ID 匹配 WH[0-9]{3}、property 非空、恰一个 = 两侧无空格/制表符、键值无引号、无续行、value 去空白非空；只取 ID 不校验 property 名）；注释行与生效行都能提取；near-miss 失败给修复指引「改为 键=值，等号两侧无空格/无引号/无续行」
+          test_type: unit
+        - id: AC-M0L-06-2
+          criteria: 逐份 fail-closed：每份各自提取 0 个 ID→失败点名该文件；文件缺失/读取失败/编码异常→失败不跳过
+          test_type: unit
+        - id: AC-M0L-06-3
+          criteria: 单向子集：示例 ID ⊆ astRuleIds ∪ planRuleIds，不要求覆盖全部（示例非清单）
+          test_type: unit
+        - id: AC-M0L-06-4
+          criteria: near-miss：键含 whale.audit.rule 词干且含 WHxxx 但前缀 != RULE_KEY_PREFIX（单数）→报前缀不符（复数 whale.audit.rules.* 必被拒）；键缺 ID 后 .+property 尾部（whale.audit.rule.WH001=warn 无 property）→结构不符报红；只校验键结构 canonical 与 ID 合法性，不校验 property 名是否属已知集（属配置加载器职责，登记已知边界）；只用 indexOf/startsWith/split 无状态机
+          test_type: unit
+        - id: AC-M0L-06-5
+          criteria: 只从键位置提取 ID，不从注释散文抓 WHxxx（散文含 WHxxx 但无规则词干→忽略，不误报）
+          test_type: unit
+        - id: AC-M0L-06-6
+          criteria: 负例：whale.audit.rule.WH999.level=warn→未知 ID；whale.audit.rules.WH001.level=warn→06.4 前缀不符；whale.audit.rule.WH001.level = warn（等号空格）→06.1 near-miss；whale.audit.rule.WH001=warn（缺 property 尾部）→06.4 结构不符；某份无任何规则行→06.2；注释散文含 WH001 但无词干非 key=value→不误报
+          test_type: unit
+
   design_decisions:
     - id: DD-001
       decision: "Fork1A 例外模型/解析器/匹配集合内聚 config 层，allowed_imports 保持 [api]，不新增层"
