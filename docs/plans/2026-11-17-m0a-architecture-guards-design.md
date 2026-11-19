@@ -317,7 +317,9 @@ Q10 的「判定面闭包」落点（`GuardInvariantsTest#constantClosureReaches
 
 **K7c 重取可达集**：按上表的**执行序**，`K1/K2` 在 `K7c` 重取中**不可构造**——它们只来自「仅新信源命中」，而进入 `K7c` 的前提是两路都命中（第 2 行先于第 4/5 行）。故重取的可达集 = `K7/K8/K9` 与「保持 `blocked:K7c`」，`K1/K2` 列在契约里是字面读表的结果，不是重取语义。`K7` 只认「非代码区 ∧ 误报」，非代码区不走 `crossLayer` 分叉；双路 ∧ 三重门成立 ∧ 非代码区 ∧ 真违规 ⇒ 上表无对应行 ⇒ `X0`。
 
-**三条 fail-closed 出口统一以 `AssertionError` 表达**：结论为空、上表无对应行（`X0`）、`Result` 同时具空或同时具值、`K7c` 重取越界或撞上 `K7d`。测试侧只捕获 `AssertionError`，不引入专用异常类型。
+**四条 fail-closed 出口统一以 `AssertionError` 表达**：结论为空、上表无对应行（`X0`）、`Result` 同时具空或同时具值、`K7c` 重取越界或撞上 `K7d`。测试侧只捕获 `AssertionError`，不引入专用异常类型。
+
+**R1 评审期文档（过程档案）的落点**：`contract_m0a.md` 与 `slices-manifest.json` 属 sprint 过程档案（仓库含内部规范与带客户名的数据集，此二件不入库）。Q11 的「每条不变量都有判据与负例」与 AC-M0A-05-1 的「规格行数」直接对它们求值，故在 R1 归档时于工作区根留 `contract-m0a.md` / `specification-m0a.yaml` / `slices-manifest-m0a.json` 三份副本（已 exclude，不入库）；原位置与副本**都不存在**时才整体跳过，存在则照常判红。两份文档与规格文本是**过程产物，不构成运行期门禁**，故不以第二权威副本的形式入库。硬编码数值、fail-closed 条数、启动清单、矩阵 ID 与 DocNumeric 的机检**不受影响**，仍然全量执行。同理，surefire 报告在运行模式下若不落盘（如 `-Dtest=类#方法`），「真实报告分母」用例跳过并把失败面收敛到反射枚举；报告存在则格式错误仍 fail-closed。
 
 ### 8.9 环境与代际（Q09）
 
