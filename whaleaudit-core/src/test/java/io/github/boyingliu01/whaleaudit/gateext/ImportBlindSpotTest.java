@@ -290,8 +290,8 @@ class ImportBlindSpotTest {
                 "第 5 行：仅新信源命中 ∧ 合法 ⇒ K2");
         assertEquals("K6", KeyTable.pick(new KeyTable.Facts(false, true, true, false, false, rv)).label(),
                 "第 6 行：仅修正版旧路命中 ⇒ K6");
-        assertEquals("K7", KeyTable.pick(new KeyTable.Facts(true, true, true, false, false, fp)).label(),
-                "第 7 行：双路命中 ∧ 非代码区 ∧ 误报 ⇒ K7");
+        assertEquals("K7", KeyTable.pick(KeyTable.Facts.of(true, true, false, false, fp)).label(),
+                "第 7 行：双路命中 ∧ 非代码区 ∧ 误报 ⇒ K7（crossLayer 在非代码区不参与判定）");
         assertEquals("K8", KeyTable.pick(new KeyTable.Facts(true, true, true, true, true, rv)).label(),
                 "第 8 行：双路命中 ∧ 代码区 ∧ 越层 ⇒ K8");
         assertEquals("K9", KeyTable.pick(new KeyTable.Facts(true, true, true, true, false, fp)).label(),
@@ -302,6 +302,15 @@ class ImportBlindSpotTest {
         } catch (AssertionError e) {
             assertTrue(e.getMessage().contains("X0"), e.getMessage());
         }
+        try {
+            KeyTable.pick(KeyTable.Facts.of(true, true, false, false, rv));
+            fail("第 10 行第二形态：双路∧三重门成立∧非代码区∧真违规 ⇒ 上表无对应行 ⇒ X0");
+        } catch (AssertionError e) {
+            assertTrue(e.getMessage().contains("X0"), e.getMessage());
+        }
+        assertEquals("blocked:K7c",
+                KeyTable.pick(new KeyTable.Facts(true, true, false, true, true, rv)).label(),
+                "差分不成立 ⇒ 三重门不成立 ⇒ blocked:K7c（差分缺省为真不等于免检）");
         try {
             KeyTable.pick(new KeyTable.Facts(true, true, true, true, true, null));
             fail("结论为空必须红（结论是封闭三值之一）");
