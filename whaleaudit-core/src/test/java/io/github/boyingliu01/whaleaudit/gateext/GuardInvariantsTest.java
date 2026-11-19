@@ -192,6 +192,32 @@ class GuardInvariantsTest {
                 changed.addAll(Arrays.asList(st.stdout.trim().split("\\R")));
             }
         }
+        // 模块级 src/main/ 整面：未跟踪的新主源码若落在上面两个目录之外（新模块、新的 src/main 子目录），
+        // 上面两条只能看见它的 diff（untracked 不产生 diff），因此这里再按整个 src/main/ 判空一次。
+        Set<String> moduleMainDirs = new LinkedHashSet<>();
+        for (String path : allTrackedFiles(BASE_SHA)) {
+            int idx = path.indexOf("/src/main/");
+            if (idx > 0) {
+                moduleMainDirs.add(path.substring(0, idx + "/src/main/".length()));
+            }
+        }
+        if (moduleMainDirs.isEmpty()) {
+            fail("未从 " + BASE_SHA + " 解析出任何 */src/main/ 目录（fail-closed）：paths 口径或仓库根解析错误");
+        }
+        for (String dir : moduleMainDirs) {
+            changed.addAll(diffNameStatus(BASE_SHA, dir));
+            GitResult st = requireOk(runGit(asList("status", "--porcelain", "--", dir)), "status --porcelain");
+            if (!st.stdout.trim().isEmpty()) {
+                changed.addAll(Arrays.asList(st.stdout.trim().split("\\R")));
+            }
+        }
+        boolean covered = false;
+        for (String dir : moduleMainDirs) {
+            if (MAIN_SOURCE_DIRS.get(0).startsWith(dir)) {
+                covered = true;
+            }
+        }
+        assertTrue(covered, MAIN_SOURCE_DIRS.get(0) + " 必须落在某个 */src/main/ 目录之下，实测 " + moduleMainDirs);
         if (!changed.isEmpty()) {
             fail("主源码目录自 " + BASE_SHA + " 起出现改动（本 sprint 零主源码改动）：\n  "
                     + String.join("\n  ", changed));
@@ -580,6 +606,23 @@ class GuardInvariantsTest {
         }
     }
 
+    /** 基线提交的全部文件路径（不含 `.` pathspec：`git ls-tree -r <sha> -- ""` 会以 exit 128 失败）。 */
+    static Set<String> allTrackedFiles(String sha) {
+        GitResult r = requireOk(runGit(asList("ls-tree", "-r", "--name-only", sha)), "ls-tree");
+        Set<String> out = new LinkedHashSet<>();
+        for (String line : r.stdout.split("\\R")) {
+            String t = line.trim();
+            if (!t.isEmpty()) {
+                out.add(t);
+            }
+        }
+        if (out.isEmpty()) {
+            fail("ls-tree 对 " + sha + " 返回空集：基线提交不可能为空，视为 cwd 解析错误（fail-closed）\n"
+                    + gitVersionEvidence());
+        }
+        return out;
+    }
+
     static Set<String> lsTreeFiles(String sha, String dir) {
         GitResult r = requireOk(runGit(asList("ls-tree", "-r", "--name-only", sha, "--", dir)), "ls-tree");
         Set<String> names = new LinkedHashSet<>();
@@ -603,6 +646,8 @@ class GuardInvariantsTest {
     static List<String> diffNameStatus(String sha, String path) {
         List<String> args = new ArrayList<String>();
         args.add("diff");
+        // 关掉重命名检测：否则「删旧 + 增新」会被折叠成一条 R 记录，删除面静默消失。
+        args.add("--no-renames");
         args.add(sha);
         args.add("--name-status");
         if (path != null) {
