@@ -379,6 +379,135 @@ specification:
           criteria: 负例：whale.audit.rule.WH999.level=warn→未知 ID；whale.audit.rules.WH001.level=warn→06.4 前缀不符；whale.audit.rule.WH001.level = warn（等号空格）→06.1 near-miss；whale.audit.rule.WH001=warn（缺 property 尾部）→06.4 结构不符；某份无任何规则行→06.2；注释散文含 WH001 但无词干非 key=value→不误报
           test_type: unit
 
+    # ==== M0-a 架构守卫加固（sprint-2026-11-17-01，纯测试/守卫增量）====
+    # 追加段：既有 REQ-001…006 与 REQ-M0L-01…06 逐字节不变，仅在其后新增。
+    # 需求基线：.sprint-state/phase-outputs/contract_m0a.md（Q01–Q12，R1 冻结）；
+    # 评审：架构 APPROVED(8) / 可行性 APPROVED(9)，技术席缺席（xp-gate#844），见 DR-012。
+    # 机制落点：docs/plans/2026-11-17-m0a-architecture-guards-design.md §7、§8。
+    - id: REQ-M0A-01
+      title: "Q01/Q02 受保护测试目录与基线常量（独立第二信源的判定对象锁定）"
+      priority: 1
+      status: pending
+      depends_on: []
+      description: >
+        GATE_DIR 内文件集与内容在 BASE_SHA=f5fdf19 后零变化，以三条 git 命令判红；
+        一切「未改动」判定以该常量与工作区/索引比较，不解析分支名、不依赖网络。
+      acceptance_criteria:
+        - id: AC-M0A-01-1
+          criteria: "Q01：cat-file -e 退出码非 0 ⇒ 红；ls-tree 名字集合 == 17 项显式常量（不等即红并点名差集）；diff --name-status 无任何记录（出现 A/M/D/R/C/T 任一即红）。三条命令均要求退出码为 0 才允许判通过"
+          test_type: unit
+        - id: AC-M0A-01-2
+          criteria: "Q01 负例：新增 gate/X.java 并 git add ⇒ diff 红；新增并提交 ⇒ ls-tree 与 diff 双红；删除/重命名既有文件 ⇒ 双红；不存在的 SHA ⇒ cat-file 红；GATE_DIR 写错 ⇒ 差集 = 17 红"
+          test_type: unit
+        - id: AC-M0A-01-3
+          criteria: "Q02：BASE_SHA 以源码常量出现；cat-file -e 通过；主源码/主资源目录的 git diff --name-status 与 git status --porcelain 均为空；pom.xml/.mvn/**/mvnw*/**/*.gradle(.kts) 出现在该 diff 中 ⇒ 红"
+          test_type: unit
+        - id: AC-M0A-01-4
+          criteria: "Q02 负例：主源码新增一行 ⇒ 红；git rm 既有主源码 ⇒ 红；未跟踪的新主源码文件 ⇒ 红"
+          test_type: unit
+
+    - id: REQ-M0A-02
+      title: "Q03/Q04/Q05 路径规范化、import 形态与层归属、常量折叠"
+      priority: 2
+      status: pending
+      depends_on: [REQ-M0A-01]
+      description: >
+        路径规范化唯一算法；每条 import/内联 FQCN 命中具备唯一形态与唯一目标；
+        编译期可归约的字符串不计依赖只入证据，清单类事实以手工枚举为唯一权威。
+      acceptance_criteria:
+        - id: AC-M0A-02-1
+          criteria: "Q03：① \\→/ ② 去首尾空白 ③ while 去尾 /[/*]+$ ④ ^[A-Za-z]: 或 ^[A-Za-z]:/ 去盘符 ⑤ 空/././ 红；期望值表逐条机检（a/b/→a/b、a/**/→a、a/*→a、a/./b 原样、*→红、C:\\→红）；C:src 不剥盘符"
+          test_type: unit
+        - id: AC-M0A-02-2
+          criteria: "Q04：先校验层前缀两两不相交（重叠 ⇒ 红点名两个前缀），再求 prefixOf(x)；import X.* 三情形穷尽互斥（prefixOf(X)==X → 包通配；==∅ → 包通配不计依赖；其余 → 成员通配）；static import 归宿主类型；负例 com.acme.rules.* 包通配、com.acme.rules.Foo.* 成员通配、java.util.* 不计"
+          test_type: unit
+        - id: AC-M0A-02-3
+          criteria: "Q04 canon 不递归：去泛型/数组/尾 .* 一次、再剥一段 .ident 一次；逐条机检 canon(p.C.m.n.*)=p.C.m、canon(p.C.m.*)=p.C、canon(p.C)=p.C、canon(canon(x))=canon(x)"
+          test_type: unit
+        - id: AC-M0A-02-4
+          criteria: "Q04 归责：Q04 不作违规判定、不计违规条目（每条命中一条记录）；违规判定只在越层判据处"
+          test_type: unit
+        - id: AC-M0A-02-5
+          criteria: "Q05：final 常量和字面量 + 串接与字面量同处理（不计依赖，证据记 source/line/literal/canonical/counted:false）；class-loading 入口清单手工枚举为唯一权威，反射扫描仅校验（不一致 ⇒ 红）；jdk.internal 禁令只作用于清单条目文本与证据 source/literal 字段"
+          test_type: unit
+        - id: AC-M0A-02-6
+          criteria: "Q05 负例：static final A=\"com.acme.rules.Foo\" 经 Class.forName 不计依赖但入证据；校验器发现缺一条入口 ⇒ 红；清单或证据字段含 jdk.internal. ⇒ 红；注释散文含该词 ⇒ 不红"
+          test_type: unit
+
+    - id: REQ-M0A-03
+      title: "Q06/Q07 真值表、取键表与触发集"
+      priority: 3
+      status: pending
+      depends_on: [REQ-M0A-02]
+      description: >
+        开关真值表八种组合全部落表；取键按序首命中且键集恒为 K0–K9；
+        触发集只有 N∪C 两支，E 不参与取键。
+      acceptance_criteria:
+        - id: AC-M0A-03-1
+          criteria: "Q06 真值表：① 块注释样本违规集 ② 同行字符串样本违规集 ③ 真 import 命中；按序首命中（①非空红、②非空红、③不命中红、其余绿）；八种组合全部落表且逐组合有断言"
+          test_type: unit
+        - id: AC-M0A-03-2
+          criteria: "Q06 取键十行按序首命中；键集恒为 K0…K9 共 10 个；blocked:K7c / blocked:K7d / X0 都不是键；复核结论为封闭三值"
+          test_type: unit
+        - id: AC-M0A-03-3
+          criteria: "Q06 阻塞出口闭合：blocked:K7c 补齐三重门后从头重取一次（结果只能是 K1/K2/K7/K8/K9），仍缺则保持 blocked:K7c；blocked:K7d 为终态不重取，升级设计裁定"
+          test_type: unit
+        - id: AC-M0A-03-4
+          criteria: "Q06 负例：三重门成立 + 结论误报 + 新信源未命中 ⇒ 不取 K7、走第 10 行红；存疑待决重取仍不变 ⇒ 保持 blocked:K7d 不回退；blocked:K7c 补齐后命中 K8 ⇒ 记 K8 而非两键"
+          test_type: unit
+        - id: AC-M0A-03-5
+          criteria: "Q07：触发集 = N∪C 两支；E = 原版 − 修正版（排除已归 (ii) 的条目）不进分类；E 项必须能在新信源找到同一位置命中，找不到 ⇒ 红并逐条点名；N∪C 皆空而 E 非空 ⇒ 不进入任何分类，只走退役对账"
+          test_type: unit
+
+    - id: REQ-M0A-04
+      title: "Q08/Q09 位置证据、计数与短路"
+      priority: 4
+      status: pending
+      depends_on: [REQ-M0A-03]
+      description: >
+        位置证据坐标系唯一；执行性计数去重与短路顺序确定；环境与代际判定只用运行时探针与生效版本。
+      acceptance_criteria:
+        - id: AC-M0A-04-1
+          criteria: "Q08：相对路径:行:列-行:列，行与列均 1 起，列以 UTF-16 code unit 计且每行独立从 1 起，左闭右开；跨行 3:5-5:2 终点 code unit 不含；BOM 剥离后字符流为唯一坐标系，char_offset_origin=after_bom；跨文件命中拆两条"
+          test_type: unit
+        - id: AC-M0A-04-2
+          criteria: "Q08 证据类输出 JSON 结构化，格式错误即红、数量不设断言；sourceEncoding 以 Maven 生效值唯一判据，来源缺失单列红"
+          test_type: unit
+        - id: AC-M0A-04-3
+          criteria: "Q09 计数：标识 类名#方法名(参数类型列表)；surefire testcase@name 去尾 [...] 归并，无法归并 ⇒ 红；fail-closed:<ID> 条目只计 1 次；SPI 可达条目计「架构反射（SPI）」且优先级最高"
+          test_type: unit
+        - id: AC-M0A-04-4
+          criteria: "Q09 短路：甲「本类任一 skipped ⇒ 红」先执行，甲红则整体终止、乙不求值；乙「分子 = 非 skipped 方法数」公式不受甲影响；出现 @Disabled ⇒ 甲红"
+          test_type: unit
+        - id: AC-M0A-04-5
+          criteria: "Q09 环境与代际：判定只读 System.getenv（getProperty 可入证据但不得参与判定分支）；jdk.compiler 缺失或编译器不可用 ⇒ 判定环境内红；代际只用运行时探针 + surefire.version，皆无 ⇒ 红"
+          test_type: unit
+
+    - id: REQ-M0A-05
+      title: "Q10/Q11/Q12 可执行性计数、机制下沉与纯增量"
+      priority: 5
+      status: pending
+      depends_on: [REQ-M0A-04]
+      description: >
+        文档数值以源码常量为单一权威源；A44 两层清单两路径互斥；机制细节全部下沉 DESIGN §7/§8；
+        纯增量硬约束不变。
+      acceptance_criteria:
+        - id: AC-M0A-05-1
+          criteria: "Q10：17 文件常量表、15 条 fail-closed、≥18、17 条启动清单、50 条矩阵只在源码常量中定义一次（DESIGN §8.1），DocNumeric 只做「文档文本 == 源码常量」比对，不引入第二份常量；BASE_SHA 同理"
+          test_type: unit
+        - id: AC-M0A-05-2
+          criteria: "Q10 闭包与扫描面：从门禁常量沿 static final 初始化 + 辅助方法链（含 lambda/方法引用/匿名类）正向遍历；反射形态的静态扫描只作用于本 sprint 新增/修改的文件面，既有文件既有用法不判红"
+          test_type: unit
+        - id: AC-M0A-05-3
+          criteria: "Q10 A44 两层清单：①②（反射字符串识别、import p.Outer.* 候选展开）有机检脚本 ⇒ 机检红先生效；③–⑦（forbidden 可执行化 / filter 层守卫与 per-class CCN / ViolationDisposer 重构 / 规则 ID 单一权威源 / 字节码级信源）无机检脚本 ⇒ 人工举证只需落点（相对路径:行 + 类别说明，DESIGN §8.7）；两路径按项互斥，不存在机检红与人工举证并存的项"
+          test_type: unit
+        - id: AC-M0A-05-4
+          criteria: "Q11：Q01–Q10 每一条同时具备「判据」与「至少一个负例」，缺一即红（R1 自检 fail-closed）；其余一切机制细节落 DESIGN §7/§8，不构成 R1 阻断项"
+          test_type: unit
+        - id: AC-M0A-05-5
+          criteria: "Q12 纯增量：零主源码改动、零既有 gate 文件改动、零 architecture.yaml schema 改动、零新增依赖、零构建口径改动；覆盖率棘轮 ≥0.91 行 / ≥0.81 分支；.ccn-baseline.json 不修改；静态 0 problem"
+          test_type: integration
+
   design_decisions:
     - id: DD-001
       decision: "Fork1A 例外模型/解析器/匹配集合内聚 config 层，allowed_imports 保持 [api]，不新增层"
