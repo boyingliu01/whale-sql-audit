@@ -315,6 +315,10 @@ Q10 的「判定面闭包」落点（`GuardInvariantsTest#constantClosureReaches
 
 **取键表**：以`static` 有序 `List<Row>` 承载，`Row` 含 `(匹配谓词, 结果)`；首命中即返回。三形状由 `Result` 区分：`key != null` 为键（`K0…K9`）、`blocked != null` 为阻塞态（`K7c`/`K7d`，**不是键**）、两者皆空不可构造；`X0` 不进入形状，由调用点 `throw new AssertionError("未定义出口 X0 …")` 承担（fail-closed，见 `KeyTable.pick`）。
 
+**K7c 重取可达集**：按上表的**执行序**，`K1/K2` 在 `K7c` 重取中**不可构造**——它们只来自「仅新信源命中」，而进入 `K7c` 的前提是两路都命中（第 2 行先于第 4/5 行）。故重取的可达集 = `K7/K8/K9` 与「保持 `blocked:K7c`」，`K1/K2` 列在契约里是字面读表的结果，不是重取语义。`K7` 只认「非代码区 ∧ 误报」，非代码区不走 `crossLayer` 分叉；双路 ∧ 三重门成立 ∧ 非代码区 ∧ 真违规 ⇒ 上表无对应行 ⇒ `X0`。
+
+**三条 fail-closed 出口统一以 `AssertionError` 表达**：结论为空、上表无对应行（`X0`）、`Result` 同时具空或同时具值、`K7c` 重取越界或撞上 `K7d`。测试侧只捕获 `AssertionError`，不引入专用异常类型。
+
 ### 8.9 环境与代际（Q09）
 
 `WHALEAUDIT_GATE_ENV` 用 `System.getenv`；`jdk.compiler` 可用性用 `ToolProvider.getSystemJavaCompiler() != null`（结论写入证据，不参与判定分支之外）；JUnit 代际 = `Class.forName("org.junit.jupiter.api.Test")` 探针 + surefire 生效版本读取，二者皆缺 → 红。
