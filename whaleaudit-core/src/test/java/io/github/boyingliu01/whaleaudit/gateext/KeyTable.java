@@ -65,7 +65,11 @@ import java.util.List;
             return newHit && fixedHit && diffHolds;
         }
 
-        /** 便捷构造：差分缺省即成立（{@code crossLayer} 仍须显式给，它在代码区分支里决定 K8/K9）。 */
+        /**
+         * 便捷构造：差分固定为 true——调用方传两个命中位时说的就是「两路都命中过」
+         * （{@code Q07}：差分非空是说明，不是触发条件）。要用非缺省差分，必须走 6 参构造器，
+         * 否则会静默跳过 {@code blocked:K7c}。{@code crossLayer} 不设默认——它在代码区分支里决定 K8/K9。
+         */
         static Facts of(boolean newHit, boolean fixedHit, boolean codeRegion, boolean crossLayer, Verdict v) {
             return new Facts(newHit, fixedHit, true, codeRegion, crossLayer, v);
         }
