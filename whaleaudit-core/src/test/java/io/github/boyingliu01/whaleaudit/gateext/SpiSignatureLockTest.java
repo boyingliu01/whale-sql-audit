@@ -282,6 +282,24 @@ class SpiSignatureLockTest {
 
     /**
      * @test REQ-M0A-04
+     * @covers AC-M0A-03-4 SPI-⑫
+     * @intent 最坏继承形态：父类实现对 SPI 的覆写，同时经非 SPI 接口带来 default ⇒ 父类覆写不判新增、外部 default 不判违规
+     */
+    @Test
+    @DisplayName("SPI-⑫：父类 SPI 覆写 + 子类外部 default 接口 ⇒ 两侧都不判违规")
+    void foreignDefaultOnSubclassDoesNotResurfaceInheritedOverrides() {
+        assertTrue(SpiView.publicInstanceSurface(WithForeignDefault.class, Fixture.Spi.class).containsKey("build()"),
+                "父类的 SPI 覆写必须留在实现面（否则父类侧的签名漂移无从判定）");
+        assertFalse(SpiView.publicInstanceSurface(WithForeignDefault.class, Fixture.Spi.class)
+                        .containsKey("foreignDefault()"),
+                "外部接口 default 不属于本实现的公开面: "
+                        + SpiView.publicInstanceSurface(WithForeignDefault.class, Fixture.Spi.class).keySet());
+        assertTrue(SpiView.violations(WithForeignDefault.class, Fixture.Spi.class).isEmpty(),
+                "两类方法都不得判违规: " + SpiView.violations(WithForeignDefault.class, Fixture.Spi.class));
+    }
+
+    /**
+     * @test REQ-M0A-04
      * @covers AC-M0A-03-4 SPI-⑨
      * @intent 经非 SPI 接口获得的 default 方法不计（否则顺带 Comparable 就会假红）
      */
