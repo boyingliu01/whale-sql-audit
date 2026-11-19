@@ -118,6 +118,27 @@ class ImportBlindSpotTest {
 
     /**
      * @test REQ-M0A-02
+     * @covers AC-M0A-02-4
+     * @intent Q04 只归责不判违规：每条命中恰好一条引用记录，越层与否由 classify 决定，references 一律收
+     */
+    @Test
+    @DisplayName("REQ-M0A-02 Q04：每条命中一条记录，归责不在 Q04")
+    void eachHitYieldsExactlyOneRecord() {
+        InternalReferenceScanner scanner = InternalReferenceScanner.withPackageView(syntheticLayers(), view(
+                "io.github.boyingliu01.whaleaudit.rules", "Foo", "Bar"));
+        String body = "package io.github.boyingliu01.whaleaudit.sql;\n"
+                + "import io.github.boyingliu01.whaleaudit.rules.Foo;\n"
+                + "import io.github.boyingliu01.whaleaudit.rules.Bar;\n";
+        List<InternalReferenceScanner.Extracted> ex = scanner.extract(SQL_REL, body);
+        assertEquals(2, ex.size(), "两条 import 必须恰好两条命中: " + ex.size());
+        assertEquals(2, scanner.references(SQL_REL, ex).size(),
+                "references 不做违规过滤：同层命中同样入账，判定留给 classify");
+        assertTrue(scanner.references(SQL_REL, ex).size() >= scanner.classify(SQL_REL, ex).size(),
+                "归责收缩面：classify 只能是 references 的子集，不得凭空多出违规");
+    }
+
+    /**
+     * @test REQ-M0A-02
      * @covers AC-M0A-02-2
      * @intent 通配三分穷尽互斥：包通配展开、成员通配明示不覆盖、外部包通配不计依赖
      */
