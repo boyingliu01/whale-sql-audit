@@ -246,6 +246,10 @@ R1 两席同时指出的两难：一次性口头结论会沦为注释；而把�
 
 DocNumeric 断言只做「文档文本 == 上述常量」的比对；**不引入第二份常量**，也不从 `ls-tree` 反推 17（`ls-tree` 只用于集合相等断言）。
 
+**零改动的两条向量（Q02）**：主源码/主资源目录的「未改动」由**两条**命令共同成立，缺一即漏 ——
+`git diff --name-status BASE_SHA -- <dir>`（已提交/已暂存的改动）**与** `git status --porcelain -- <dir>`（含**未跟踪**的新文件）。后者是必需品：`git diff` 对 untracked 文件不产生任何记录，只跑前者会让「新增一个主源码文件但不提交」静默通过。故 `MAIN_SOURCE_DIRS = {whaleaudit-core/src/main/java/, whaleaudit-core/src/main/resources/}`，两目录各自两条命令都须为空（`GuardInvariantsTest#mainSourcesAreUnchangedSinceBase`）。
+**整面兜底**：上述两目录之外仍可能有新的 `src/main/`（新模块、`src/main/kotlin` 等），untracked 新文件同样不产生 diff。因此该用例还从 `ls-tree` 归纳出基线提交里的**全部** `*/src/main/` 目录（`e2e-verify`、`whaleaudit-bench`、`whaleaudit-demo`、`whaleaudit-core` 及 fixtures 共 5 个），逐个跑同样两条命令；`MAIN_SOURCE_DIRS.get(0)` 必须落在其中之一，否则视为目录归纳失效而红。
+
 ### 8.2 文件落点（Q01 新增测试一律写在 GATE_DIR 之外）
 
 新增测试放 `whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/`（相对 `BASE_SHA` 的全部新增文件，逐个列出；`GuardInvariantsTest#sprintChangeSurfaceIsPureAdditive` 按本清单核验）：
@@ -275,7 +279,8 @@ Q10 的「判定面闭包」落点（`GuardInvariantsTest#constantClosureReaches
 
 - 闭包 = 从 `GuardInvariantsTest` 的常量表出发，沿 `static final` 初始化与辅助方法链（`repoRoot` / `runGit` / `lsTreeFiles` / `architectureEdges` / `ruleClass` / `packageLayer`）正向遍历，最终落到既有 `architecture.yaml` 的「层 → `allowed_imports` 边」与包名。闭包**不另立支持层表**：INFO 层集合（`config`/`sql`/`probe`/`explain`/`metrics`/`governance`/`attribution`）只要求「在 `architecture.yaml` 中存在且声明了 `INFO` 边」，层集与边以既有声明为唯一权威，本文件不复制第二份层表。
 - 规则实现经 `WhaleRules.defaults()` 取真实类 → 包名 → 层；结论要么归 `rules` 层，要么复用既有 `api` 层 utility（`rules` 依赖 `ri` 属 M0-b，此处不预留）。
-- 扫描面 = `git diff BASE_SHA --name-status -- <gateext>`：只许 `A<TAB>*.java`，修改/删除/重命名（`M`/`D`/`R`）一律红。
+- 扫描面 = `git diff BASE_SHA --name-status -- <gateext>`：只许 `A<TAB>*.java`，修改/删除一律红（`M`/`D`）。
+- **重命名/复制（`R`/`C`/`T`）的口径**：一律按红处理并点名，**不依赖 `--find-renames`**。理由：重命名检测是否把 `D`+`A` 折叠成一条 `R` 取决于相似度阈值与 git 默认开启的 rename detection，判定结果会随 git 版本/配置漂移；本设计与实现**显式加 `--no-renames`**，使「删 + 增」始终保持两条记录 —— 删（`D`）与增（`A`，若落在 `gateext/*.java` 之外）都会独立判红，结论与是否开启检测无关。§7 mc-05 的「`R` 一律红」由此等价落实为「`--no-renames` 下 `D` 一律红」。
 
 下沉锚点映射（Q11 自检按此表核验）：Q01/Q02 → §8.1；Q03/Q04 → §8.4；Q05 → §8.5；Q06 → §8.8；Q07 → §8.4（`E` 取原版−修正版的集合差，见 F-6b）；Q08 → §8.3；Q09 → §8.6/§8.9；Q10 → §8.2/§8.7；Git 前提 → §8.10。
 
@@ -298,13 +303,17 @@ Q10 的「判定面闭包」落点（`GuardInvariantsTest#constantClosureReaches
 
 `Outcome = {RED, GREEN, ENV}`；甲段产出 `RED` 即 `throws` 终止（乙段不进入）。分子用 `Method[]` 反射 + `@Test`/`@Disabled` 判定；surefire 侧按去尾 `[...]` 的 `testcase@name` 归并。
 
+**两条规则的作用域互不重叠**（按原文分别实现任一条都会误判）：① **去重**只作用于带 `[...]` 后缀的参数化用例（同一参数化方法的多个调用形态互相去重，合并计 1）；② **同名多次 ⇒ 红**（MC-02）只作用于**不带**后缀的非参数化用例（同一方法名出现两次说明报告本身不可信）。两者不叠加：先去后缀、再按「是否原本带后缀」分流。
+
 ### 8.7 Q10 A44 两层清单的「落点」定义
 
 人工举证只需给出「落点」= `相对路径:行`，并在 PR/issue 中说明该行属于哪一类禁止项；不需要代码 diff、不需要复现步骤。机检红优先于人工举证（同一项不同时走两条）。
 
-### 8.8 Q06 取键表的实现形态
+### 8.8 Q06 真值表与取键表的实现形态
 
-以 `static` 有序 `List<Row>` 承载，`Row` 含 `(匹配谓词, 结果)`；首命中即返回。`blocked:K7c`/`blocked:K7d` 以 `Result` 非键枚举值表达，`X0` 用 `throw new AssertionError`。
+**真值表**：8 种组合（①块注释样本非空 × ②同行字符串样本非空 × ③真 import 命中）按序首命中求色，落表结果为**恰 1 绿 7 红**（绿 = ①=②=空 ∧ ③命中；①非空独占 4 行、①空∧②非空 2 行、①空∧②空∧③未命中 1 行皆为红）。断言逐行枚举并对四种红因分别点名，**不写死红行总数**（写死数字会让漏实现 3 条红路径时仍绿）。
+
+**取键表**：以`static` 有序 `List<Row>` 承载，`Row` 含 `(匹配谓词, 结果)`；首命中即返回。三形状由 `Result` 区分：`key != null` 为键（`K0…K9`）、`blocked != null` 为阻塞态（`K7c`/`K7d`，**不是键**）、两者皆空不可构造；`X0` 不进入形状，由调用点 `throw new AssertionError("未定义出口 X0 …")` 承担（fail-closed，见 `KeyTable.pick`）。
 
 ### 8.9 环境与代际（Q09）
 
