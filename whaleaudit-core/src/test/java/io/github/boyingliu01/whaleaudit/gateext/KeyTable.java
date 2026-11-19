@@ -12,6 +12,7 @@ import java.util.List;
  * 升级设计裁定并保留原始证据。</p>
  */final class KeyTable {
 
+    /** 只列可达键：K3/K4/K5 不被任何一行产出——第 10 行之前的组合已被前 9 行穷尽。 */
     enum Key {
         K0, K1, K2, K6, K7, K8, K9
     }
@@ -43,23 +44,30 @@ import java.util.List;
     static final class Facts {
         final boolean newHit;
         final boolean fixedHit;
-        final boolean tripleGate;
+        /** 差分成立（三重门的第三项）。原样保留，不变式由构造器校验，不在构造时改写。 */
+        final boolean diffHolds;
         final boolean codeRegion;
         final boolean crossLayer;
         final Verdict verdict;
 
-        Facts(boolean newHit, boolean fixedHit, boolean tripleGate, boolean codeRegion,
+        Facts(boolean newHit, boolean fixedHit, boolean diffHolds, boolean codeRegion,
               boolean crossLayer, Verdict verdict) {
             this.newHit = newHit;
             this.fixedHit = fixedHit;
-            this.tripleGate = tripleGate;
+            this.diffHolds = diffHolds;
             this.codeRegion = codeRegion;
             this.crossLayer = crossLayer;
             this.verdict = verdict;
         }
 
+        /** 三重门三合取：差分只有两路都命中时才有意义，故在读取点求值（不是构造点硬编码）。 */
+        boolean tripleGate() {
+            return newHit && fixedHit && diffHolds;
+        }
+
+        /** 便捷构造：差分缺省即成立（{@code crossLayer} 仍须显式给，它在代码区分支里决定 K8/K9）。 */
         static Facts of(boolean newHit, boolean fixedHit, boolean codeRegion, boolean crossLayer, Verdict v) {
-            return new Facts(newHit, fixedHit, newHit && fixedHit, codeRegion, crossLayer, v);
+            return new Facts(newHit, fixedHit, true, codeRegion, crossLayer, v);
         }
     }
 
@@ -71,6 +79,9 @@ import java.util.List;
         final Blocked blocked;
 
         private Result(Key key, Blocked blocked) {
+            if ((key == null) == (blocked == null)) {
+                throw new AssertionError("取键结果必须是「键 xor 阻塞态」（fail-closed）: key=" + key + " blocked=" + blocked);
+            }
             this.key = key;
             this.blocked = blocked;
         }
@@ -102,7 +113,7 @@ import java.util.List;
     }
 
     /**
-     * 按 Q06 唯一表取键（按序首命中）。无敌命中 ⇒ {@code X0}，以 {@link AssertionError} 表达（不是键）。
+     * 按 Q06 唯一表取键（按序首命中）。无一命中 ⇒ {@code X0}，以 {@link AssertionError} 表达（不是键）。
      *
      * <p>第 2 行只对「双路命中但差分不成立」生效；单路命中不经三重门，直接落 K1/K2/K6。</p>
      */
@@ -114,30 +125,40 @@ import java.util.List;
             return Result.key(Key.K0);
         }
         if (!f.newHit || !f.fixedHit) {
+            // K1/K2 只属于「仅新信源命中」这一支：两路都命中时先落三重门判定（第 2 行），永远到不了这里。
             if (f.newHit) {
                 return Result.key(f.crossLayer ? Key.K1 : Key.K2);
             }
             return Result.key(Key.K6);
         }
-        if (!f.tripleGate) {
+        if (!f.tripleGate()) {
             return Result.blocked(Blocked.K7C);
         }
         if (f.verdict == Verdict.UNDER_REVIEW) {
             return Result.blocked(Blocked.K7D);
         }
         if (!f.codeRegion) {
+            // K7 只认「非代码区 ∧ 误报」：非代码区不构成越层/合法之分，故不看 crossLayer（Facts.of 的缺省值不该决定取键）。
             if (f.verdict == Verdict.FALSE_POSITIVE) {
                 return Result.key(Key.K7);
             }
         } else {
             return Result.key(f.crossLayer ? Key.K8 : Key.K9);
         }
+        // 双路命中 ∧ 三重门成立 ∧ 非代码区 ∧ 真违规：上表无对应行 ⇒ fail-closed，不得降格成 K7。
         throw new AssertionError("未定义出口 X0（fail-closed）：" + describe(f));
     }
 
     /**
-     * {@code K7c} 重取：补齐三重门后从头重取一次；结果只可能是 K1/K2/K7/K8/K9。
-     * 仍缺三重门 ⇒ 保持 {@code blocked:K7c}。
+     * {@code K7c} 重取：补齐三重门后从头重取一次。
+     *
+     * <p>可达集以本表实现为准 = {@code K7/K8/K9} 与「保持 {@code blocked:K7c}」。
+     * 契约把 {@code K1/K2} 也列入可达集，那是按上表字面读出的，而第 2 行先于第 4/5 行——
+     * 只对新信源命中的输入会在第 2 行之前就落 {@code K1/K2}，根本不会进 {@code K7c}。
+     * 故 {@code K1/K2} 在此为**不可构造**而非漏判：补上它们只会让可达集变成「除 K0/K6 外全部」，
+     * 失去断言意义。</p>
+     *
+     * <p>重取撞上终态 {@code K7d}、或退化为 {@code K0/K6}，都说明「补齐三重门」的前提被破坏 ⇒ 红。</p>
      */
     static Result rePickAfterGateFix(Facts completed) {
         Result r = pick(completed);
@@ -162,7 +183,8 @@ import java.util.List;
     }
 
     static String describe(Facts f) {
-        return "{new=" + f.newHit + ", fixed=" + f.fixedHit + ", triple=" + f.tripleGate
-                + ", code=" + f.codeRegion + ", crossLayer=" + f.crossLayer + ", verdict=" + f.verdict + "}";
+        return "{new=" + f.newHit + ", fixed=" + f.fixedHit + ", diff=" + f.diffHolds
+                + ", triple=" + f.tripleGate() + ", code=" + f.codeRegion
+                + ", crossLayer=" + f.crossLayer + ", verdict=" + f.verdict + "}";
     }
 }

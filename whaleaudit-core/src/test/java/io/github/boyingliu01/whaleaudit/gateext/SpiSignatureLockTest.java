@@ -266,6 +266,22 @@ class SpiSignatureLockTest {
 
     /**
      * @test REQ-M0A-04
+     * @covers AC-M0A-03-4 SPI-⑪
+     * @intent 父类实现 SPI、子类未覆写 ⇒ 契约方法仍进实现面（签名漂移可判），且不因「未声明」判违规
+     */
+    @Test
+    @DisplayName("SPI-⑪：父类实现 SPI、子类未覆写 ⇒ 合法且签名面完整")
+    void inheritedSpiImplementationIsNotAViolation() {
+        assertTrue(SpiView.publicInstanceSurface(SubOfBase.class, Fixture.Spi.class).containsKey("build()"),
+                "父类一侧的 SPI 覆写必须进实现面，否则「签名漂移」无从判定: "
+                        + SpiView.publicInstanceSurface(SubOfBase.class, Fixture.Spi.class).keySet());
+        assertTrue(SpiView.violations(SubOfBase.class, Fixture.Spi.class).isEmpty(),
+                "未覆写的契约方法既不是新增也不是签名漂移: "
+                        + SpiView.violations(SubOfBase.class, Fixture.Spi.class));
+    }
+
+    /**
+     * @test REQ-M0A-04
      * @covers AC-M0A-03-4 SPI-⑨
      * @intent 经非 SPI 接口获得的 default 方法不计（否则顺带 Comparable 就会假红）
      */
@@ -460,6 +476,10 @@ class SpiSignatureLockTest {
         public String extraInBase() {
             return "x";
         }
+    }
+
+    /** 只继承 {@link Fixture.Base} 对 SPI 的实现，一条都不覆写。 */
+    public static class SubOfBase extends Fixture.Base {
     }
 
     public static class ExtraInSub extends ExtraInBase {

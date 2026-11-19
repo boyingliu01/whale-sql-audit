@@ -82,12 +82,14 @@ final class SpiView {
     }
 
     /**
-     * 沿继承链收集声明的 public 实例方法，到 SPI 接口 / {@code Object} 即停。
-     * 非 SPI 来源的接口 default 方法一律丢弃（否则顺带 {@code implements Comparable} 就会假红）。
+     * 沿继承链收集**声明**的 public 实例方法，到 SPI 接口 / {@code Object} 即停——
+     * 停在 SPI 接口上，就不会把「契约集里本就有、只是没被覆写」的类载声明误算成新增。
+     *
+     * <p>非 SPI 来源的接口方法一律丢弃：继承来的 {@code Comparable#compareTo} 这类
+     * 外部接口方法不属于本实现的公开面，否则顺带 {@code implements Comparable} 就假红。</p>
      */
     static Map<String, Method> publicInstanceSurface(Class<?> impl, Class<?> spi) {
         Map<String, Method> out = new LinkedHashMap<>();
-        List<Class<?>> foreignInterfaces = new ArrayList<>();
         for (Class<?> c = impl; c != null && c != Object.class; c = c.getSuperclass()) {
             if (c == spi) {
                 break;
@@ -101,44 +103,11 @@ final class SpiView {
                     out.put(signature(m), m);
                 }
             }
-            for (Class<?> i : c.getInterfaces()) {
-                if (i != spi) {
-                    foreignInterfaces.add(i);
-                }
-            }
         }
         Set<String> objectSigs = objectSignatures();
         for (String s : new ArrayList<>(out.keySet())) {
             if (objectSigs.contains(s)) {
                 out.remove(s);
-            }
-        }
-        Set<String> foreignDeclared = new LinkedHashSet<>();
-        for (Class<?> i : allInterfaces(foreignInterfaces)) {
-            for (Method m : i.getDeclaredMethods()) {
-                if (counted(m)) {
-                    foreignDeclared.add(signature(m));
-                    if (!out.containsKey(signature(m))) {
-                        out.put(signature(m), m);
-                    }
-                }
-            }
-        }
-        for (String s : foreignDeclared) {
-            if (!Modifier.isAbstract(out.get(s).getModifiers()) && out.get(s).getDeclaringClass() != impl) {
-                out.remove(s);
-            }
-        }
-        return out;
-    }
-
-    private static Set<Class<?>> allInterfaces(List<Class<?>> roots) {
-        Set<Class<?>> out = new LinkedHashSet<>();
-        List<Class<?>> queue = new ArrayList<>(roots);
-        while (!queue.isEmpty()) {
-            Class<?> c = queue.remove(0);
-            if (out.add(c)) {
-                queue.addAll(Arrays.asList(c.getInterfaces()));
             }
         }
         return out;
