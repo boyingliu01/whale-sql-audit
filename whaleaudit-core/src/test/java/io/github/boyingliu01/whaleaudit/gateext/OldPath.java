@@ -1,11 +1,13 @@
 package io.github.boyingliu01.whaleaudit.gateext;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,7 +24,7 @@ import java.util.regex.Pattern;
  * <p><b>模式权威源</b>：运行时从既有 gate 源文件按 Java 字符串字面量扫描（处理转义），
  * 候选 = 以 {@code "(?m)"} 开头且含 {@code io.github} 的字面量；候选数 ≠ 1 或相邻/加号拼接
  * 一律红；提取值与 {@link #PATTERN_TEXT} <b>逐字符相等</b>，任何归一化都禁止。既有文件被改动时
- * 失败消息同时打印 {@code git diff --name-status BASE_SHA} 与 {@code git status --porcelain}——
+ * 失败消息同时打印 {@code git diff --name-status HEAD} 与 {@code git status --porcelain}——
  * 两者皆空 ⇒ 差异只可能来自复刻侧（修复刻）；任一非空 ⇒ 点名「GATE_DIR 被改动」（Q01 的违例）。</p>
  *
  * <p><b>已知限界</b>：原版/修正版只在单文件内判定；跨文件的「import 行落在前一人未闭合的
@@ -45,30 +47,6 @@ final class OldPath {
     private static final String PATTERN_PREFIX = "(?m)";
 
     private OldPath() {
-    }
-
-    static final class Hit {
-        final String file;
-        final int line;
-        final String fqcn;
-        final int start;
-        final int end;
-
-        Hit(String file, int line, String fqcn, int start, int end) {
-            this.file = file;
-            this.line = line;
-            this.fqcn = fqcn;
-            this.start = start;
-            this.end = end;
-        }
-
-        String key() {
-            return file + "|" + line + "|" + DependencyReference.sourceForm(fqcn);
-        }
-
-        String oldFalsePositiveLine() {
-            return "old-false-positive " + file + ":" + line + " " + DependencyReference.sourceForm(fqcn);
-        }
     }
 
     static Hit hit(String file, int line, String fqcn, int start, int end) {
@@ -104,24 +82,7 @@ final class OldPath {
         return hits;
     }
 
-    interface CodePredicate {
-        /** 以 {@code offset} 为起点的整段 import 语句是否有任一个非空白代码字符（注释/字面量内恒 false）。 */
-        boolean isCode(String source, int offset);
-    }
-
     // ---------- F-6c 运行时提取 + 全等对拍 ----------
-
-    static final class Extraction {
-        final List<String> allCandidates;
-        final String chosen;
-        final String evidence;
-
-        Extraction(List<String> allCandidates, String chosen, String evidence) {
-            this.allCandidates = Collections.unmodifiableList(allCandidates);
-            this.chosen = chosen;
-            this.evidence = evidence;
-        }
-    }
 
     static Extraction extractFrom(Path gateFile) {
         String sha;
@@ -129,7 +90,7 @@ final class OldPath {
         try {
             byte[] bytes = Files.readAllBytes(gateFile);
             sha = sha256(bytes);
-            source = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            source = new String(bytes, StandardCharsets.UTF_8);
         } catch (Exception e) {
             throw new AssertionError("无法读取既有 gate 源文件（fail-closed）: " + gateFile + " — " + e.getMessage(), e);
         }
@@ -159,104 +120,102 @@ final class OldPath {
             throw new AssertionError("旧路模式已被重构为拼接字面量（判为「非单字面量」）：line " + only.line
                     + "。请同步复刻常量并刷新证据。\n" + evidence);
         }
-        if (!only.value.equals(PATTERN_TEXT)) {
+        if (!PATTERN_TEXT.equals(only.value)) {
             throw new AssertionError("复刻常量与既有源字面量不逐字符相等：\n  既有(" + only.line + "): " + only.value
                     + "\n  复刻:        " + PATTERN_TEXT
                     + "\n" + evidence
-                    + "\n归责：" + blame(gateFile));
+                    + "\n归责：" + blame());
         }
         return new Extraction(containing, only.value, evidence);
     }
 
-    /** 全等失败时的归责（CI-01）：既有源 diff/status 皆空 ⇒ 修复刻；任一非空 ⇒ 点名 GATE_DIR 被改动。 */
-    private static String blame(Path gateFile) {
+    /** 全等失败时的归责（CI-01）：既有源相对 HEAD 的 diff/status 皆空 ⇒ 修复刻；任一非空 ⇒ 点名 GATE_DIR 被本次改动碰过。 */
+    private static String blame() {
         String rel = "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/" + GATE_SOURCE_REL;
         GuardInvariantsTest.GitResult diff =
                 GuardInvariantsTest.runGit(GuardInvariantsTest.asList("diff", "--name-status",
-                        GuardInvariantsTest.BASE_SHA, "--", rel));
+                        "HEAD", "--", rel));
         GuardInvariantsTest.GitResult status =
                 GuardInvariantsTest.runGit(GuardInvariantsTest.asList("status", "--porcelain", "--", rel));
         boolean dirty = !diff.stdout.trim().isEmpty() || !status.stdout.trim().isEmpty();
         if (dirty) {
-            return "既有 gate 源在本 sprint 内被改动（「GATE_DIR 被改动」）—— diff=" + diff.stdout.trim()
-                    + " status=" + status.stdout.trim() + "。本 sprint 不提供「随重构同步复刻」的通道";
+            return "既有 gate 源相对 HEAD 被改动（「GATE_DIR 被改动」）—— diff=" + diff.stdout.trim()
+                    + " status=" + status.stdout.trim() + "。既有 gate 源不得随功能改动同步改写";
         }
         return "既有源未被改动（diff/status 皆空）⇒ 差异只可能来自复刻侧 ⇒ 修复刻（属 REQ-01 自身缺陷，(i) 类）";
     }
 
-    static final class Literal {
-        /** 反转义后的值（运行期实际内容；候选筛选与逐字符对拍都用它）。 */
-        final String value;
-        final int line;
-        final boolean concatenated;
+    // ---------- Java 字符串字面量扫描 ----------
 
-        Literal(String value, int line, boolean concatenated) {
-            this.value = value;
-            this.line = line;
-            this.concatenated = concatenated;
-        }
-    }
-
-    /** 按 Java 字符串字面量扫描并反转义；相邻或 {@code +} 拼接的字符串按编译期语义合并为一条并标记。 */
+    /** 反转义 {@code raw} 中的 Java 转义序列。 */
     private static String unescape(String raw) {
         StringBuilder sb = new StringBuilder(raw.length());
-        for (int i = 0; i < raw.length(); i++) {
+        int i = 0;
+        while (i < raw.length()) {
             char c = raw.charAt(i);
             if (c != '\\' || i + 1 >= raw.length()) {
                 sb.append(c);
+                i++;
                 continue;
             }
-            char e = raw.charAt(++i);
-            switch (e) {
-                case 'n':
-                    sb.append('\n');
-                    break;
-                case 't':
-                    sb.append('\t');
-                    break;
-                case 'r':
-                    sb.append('\r');
-                    break;
-                case 'b':
-                    sb.append('\b');
-                    break;
-                case 'f':
-                    sb.append('\f');
-                    break;
-                case '0':
-                case '1':
-                case '2':
-                case '3':
-                case '4':
-                case '5':
-                case '6':
-                case '7': {
-                    int value = e - '0';
-                    int digits = 1;
-                    while (digits < 3 && i + 1 < raw.length()
-                            && raw.charAt(i + 1) >= '0' && raw.charAt(i + 1) <= '7'
-                            && (digits < 2 || (value * 8 + (raw.charAt(i + 1) - '0')) <= 255)) {
-                        value = value * 8 + (raw.charAt(++i) - '0');
-                        digits++;
-                    }
-                    sb.append((char) value);
-                    break;
-                }
-                case '"':
-                case '\'':
-                case '\\':
-                    sb.append(e);
-                    break;
-                default:
-                    // Java 不认的通配转义（如正则里的 "\\s" 写成 "\s"）原样保留反斜杠
-                    sb.append('\\').append(e);
-                    break;
+            Escaped esc = escapeOf(raw.charAt(i + 1), raw, i + 2);
+            if (esc.keepBackslash) {
+                sb.append(c);
             }
+            sb.append(esc.value);
+            i += 2 + esc.consumed;
         }
         return sb.toString();
     }
 
-    /** 扫描 {@code '...'} 字符字面量（处理转义），返回闭合引号之后的下标。 */
+    /**
+     * 反转义接在 {@code '\\'} 之后的单个字符；{@code next} 为它之后的下标（八进制位从那里取）。
+     * 返回值的 {@code consumed} 是额外吃掉的连续八进制位数。
+     */
+    private static Escaped escapeOf(char e, String raw, int next) {
+        switch (e) {
+            case 'n':
+                return Escaped.simple('\n');
+            case 't':
+                return Escaped.simple('\t');
+            case 'r':
+                return Escaped.simple('\r');
+            case 'b':
+                return Escaped.simple('\b');
+            case 'f':
+                return Escaped.simple('\f');
+            case '"':
+            case '\'':
+            case '\\':
+                return Escaped.simple(e);
+            default:
+                break;
+        }
+        if (e >= '0' && e <= '7') {
+            return octalOf(e - '0', raw, next);
+        }
+        // Java 不认的通配转义（如正则里的 "\\s" 写成 "\s"）原样保留反斜杠
+        return new Escaped(e, 0, true);
+    }
+
+    /** 八进制转义最多三位；加上某一位会超过 255 时该位不消耗。 */
+    private static Escaped octalOf(int first, String raw, int next) {
+        int value = first;
+        int digits = 1;
+        int i = next;
+        while (digits < 3 && i < raw.length()) {
+            int d = raw.charAt(i) - '0';
+            if (d < 0 || d > 7 || (digits >= 2 && value * 8 + d > 255)) {
+                break;
+            }
+            value = value * 8 + d;
+            digits++;
+            i++;
+        }
+        return new Escaped((char) value, digits - 1, false);
+    }
+
+    /** 跳过 {@code '...'} 字符字面量（处理转义），返回闭合引号之后的下标。 */
     private static int skipChar(String source, int open) {
         int n = source.length();
         int j = open + 1;
@@ -273,73 +232,100 @@ final class OldPath {
         return n;
     }
 
+    /** 扫出源文件里全部字符串字面量（注释与字符字面量不参与）；相邻或 {@code +} 拼接的按编译期语义合并。 */
     static List<Literal> literals(String source) {
         List<Literal> out = new ArrayList<>();
         int n = source.length();
         int i = 0;
         while (i < n) {
             char c = source.charAt(i);
-            if (c == '/' && i + 1 < n && source.charAt(i + 1) == '/') {
-                while (i < n && source.charAt(i) != '\n') {
-                    i++;
-                }
-            } else if (c == '/' && i + 1 < n && source.charAt(i + 1) == '*') {
-                int end = ExactSearch.indexOf(source, "*/", i + 2);
-                i = end < 0 ? n : end + 2;
+            int next = i + 1;
+            if (startsWith(source, i, "//")) {
+                next = skipLineComment(source, i);
+            } else if (startsWith(source, i, "/*")) {
+                next = skipBlockComment(source, i);
             } else if (c == '"') {
-                int start = i;
-                StringBuilder raw = new StringBuilder();
-                int j = i + 1;
-                while (j < n) {
-                    char d = source.charAt(j);
-                    if (d == '\\' && j + 1 < n) {
-                        raw.append(d).append(source.charAt(j + 1));
-                        j += 2;
-                    } else if (d == '"') {
-                        j++;
-                        break;
-                    } else {
-                        raw.append(d);
-                        j++;
-                    }
-                }
-                StringBuilder val = new StringBuilder(unescape(raw.toString()));
-                boolean concatenated = false;
-                int k = j;
-                while (true) {
-                    while (k < n && (source.charAt(k) == ' ' || source.charAt(k) == '\t'
-                            || source.charAt(k) == '\n' || source.charAt(k) == '\r')) {
-                        k++;
-                    }
-                    if (k < n && source.charAt(k) == '+') {
-                        int m = k + 1;
-                        while (m < n && Character.isWhitespace(source.charAt(m))) {
-                            m++;
-                        }
-                        if (m < n && source.charAt(m) == '"') {
-                            concatenated = true;
-                            int close = m + 1;
-                            while (close < n && source.charAt(close) != '"') {
-                                close += source.charAt(close) == '\\' ? 2 : 1;
-                            }
-                            StringBuilder next = new StringBuilder();
-                            for (int x = m + 1; x < close && x < n; x++) {
-                                next.append(source.charAt(x));
-                            }
-                            val.append(unescape(next.toString()));
-                            k = Math.min(close + 1, n);
-                            continue;
-                        }
-                    }
-                    break;
-                }
-                out.add(new Literal(val.toString(), lineOf(source, start), concatenated));
-                i = k;
-            } else {
-                i++;
+                LiteralScan scan = scanLiteral(source, i);
+                out.add(scan.literal);
+                next = scan.end;
+            } else if (c == '\'') {
+                next = skipChar(source, i);
             }
+            i = next;
         }
         return out;
+    }
+
+    private static boolean startsWith(String source, int at, String token) {
+        return at + token.length() <= source.length() && source.startsWith(token, at);
+    }
+
+    private static int skipLineComment(String source, int start) {
+        int i = start;
+        while (i < source.length() && source.charAt(i) != '\n') {
+            i++;
+        }
+        return i;
+    }
+
+    private static int skipBlockComment(String source, int start) {
+        int end = ExactSearch.indexOf(source, "*/", start + 2);
+        return end < 0 ? source.length() : end + 2;
+    }
+
+    /** 从开引号起读出整串字面量（含拼接），返回字面量与下一个待扫描下标。 */
+    private static LiteralScan scanLiteral(String source, int open) {
+        StringBuilder value = new StringBuilder();
+        boolean concatenated = false;
+        int quote = open;
+        int end = open;
+        while (quote >= 0) {
+            Quoted part = readQuoted(source, quote);
+            value.append(part.value);
+            end = part.end;
+            concatenated = concatenated || quote != open;
+            quote = quoteAfterPlus(source, end);
+        }
+        return new LiteralScan(new Literal(value.toString(), lineOf(source, open), concatenated), end);
+    }
+
+    /** 跳过空白后若遇到 {@code +} 且其后紧接开引号，返回该引号下标；否则 {@code -1}。 */
+    private static int quoteAfterPlus(String source, int from) {
+        int k = skipBlank(source, from);
+        if (k >= source.length() || source.charAt(k) != '+') {
+            return -1;
+        }
+        k = skipBlank(source, k + 1);
+        return k < source.length() && source.charAt(k) == '"' ? k : -1;
+    }
+
+    private static int skipBlank(String source, int from) {
+        int k = from;
+        while (k < source.length() && Character.isWhitespace(source.charAt(k))) {
+            k++;
+        }
+        return k;
+    }
+
+    /** 读一条 {@code "..."} 并反转义；返回其值与闭合引号之后的下标。 */
+    private static Quoted readQuoted(String source, int open) {
+        int n = source.length();
+        StringBuilder raw = new StringBuilder();
+        int j = open + 1;
+        while (j < n) {
+            char d = source.charAt(j);
+            if (d == '\\' && j + 1 < n) {
+                raw.append(d).append(source.charAt(j + 1));
+                j += 2;
+            } else if (d == '"') {
+                j++;
+                return new Quoted(unescape(raw.toString()), j);
+            } else {
+                raw.append(d);
+                j++;
+            }
+        }
+        return new Quoted(unescape(raw.toString()), n);
     }
 
     private static int lineOf(String s, int off) {
@@ -358,7 +344,7 @@ final class OldPath {
             byte[] d = md.digest(bytes);
             StringBuilder sb = new StringBuilder();
             for (byte b : d) {
-                sb.append(String.format(java.util.Locale.ROOT, "%02x", b));
+                sb.append(String.format(Locale.ROOT, "%02x", b));
             }
             return sb.toString();
         } catch (Exception e) {
@@ -371,6 +357,99 @@ final class OldPath {
             return Pattern.compile(text);
         } catch (RuntimeException e) {
             throw new AssertionError("复刻常量不是合法正则（fail-closed）: " + e.getMessage(), e);
+        }
+    }
+
+    // ---------- 嵌套类型（InnerTypeLast：必须是本类最后一批成员） ----------
+
+    interface CodePredicate {
+        /** 以 {@code offset} 为起点的整段 import 语句是否有任一个非空白代码字符（注释/字面量内恒 false）。 */
+        boolean isCode(String source, int offset);
+    }
+
+    static final class Hit {
+        final String file;
+        final int line;
+        final String fqcn;
+        final int start;
+        final int end;
+
+        Hit(String file, int line, String fqcn, int start, int end) {
+            this.file = file;
+            this.line = line;
+            this.fqcn = fqcn;
+            this.start = start;
+            this.end = end;
+        }
+
+        String key() {
+            return file + "|" + line + "|" + DependencyReference.sourceForm(fqcn);
+        }
+
+        String oldFalsePositiveLine() {
+            return "old-false-positive " + file + ":" + line + " " + DependencyReference.sourceForm(fqcn);
+        }
+    }
+
+    static final class Extraction {
+        final List<String> allCandidates;
+        final String chosen;
+        final String evidence;
+
+        Extraction(List<String> allCandidates, String chosen, String evidence) {
+            this.allCandidates = Collections.unmodifiableList(allCandidates);
+            this.chosen = chosen;
+            this.evidence = evidence;
+        }
+    }
+
+    /** 反转义后的字面量值；候选筛选与逐字符对拍都用它。 */
+    static final class Literal {
+        final String value;
+        final int line;
+        final boolean concatenated;
+
+        Literal(String value, int line, boolean concatenated) {
+            this.value = value;
+            this.line = line;
+            this.concatenated = concatenated;
+        }
+    }
+
+    /** 反转义结果：{@code consumed} 为额外吃掉的字符数，{@code keepBackslash} 表示原样保留反斜杠。 */
+    private static final class Escaped {
+        final char value;
+        final int consumed;
+        final boolean keepBackslash;
+
+        Escaped(char value, int consumed, boolean keepBackslash) {
+            this.value = value;
+            this.consumed = consumed;
+            this.keepBackslash = keepBackslash;
+        }
+
+        static Escaped simple(char value) {
+            return new Escaped(value, 0, false);
+        }
+    }
+
+    private static final class Quoted {
+        final String value;
+        final int end;
+
+        Quoted(String value, int end) {
+            this.value = value;
+            this.end = end;
+        }
+    }
+
+    private static final class LiteralScan {
+        final Literal literal;
+        final int end;
+
+        LiteralScan(Literal literal, int end) {
+            this.literal = literal;
+            this.end = end;
         }
     }
 }

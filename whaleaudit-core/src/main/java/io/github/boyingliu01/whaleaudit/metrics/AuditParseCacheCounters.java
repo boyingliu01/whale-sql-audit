@@ -26,6 +26,15 @@ final class AuditParseCacheCounters {
     /** 负缓存命中数。 */
     private final AtomicLong negativeCacheHits = new AtomicLong();
 
+    /**
+     * 病态 SQL 超限跳过数（D-07 / issue #50）。
+     *
+     * <p>与 {@code parseFail} 分开计：前者是「我们主动判定这条太大、不值得解析」，
+     * 后者是「解析器真出错了」。混在一起会让运维无法区分「阈值配置是否过紧」与
+     * 「方言盲区又出现了」。</p>
+     */
+    private final AtomicLong oversizeSkipCount = new AtomicLong();
+
     private final AtomicLong cacheHits = new AtomicLong();
     private final AtomicLong cacheMisses = new AtomicLong();
     private final AtomicLong cacheEvictions = new AtomicLong();
@@ -40,6 +49,10 @@ final class AuditParseCacheCounters {
 
     void incNegativeCacheHit() {
         negativeCacheHits.incrementAndGet();
+    }
+
+    void incOversizeSkip() {
+        oversizeSkipCount.incrementAndGet();
     }
 
     void incCacheHit() {
@@ -72,6 +85,10 @@ final class AuditParseCacheCounters {
 
     long negativeCacheHits() {
         return negativeCacheHits.get();
+    }
+
+    long oversizeSkipCount() {
+        return oversizeSkipCount.get();
     }
 
     long cacheHits() {

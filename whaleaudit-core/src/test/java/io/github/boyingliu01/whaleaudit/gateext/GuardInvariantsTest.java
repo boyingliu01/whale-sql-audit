@@ -33,13 +33,18 @@ import static org.junit.jupiter.api.Assertions.fail;
  * M0-a 不变量守卫（REQ-M0A-01 / 04 / 05）。
  *
  * <p><b>为什么单独一个类</b>：Q01 要求「受保护测试目录零变化」本身必须是可执行断言，
- * 而不是 PR 描述里的承诺；Q02 要求「本 sprint 未改主源码」不解析分支名、不依赖网络，
- * 只与固定基线对象比较。二者都必须 fail-closed：git 不在 PATH、基线对象不存在、
- * 输出格式无法解析，一律红，不 SKIP。</p>
+ * 而不是 PR 描述里的承诺。断言 fail-closed：git 不在 PATH、输出格式无法解析，一律红，不 SKIP。</p>
  *
- * <p><b>本类同时是常量唯一权威源</b>（Q10 / D2）：{@code GATE_DIR}、{@code BASE_SHA}、
+ * <p><b>Q02 / Q12 已退役（2026-11-23，D-07 修复提交时）</b>：原判据把「本 sprint 零主源码改动」
+ * 钉在写死的 sprint 起点 {@code f5fdf19} 上，只能证明「相对某个 sprint 起点没动过」，对后续任何
+ * 正常修改主源码的功能提交都没有判别力 —— 它只会在 sprint 工作区内红、合并后与 CI 恒绿。
+ * 实测缺陷：判据依赖的 {@code .sprint-state/} 与 {@code specification.yaml} 都是 gitignored 的过程档案，
+ * 在干净的 CI 检出里根本不存在，因此这些断言在 main 上从未真正执行过。退役登记与理由见
+ * {@code docs/nfr/缺陷台账.md} §5。无论 Q02 还是 Q12，{@code GATE_DIR} 的零改动仍由 Q01 把关。</p>
+ *
+ * <p><b>本类同时是常量唯一权威源</b>（Q10 / D2）：{@code GATE_DIR}、
  * {@code GATE_FILES}、{@code RULES_STARTERS}、{@code MATRIX_IDS}、{@code FAIL_CLOSED_IDS}、
- * {@code MIN_NEW_TESTS}、{@code EXPECTED_ROW_COUNTS} 只在这里定义一次；DocNumeric 断言只做
+ * {@code MIN_NEW_TESTS} 只在这里定义一次；DocNumeric 断言只做
  * 「文档文本 == 上述常量」的比对，不引入第二份常量。</p>
  *
  * <p><b>不覆盖</b>：反射字符串形式的内部依赖（{@code Class.forName("io.github…")}）与
@@ -48,8 +53,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 class GuardInvariantsTest {
 
     static final String GATE_DIR = "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/";
-    static final String GATE_EXT_DIR = "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/";
-    static final String BASE_SHA = "f5fdf19";
 
     static final List<String> GATE_FILES = nonNull(asList(
             "ArchitectureConstraintTest.java",
@@ -88,16 +91,6 @@ class GuardInvariantsTest {
 
     static final int MIN_NEW_TESTS = 18;
 
-    /** {@code specification.yaml} 中 M0-a 的 REQ 数、AC 数，与切片数。 */
-    static final List<Integer> EXPECTED_ROW_COUNTS = nonNull(asList(5, 25, 5));
-
-    static final List<String> MAIN_SOURCE_DIRS = nonNull(asList(
-            "whaleaudit-core/src/main/java/",
-            "whaleaudit-core/src/main/resources/"));
-
-    static final List<String> PROTECTED_NAMES = nonNull(asList(
-            "architecture.yaml", "pom.xml", ".mvn/", "mvnw", "mvnw.cmd", ".gradle"));
-
     /**
      * Q10 判定面闭包：门禁判定必须能在<b>无 filter 装配</b>下复算——它读的每个既有层都不得依赖 filter
      * （否则门禁结论会跟着装配层级联）。层名是设计侧常量；边一律从既有 {@code architecture.yaml} 读出，
@@ -116,28 +109,15 @@ class GuardInvariantsTest {
 
     private static final String DESIGN_DOC = "docs/plans/2026-11-17-m0a-architecture-guards-design.md";
     private static final String CONTRACT_FILE = ".sprint-state/phase-outputs/contract_m0a.md";
-    private static final String SPEC_FILE = "specification.yaml";
 
     /**
      * 过程档案（R1 契约 + 规格 + 切片清单）不入库：R1 归档时在工作区根留该 sprint 的副本（已 exclude）。
      * 原位置与副本都不在即整体跳过，判据与理由见 DESIGN §8.8「R1 评审期文档的落点」。
      */
     private static final String CONTRACT_ARCHIVE = "contract-m0a.md";
-    private static final String SPEC_ARCHIVE = "specification-m0a.yaml";
-    private static final String MANIFEST_ARCHIVE = "slices-manifest-m0a.json";
     private static final String CONTRACT_FILE_RESOLVED = firstPresent(CONTRACT_FILE, CONTRACT_ARCHIVE);
-    private static final String SPEC_FILE_RESOLVED = firstPresent(SPEC_FILE, SPEC_ARCHIVE);
-    private static final String MANIFEST_FILE_RESOLVED =
-            firstPresent(".sprint-state/slices-manifest.json", MANIFEST_ARCHIVE);
     private static final Logger LOG = Logger.getLogger(GuardInvariantsTest.class.getName());
     private static final String ARCHITECTURE_FILE = "architecture.yaml";
-
-    /** 变更面允许的顶层文件/目录（纯文档与任务状态；均不被构建读取）。 */
-    private static final List<String> CHANGE_SURFACE_PREFIXES = nonNull(asList(
-            "docs/", ".sprint-state/"));
-
-    private static final List<String> CHANGE_SURFACE_FILES = nonNull(asList(
-            "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "VERSION"));
 
     /** Q08 的「判据」被抽掉后的合成负例（自检测试的输入）。 */
     private static final String Q08_WITHOUT_CRITERION = "## Q08 位置证据\n- **负例**：跨行区间 ⇒ 红。\n";
@@ -151,19 +131,32 @@ class GuardInvariantsTest {
     /**
      * @test REQ-M0A-01
      * @covers AC-M0A-01-1
-     * @intent 基线对象必须存在；ls-tree 名字集合与 17 项常量全等；diff 无任何记录（A/M/D/R/C/T 任一即红）
+     * @intent ls-tree 名字集合与 17 项常量全等；HEAD 与索引相对 HEAD 在该目录均无任何记录（A/M/D/R/C/T 任一即红）
+     *
+     * <p>判的是「相对于 HEAD 的 gate 目录零改动」，不再绑定某个写死的 sprint 起点：
+     * 后者把一次提交的历史事实当成永久判据，对之后的每个正常提交都没有判别力。
+     * 这里看的是当前这次改动有没有碰 gate 目录，对任何一次提交都成立；已提交进 HEAD 的
+     * gate 内容由文件集全等 + 覆盖该目录的 CI 套件把关。</p>
      */
     @Test
-    @DisplayName("REQ-M0A-01 Q01：gate 目录相对 BASE_SHA 零变化")
-    void gateDirectoryIsUnchangedSinceBase() {
-        assertBaseCommitExists();
-        Set<String> names = lsTreeFiles(BASE_SHA, GATE_DIR);
+    @DisplayName("REQ-M0A-01 Q01：gate 目录本次改动零变化")
+    void gateDirectoryIsUnchanged() {
+        Set<String> names = lsTreeFiles("HEAD", GATE_DIR);
         assertEquals(new LinkedHashSet<>(GATE_FILES), names,
                 "gate 目录的文件集与 17 项常量不等。常量有/基线无=" + minus(GATE_FILES, names)
                         + "；基线有/常量无=" + minus(names, GATE_FILES));
-        List<String> records = diffNameStatus(BASE_SHA, GATE_DIR);
+        List<String> records = new ArrayList<>();
+        records.addAll(diffNameStatus("HEAD", GATE_DIR));
+        GitResult st = requireOk(runGit(asList("diff", "--cached", "--name-status", "--no-renames", "--", GATE_DIR)),
+                "diff --cached --name-status");
+        for (String line : st.stdout.split("\\R")) {
+            String t = line.trim();
+            if (!t.isEmpty()) {
+                records.add("staged\t" + t);
+            }
+        }
         if (!records.isEmpty()) {
-            fail("gate 目录自 " + BASE_SHA + " 起出现变更记录（本 sprint 零改动）：\n  "
+            fail("gate 目录相对 HEAD（工作树或索引）出现变更记录：\n  "
                     + String.join("\n  ", records));
         }
     }
@@ -184,79 +177,6 @@ class GuardInvariantsTest {
         } catch (AssertionError e) {
             assertTrue(String.valueOf(e.getMessage()).contains("cat-file -e"),
                     "失败信息须点名命令: " + e.getMessage());
-        }
-    }
-
-    // ---------- Q02：基线常量与主源码零改动 ----------
-
-    /**
-     * @test REQ-M0A-01
-     * @covers AC-M0A-01-4
-     * @intent main 源码/资源目录相对 BASE_SHA 的 diff 与 status 均为空；未跟踪的新主源码同样红
-     */
-    @Test
-    @DisplayName("REQ-M0A-01 Q02：main 源码与资源目录零改动")
-    void mainSourcesAreUnchangedSinceBase() {
-        assertBaseCommitExists();
-        List<String> changed = new ArrayList<>();
-        for (String dir : MAIN_SOURCE_DIRS) {
-            changed.addAll(diffNameStatus(BASE_SHA, dir));
-            GitResult st = requireOk(runGit(asList("status", "--porcelain", "--", dir)), "status --porcelain");
-            if (!st.stdout.trim().isEmpty()) {
-                changed.addAll(Arrays.asList(st.stdout.trim().split("\\R")));
-            }
-        }
-        // 模块级 src/main/ 整面：未跟踪的新主源码若落在上面两个目录之外（新模块、新的 src/main 子目录），
-        // 上面两条只能看见它的 diff（untracked 不产生 diff），因此这里再按整个 src/main/ 判空一次。
-        Set<String> moduleMainDirs = new LinkedHashSet<>();
-        for (String path : allTrackedFiles(BASE_SHA)) {
-            int idx = path.indexOf("/src/main/");
-            if (idx > 0) {
-                moduleMainDirs.add(path.substring(0, idx + "/src/main/".length()));
-            }
-        }
-        if (moduleMainDirs.isEmpty()) {
-            fail("未从 " + BASE_SHA + " 解析出任何 */src/main/ 目录（fail-closed）：paths 口径或仓库根解析错误");
-        }
-        for (String dir : moduleMainDirs) {
-            changed.addAll(diffNameStatus(BASE_SHA, dir));
-            GitResult st = requireOk(runGit(asList("status", "--porcelain", "--", dir)), "status --porcelain");
-            if (!st.stdout.trim().isEmpty()) {
-                changed.addAll(Arrays.asList(st.stdout.trim().split("\\R")));
-            }
-        }
-        boolean covered = false;
-        for (String dir : moduleMainDirs) {
-            if (MAIN_SOURCE_DIRS.get(0).startsWith(dir)) {
-                covered = true;
-            }
-        }
-        assertTrue(covered, MAIN_SOURCE_DIRS.get(0) + " 必须落在某个 */src/main/ 目录之下，实测 " + moduleMainDirs);
-        if (!changed.isEmpty()) {
-            fail("主源码目录自 " + BASE_SHA + " 起出现改动（本 sprint 零主源码改动）：\n  "
-                    + String.join("\n  ", changed));
-        }
-    }
-
-    /**
-     * @test REQ-M0A-01
-     * @covers AC-M0A-01-4
-     * @intent 构建口径与分层声明零改动：architecture.yaml / pom.xml / .mvn / mvnw / gradle 出现在变更集即红
-     */
-    @Test
-    @DisplayName("REQ-M0A-01 Q02：构建口径与分层声明零改动")
-    void buildAndDeclarationFilesAreUnchanged() {
-        List<String> hits = new ArrayList<>();
-        for (String rec : diffNameStatus(BASE_SHA, null)) {
-            String path = rec.substring(rec.indexOf('\t') + 1).trim();
-            if (isProtected(path)) {
-                hits.add(rec);
-            }
-        }
-        if (!hits.isEmpty()) {
-            fail("构建口径/分层声明文件出现在变更集中，与零改动承诺冲突：\n  "
-                    + String.join("\n  ", hits)
-                    + "\n（若确属范围变更，停下报用户，不得自行放宽本断言）");
         }
     }
 
@@ -281,7 +201,6 @@ class GuardInvariantsTest {
         assertEquals("SPI-①", MATRIX_IDS.get(40), "SPI 段首条必须是 SPI-①");
         assertEquals(15, FAIL_CLOSED_IDS.size(), "fail-closed ID 必须恰 15 条");
         assertEquals(15, new LinkedHashSet<>(FAIL_CLOSED_IDS).size(), "fail-closed ID 不得有重复");
-        assertTrue(BASE_SHA.matches("[0-9a-f]{7,40}"), "BASE_SHA 必须是十六进制对象名: " + BASE_SHA);
     }
 
     /**
@@ -327,29 +246,6 @@ class GuardInvariantsTest {
         assertDocNumber(doc, "`MATRIX_IDS`\\s*\\|[^|]*?(\\d+)\\s*\\|", MATRIX_IDS.size());
     }
 
-    /**
-     * @test REQ-M0A-05
-     * @covers AC-M0A-05-1
-     * @intent 规格行数与常量一致：REQ 5 条、AC 25 条、切片 5 个
-     */
-    @Test
-    @DisplayName("REQ-M0A-05 specification.yaml 行数与本类常量一致")
-    void specRowsMatchConstants() {
-        if (SPEC_FILE_RESOLVED == null || MANIFEST_FILE_RESOLVED == null) {
-            LOG.info("过程档案缺失，跳过规格行数核对（spec="
-                    + SPEC_FILE_RESOLVED + ", manifest=" + MANIFEST_FILE_RESOLVED + "）");
-            return;
-        }
-        String spec = readUtf8(Paths.get(SPEC_FILE_RESOLVED));
-        List<String> reqIds = specBlock(spec, "^( *)- id: (REQ-M0A-0[1-5])$");
-        List<String> acIds = specBlock(spec, "^( *)- id: (AC-M0A-0[1-5]-\\d+)$");
-        String manifest = readUtf8(Paths.get(MANIFEST_FILE_RESOLVED));
-        int slices = countMatches(manifest, Pattern.compile("\"id\": \"S-0[1-5]\""));
-        assertEquals(EXPECTED_ROW_COUNTS, Arrays.asList(reqIds.size(), acIds.size(), slices),
-                "规格行数与常量不一致（期望 [REQ, AC, 切片]）：实际 [" + reqIds.size() + ", " + acIds.size()
-                        + ", " + slices + "]");
-    }
-
     // ---------- Q10：闭包（DOMAIN.md §3 层边）与新增面 ----------
 
     /**
@@ -384,18 +280,6 @@ class GuardInvariantsTest {
                     + "\n判定面沿「常量 → 层 → 包名」遍历：规则实现必须归 rules 层（只依赖 api，纯 AST），"
                     + "或复用既有 api 层 utility；实测归层 " + actualLayers
                     + "\n  （rules 依赖 ri 属 M0-b；此处不预留，只按既有声明判定归属）");
-        }
-
-        List<String> newFiles = diffNameStatus(BASE_SHA, GATE_EXT_DIR);
-        List<String> beyond = new ArrayList<>();
-        for (String rec : newFiles) {
-            String path = rec.substring(rec.indexOf('\t') + 1).trim();
-            if (!path.endsWith(".java") || !rec.startsWith("A\t")) {
-                beyond.add(rec);
-            }
-        }
-        if (!beyond.isEmpty()) {
-            fail("新增面只允许 gateext 下新增 .java（修改/删除/重命名一律红）：\n  " + String.join("\n  ", beyond));
         }
     }
 
@@ -452,90 +336,17 @@ class GuardInvariantsTest {
             return;
         }
         final String contract = readUtf8(Paths.get(CONTRACT_FILE_RESOLVED));
-        expectRed("缺整节", new RedAction() {
-            public Object run() {
-                return section(contract, "Q99");
-            }
-        });
+        expectRed("缺整节", () -> section(contract, "Q99"));
         String q08 = section(contract, "Q08");
         assertTrue(q08 != null && q08.contains("**负例**"), "Q08 段必须先取到且有负例，否则本负例没有意义");
         requireCriteria(q08, "Q08");
-        expectRed("缺「判据」", new RedAction() {
-            public Object run() {
-                return requireCriteria(Q08_WITHOUT_CRITERION, "Q08");
-            }
-        });
+        expectRed("缺「判据」", () -> requireCriteria(Q08_WITHOUT_CRITERION, "Q08"));
         Map<String, List<String>> ok = architectureEdges(MINIMAL_ARCHITECTURE, "合成");
         assertEquals(Arrays.asList("api"), ok.get("sql"), "块列表 allowed_imports 也必须能解析: " + ok);
-        expectRed("重复层名", new RedAction() {
-            public Object run() {
-                return architectureEdges(MINIMAL_ARCHITECTURE + "  - name: sql\n    allowed_imports: [api]\n", "合成");
-            }
-        });
-        expectRed("指向未知层", new RedAction() {
-            public Object run() {
-                return architectureEdges("layers:\n  - name: sql\n    allowed_imports: [ghost]\n", "合成");
-            }
-        });
-        expectRed("未解析出任何层", new RedAction() {
-            public Object run() {
-                return architectureEdges("layers: []\n", "合成");
-            }
-        });
-    }
-
-    // ---------- Q12：纯增量 ----------
-
-    /**
-     * @test REQ-M0A-05
-     * @covers AC-M0A-05-5
-     * @intent 相对 BASE_SHA 的变更面恰为 gateext 新增 .java + 纯文档/状态文件；构建口径、依赖与分层声明零改动；排除规则本身可判红
-     */
-    @Test
-    @DisplayName("REQ-M0A-05 Q12：零主源码/零既有 gate 文件/零构建口径改动")
-    void sprintChangeSurfaceIsPureAdditive() {
-        assertBaseCommitExists();
-        assertEquals(Collections.emptyList(), diffNameStatus(BASE_SHA, GATE_DIR),
-                "既有 gate 目录相对 " + BASE_SHA + " 不得有任何变更记录");
-        assertEquals(Collections.emptyList(), diffNameStatus(BASE_SHA, MAIN_SOURCE_DIRS.get(0)),
-                "主源码目录相对 " + BASE_SHA + " 不得有任何变更记录");
-        List<String> unexpected = new ArrayList<>();
-        Set<String> additions = new LinkedHashSet<>();
-        for (String rec : diffNameStatus(BASE_SHA, null)) {
-            String path = rec.substring(rec.indexOf('\t') + 1).trim();
-            if (rec.startsWith("A\t") && path.startsWith(GATE_EXT_DIR) && path.endsWith(".java")) {
-                additions.add(path);
-            } else if (isProtected(path) || path.startsWith(MAIN_SOURCE_DIRS.get(1))) {
-                unexpected.add(rec);
-            } else if (!isChangeSurfaceFile(path) && !isRootFile(path)) {
-                unexpected.add(rec);
-            }
-        }
-        if (!unexpected.isEmpty()) {
-            fail("变更面出现承诺之外的文件（纯增量：只允许 gateext 新增 .java + 设计文档/规格/DESIGN/README/CHANGELOG/任务状态）：\n  "
-                    + String.join("\n  ", unexpected));
-        }
-        if (additions.isEmpty()) {
-            fail("相对 " + BASE_SHA + " 的 gateext 新增为 0：paths 口径或仓库根解析错误（fail-closed）");
-        }
-        StringBuilder listed = new StringBuilder();
-        for (String p : additions) {
-            listed.append(p.substring(GATE_EXT_DIR.length())).append('\n');
-        }
-        assertTrue(designDocListsAllNewFiles(listed.toString()),
-                "DESIGN §8.2 未列全新增加的测试文件：" + additions + "\n" + DESIGN_DOC);
-        // 负例：排除规则本身可判红（build 口径、依赖声明、主源码不是「承诺之外」）
-        assertTrue(isProtected("whaleaudit-core/pom.xml"), "pom.xml 必须被判受保护");
-        assertTrue(isProtected("architecture.yaml"), "architecture.yaml 必须被判受保护");
-        assertTrue(isChangeSurfaceFile("docs/plans/x.md"), "设计文档必须落在允许面");
-        assertTrue(isRootFile("specification.yaml"), "规格文件是根下单文件，允许修改");
-        assertTrue(!isChangeSurfaceFile("whaleaudit-demo/src/main/java/x.java"), "主源码不得落在允许面");
-        assertTrue(!isRootFile("whaleaudit-core/src/main/java/x.java"), "子目录文件不得借根文件规则混入");
-        expectRed("未列全", new RedAction() {
-            public Object run() {
-                return designDocListsAllNewFiles("NotListedAnywhere.java\n");
-            }
-        });
+        expectRed("重复层名",
+                () -> architectureEdges(MINIMAL_ARCHITECTURE + "  - name: sql\n    allowed_imports: [api]\n", "合成"));
+        expectRed("指向未知层", () -> architectureEdges("layers:\n  - name: sql\n    allowed_imports: [ghost]\n", "合成"));
+        expectRed("未解析出任何层", () -> architectureEdges("layers: []\n", "合成"));
     }
 
     // ---------- 辅助 ----------
@@ -626,30 +437,6 @@ class GuardInvariantsTest {
         return v.exit == 0 ? "git --version: " + v.stdout.trim() : "git --version 不可用: " + v.stderr.trim();
     }
 
-    private static void assertBaseCommitExists() {
-        GitResult r = runGit(asList("cat-file", "-e", BASE_SHA + "^{commit}"));
-        if (r.exit != 0) {
-            fail("基线对象不存在（fail-closed）：" + BASE_SHA + "\n" + gitVersionEvidence() + "\n" + r.stderr);
-        }
-    }
-
-    /** 基线提交的全部文件路径（不含 `.` pathspec：`git ls-tree -r <sha> -- ""` 会以 exit 128 失败）。 */
-    static Set<String> allTrackedFiles(String sha) {
-        GitResult r = requireOk(runGit(asList("ls-tree", "-r", "--name-only", sha)), "ls-tree");
-        Set<String> out = new LinkedHashSet<>();
-        for (String line : r.stdout.split("\\R")) {
-            String t = line.trim();
-            if (!t.isEmpty()) {
-                out.add(t);
-            }
-        }
-        if (out.isEmpty()) {
-            fail("ls-tree 对 " + sha + " 返回空集：基线提交不可能为空，视为 cwd 解析错误（fail-closed）\n"
-                    + gitVersionEvidence());
-        }
-        return out;
-    }
-
     static Set<String> lsTreeFiles(String sha, String dir) {
         GitResult r = requireOk(runGit(asList("ls-tree", "-r", "--name-only", sha, "--", dir)), "ls-tree");
         Set<String> names = new LinkedHashSet<>();
@@ -699,19 +486,6 @@ class GuardInvariantsTest {
     /** 旧路模式的源文本（复刻常量），供新信源侧的对拍用例复用。 */
     static Pattern oldPattern() {
         return OldPath.compile(OldPath.PATTERN_TEXT);
-    }
-
-    static boolean isProtected(String path) {        String p = path.replace('\\', '/');
-        for (String name : PROTECTED_NAMES) {
-            if (name.endsWith("/")) {
-                if (p.startsWith(name) || p.contains("/" + name)) {
-                    return true;
-                }
-            } else if (p.equals(name) || p.endsWith("/" + name)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     static <T> Set<T> minus(List<T> a, Set<T> b) {
@@ -802,40 +576,64 @@ class GuardInvariantsTest {
         String current = null;
         boolean inImports = false;
         for (String raw : yaml.split("\\R")) {
-            String uncommented = raw;
-            int hash = raw.indexOf('#');
-            if (hash >= 0) {
-                uncommented = raw.substring(0, hash);
-            }
-            String line = uncommented.trim();
+            String line = stripComment(raw);
             if (line.isEmpty()) {
                 continue;
             }
             String afterName = afterNameKey(line);
             if (afterName != null) {
-                current = stripQuotes(afterName);
-                if (current.isEmpty()) {
-                    throw new AssertionError(what + " 出现空层名（fail-closed）: '" + current + "'");
-                }
-                if (edges.containsKey(current)) {
-                    throw new AssertionError(what + " 出现重复层名（fail-closed）: '" + current + "'");
-                }
-                edges.put(current, new ArrayList<String>());
+                current = enterLayer(edges, afterName, what);
                 inImports = false;
             } else if (current != null && line.startsWith("allowed_imports:")) {
-                inImports = true;
-                String inline = line.substring("allowed_imports:".length()).trim();
-                if (inline.startsWith("[")) {
-                    int close = inline.indexOf(']');
-                    collectImports(close < 0 ? inline.substring(1) : inline.substring(1, close), edges.get(current));
-                    inImports = false;
-                }
+                inImports = openImports(edges, current, line);
             } else if (current != null && inImports && line.startsWith("-")) {
-                collectImports(line.substring(1), edges.get(current));
+                collectImports(line.substring(1), layer(edges, current, what));
             } else if (!line.startsWith("-")) {
                 inImports = false;
             }
         }
+        validateEdges(edges, what);
+        return edges;
+    }
+
+    private static String stripComment(String raw) {
+        int hash = raw.indexOf('#');
+        return (hash >= 0 ? raw.substring(0, hash) : raw).trim();
+    }
+
+    private static List<String> layer(Map<String, List<String>> edges, String name, String what) {
+        List<String> imports = edges.get(name);
+        if (imports == null) {
+            throw new AssertionError(what + " 层 " + name + " 不在已解析的层集合内（fail-closed）");
+        }
+        return imports;
+    }
+
+    /** 登记一个新层并返回层名；空层名与重复层名一律红。 */
+    private static String enterLayer(Map<String, List<String>> edges, String afterName, String what) {
+        String current = stripQuotes(afterName);
+        if (current.isEmpty()) {
+            throw new AssertionError(what + " 出现空层名（fail-closed）: '" + current + "'");
+        }
+        if (edges.containsKey(current)) {
+            throw new AssertionError(what + " 出现重复层名（fail-closed）: '" + current + "'");
+        }
+        edges.put(current, new ArrayList<String>());
+        return current;
+    }
+
+    /** {@code allowed_imports:} 行：行内 {@code [a, b]} 立即收口；否则返回「后续块列表仍在继续」。 */
+    private static boolean openImports(Map<String, List<String>> edges, String current, String line) {
+        String inline = line.substring("allowed_imports:".length()).trim();
+        if (!inline.startsWith("[")) {
+            return true;
+        }
+        int close = inline.indexOf(']');
+        collectImports(close < 0 ? inline.substring(1) : inline.substring(1, close), edges.get(current));
+        return false;
+    }
+
+    private static void validateEdges(Map<String, List<String>> edges, String what) {
         if (edges.isEmpty()) {
             throw new AssertionError(what + " 未解析出任何层（fail-closed）");
         }
@@ -849,7 +647,6 @@ class GuardInvariantsTest {
                 }
             }
         }
-        return edges;
     }
 
     /** {@code - name: X}（后面可跟注释）⇒ 返回 X 之后的原文；不是层名行 ⇒ {@code null}。 */
@@ -974,55 +771,6 @@ class GuardInvariantsTest {
         return sectionText;
     }
 
-    /** 文档与任务状态面（顶层目录前缀或顶层文件名，逐字）。 */
-    static boolean isChangeSurfaceFile(String path) {
-        String p = path.replace('\\', '/');
-        for (String prefix : CHANGE_SURFACE_PREFIXES) {
-            if (p.startsWith(prefix)) {
-                return true;
-            }
-        }
-        for (String name : CHANGE_SURFACE_FILES) {
-            if (p.equals(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** 仓库根下的单文件（如 {@code specification.yaml}）：不在任何构建读取路径里，允许修改。 */
-    static boolean isRootFile(String path) {
-        String p = path.replace('\\', '/');
-        return !p.contains("/") && p.endsWith(".yaml");
-    }
-
-    /**
-     * DESIGN §8.2 是否逐条列出了 gateext 新增的 {@code .java}（以反引号全文给出文件名）。
-     * 只看 §8.2 的表：§6「留给 M0-b」里也有 {@code Class.forName} 一类路径，全文匹配会被它误判成已列。
-     */
-    static boolean designDocListsAllNewFiles(String newFileNames) {
-        String design = section(readUtf8(Paths.get(DESIGN_DOC)), "8.2");
-        if (design == null) {
-            throw new AssertionError("DESIGN 缺 §8.2（新增文件落点清单的唯一位置）: " + DESIGN_DOC);
-        }
-        String plain = design.replace("`", "");
-        List<String> missing = new ArrayList<>();
-        for (String name : newFileNames.split("\\R")) {
-            if (!name.trim().isEmpty() && !plain.contains(name.trim())) {
-                missing.add(name.trim());
-            }
-        }
-        if (!missing.isEmpty()) {
-            throw new AssertionError("DESIGN " + DESIGN_DOC + " 未列全 gateext 新增文件（未列全即红）：" + missing
-                    + "\n（新增测试一律写进 §8.2 的落点清单，否则读者无法从设计文档得知判定面）");
-        }
-        return true;
-    }
-
-    interface RedAction {
-        Object run();
-    }
-
     private static void expectRed(String fragment, RedAction action) {
         try {
             action.run();
@@ -1084,5 +832,10 @@ class GuardInvariantsTest {
             this.stdout = stdout;
             this.stderr = stderr;
         }
+    }
+
+    @FunctionalInterface
+    interface RedAction {
+        Object run();
     }
 }

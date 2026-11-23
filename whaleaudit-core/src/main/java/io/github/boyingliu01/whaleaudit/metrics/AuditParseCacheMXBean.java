@@ -25,6 +25,17 @@ public interface AuditParseCacheMXBean {
     /** 负缓存命中数 */
     long getNegativeCacheHits();
 
+    /**
+     * 病态 SQL 超限跳过数（D-07 / issue #50）。
+     *
+     * <p>单条 SQL 超出 {@code maxSqlBytes} / {@code maxBooleanTerms} / {@code maxParenDepth}
+     * 任一阈值时，解析前即被拦截（放行 + 负缓存），并计一次。与 {@code ParseFailCount}
+     * 分开：这里代表「我们主动决定不解析」，不是「解析器出错」。持续非 0 且伴随业务报错，
+     * 说明阈值偏紧；持续非 0 但业务正常，说明确实存在超长动态 SQL。</p>
+     */
+    long getOversizeSkipCount();
+
+
     long getCacheHits();
 
     long getCacheMisses();

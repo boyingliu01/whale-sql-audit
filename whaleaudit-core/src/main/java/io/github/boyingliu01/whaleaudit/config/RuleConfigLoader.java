@@ -52,6 +52,15 @@ public final class RuleConfigLoader {
     public static final String KEY_NEG_CACHE_MAX_ENTRIES = "whale.audit.negativeCacheMaxEntries";
     public static final String KEY_NEG_TTL_SECONDS = "whale.audit.negativeCacheTtlSeconds";
     public static final String KEY_PARSE_FAIL_ACTION = "whale.audit.parseFailAction";
+
+    // ---- 病态 SQL 规模阈值（D-07 / issue #50）----
+    /** 单条 SQL 的 UTF-8 字节数上限；缺省 262144，非正整数或 0 以下 fail-fast */
+    public static final String KEY_MAX_SQL_BYTES = "whale.audit.maxSqlBytes";
+    /** 单条 SQL 的 OR/IN/AND 布尔项数上限；缺省 10000 */
+    public static final String KEY_MAX_BOOLEAN_TERMS = "whale.audit.maxBooleanTerms";
+    /** 单条 SQL 的括号嵌套深度上限；缺省 200 */
+    public static final String KEY_MAX_PAREN_DEPTH = "whale.audit.maxParenDepth";
+
     public static final String KEY_SUMMARY_LOG_ENABLED = "whale.audit.summaryLogEnabled";
     /** 全局治理模式（REQ-G1）：off|baseline，缺省 off，非法值 fail-fast */
     public static final String KEY_GOVERNANCE_MODE = "whale.audit.governance.mode";
@@ -276,6 +285,9 @@ public final class RuleConfigLoader {
         int cacheMaxEntries = ConfigValueParser.parsePositiveInt(KEY_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_CACHE_MAX_ENTRIES);
         int negCacheMaxEntries = ConfigValueParser.parsePositiveInt(KEY_NEG_CACHE_MAX_ENTRIES, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES);
         int negTtlSeconds = ConfigValueParser.parsePositiveInt(KEY_NEG_TTL_SECONDS, props, AuditConfig.DEFAULT_NEGATIVE_CACHE_TTL_SECONDS);
+        int maxSqlBytes = ConfigValueParser.parsePositiveInt(KEY_MAX_SQL_BYTES, props, AuditConfig.DEFAULT_MAX_SQL_BYTES);
+        int maxBooleanTerms = ConfigValueParser.parsePositiveInt(KEY_MAX_BOOLEAN_TERMS, props, AuditConfig.DEFAULT_MAX_BOOLEAN_TERMS);
+        int maxParenDepth = ConfigValueParser.parsePositiveInt(KEY_MAX_PAREN_DEPTH, props, AuditConfig.DEFAULT_MAX_PAREN_DEPTH);
         AuditConfig.ParseFailAction parseFailAction = ConfigValueParser.parseFailAction(props);
         boolean summaryLogEnabled = ConfigValueParser.parseBoolean(KEY_SUMMARY_LOG_ENABLED, props, true);
         GovernanceMode governanceMode = ConfigValueParser.parseGovernanceMode(props);
@@ -287,6 +299,7 @@ public final class RuleConfigLoader {
                 .summaryLogEnabled(summaryLogEnabled).governanceMode(governanceMode)
                 .configVersion(configVersion).attributionConfig(buildAttributionConfig(props))
                 .appName(parseAppName(props))
+                .maxSqlBytes(maxSqlBytes).maxBooleanTerms(maxBooleanTerms).maxParenDepth(maxParenDepth)
                 .build();
 
         Map<String, RuleConfig> rules = buildRuleConfigs(props, env, governanceMode);
