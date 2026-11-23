@@ -250,7 +250,7 @@ Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 
 | 验证 | 结果 | 说明 |
 |---|---|---|
 | 安全日志 | 字面量 / CRLF / JMX 全 0 命中 | 修复了「解析失败日志原样打印 SQL」与「指纹/归因可注入 CRLF」两个问题（D-06）；生产日志管道未测 |
-| 病态 SQL | 业务 8/8 正常返回，上界已量化 | 但 269KB 的 `OR` 链让审计解析每次执行抛 `StackOverflowError`，靠 fail-open 保住业务（D-07，未关闭，R14 不能关） |
+| 病态 SQL | 业务 8/8 正常返回，上界已量化 | 2026-11-03 跑的是修复前代码：269KB 的 `OR` 链让审计解析每次执行抛 `StackOverflowError`。现已加解析前规模预检（`maxSqlBytes`/`maxBooleanTerms`/`maxParenDepth`，超限 fail-open 放行 + `OversizeSkipCount`，issue #50），**但修复后尚未在 MySQL 8.4 + PG 16 复测**，故 D-07 保持开放、R14 不能关 |
 | 多数据源 | 8/8 通过 | 计数隔离、销毁隔离、`dsId` 冲突告警降级；多副本共享状态未测 |
 | EXPLAIN 池 | 旁路峰值 6.25% | 池容量 16、负载停止后连接归零、0 错误 |
 | 高基数缓存 | 20,000 模板 / 上限 1,000 | 淘汰 19,004 次，堆增量约 1.38MiB；长跑稳定性未测 |
@@ -515,6 +515,9 @@ try {
 | `whale.audit.negativeCacheMaxEntries` | `1000` | 负缓存容量（解析失败结论） |
 | `whale.audit.negativeCacheTtlSeconds` | `300` | 负缓存 TTL（秒） |
 | `whale.audit.parseFailAction` | `ALLOW` | 解析失败处置：ALLOW（fail-open 放行 + WARN）/ BLOCK（按 93001/WA001 语义阻断） |
+| `whale.audit.maxSqlBytes` | `262144` | 单条 SQL 的 UTF-8 字节上限（D-07 / #50）：超限不解析、fail-open 放行 + 计 `OversizeSkipCount` |
+| `whale.audit.maxBooleanTerms` | `10000` | 单条 SQL 的 OR/AND 连接词与 IN 列表项数上限（D-07 / #50）：Druid 对布尔项逐项递归，超限会 `StackOverflowError` |
+| `whale.audit.maxParenDepth` | `200` | 单条 SQL 的括号嵌套深度上限（D-07 / #50）；未闭合引号/注释/dollar-quote 一律判超限 |
 | `whale.audit.summaryLogEnabled` | `true` | 周期指标汇总日志开关；`false` 时不调度汇总线程（5 分钟一次的 metrics 汇总） |
 | `whale.audit.governance.mode` | `off` | 全局治理模式（REQ-G1）：`off` 行为与 v0.1 完全一致（且屏蔽运行期 override）/ `baseline` 观测期——未提升规则的有效级别封顶 WARN（ERROR→WARN，OFF/WARN 不变） |
 | `whale.audit.rule.<ID>.governance` | 按 mode 推导 | 规则治理阶段（REQ-G2）：`baseline` / `enforced`；缺省由全局 mode 推导（baseline→BASELINE，否则 ENFORCED）；governance 键不进规则 params |
@@ -572,6 +575,7 @@ ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
 | `ParseRecoveredCount` | **解析恢复次数**（直接解析失败 → 剥离顶层 `RETURNING` 后重试成功，issue #12）。与 `ParseFailCount` 是**互斥的两个结局**：同一语句先尝试恢复，成功记 `ParseRecoveredCount`，失败才记 `ParseFailCount`。稳定非 0 表示业务里确实在用 `DELETE ... RETURNING` 列清单形态（Druid 1.2.28 PG 方言仍只接受裸 `RETURNING *`），**不是错误**，但说明审计在依赖恢复路径 |
 | `CallbackCoverageGapCount` | 取不到 SQL 的回调调用（盲区信号，非 0 需排查） |
 | `NegativeCacheHits` | 负缓存命中数 |
+| `OversizeSkipCount` | **病态 SQL 超限跳过数**（D-07 / #50）。单条 SQL 超出 `maxSqlBytes` / `maxBooleanTerms` / `maxParenDepth` 任一阈值时，解析前即拦截（fail-open 放行 + 负缓存）并计一次；WARN 每类原因每实例只打一条，持续观测看本指标。与 `ParseFailCount` **分开计**：这里代表「我们主动决定不解析」，不是「解析器出错」。持续非 0 而业务正常 = 确实存在超长动态 SQL（阈值可能是对的）；同时开始出现业务侧解析差异才说明阈值偏紧 |
 | `CacheHits` / `CacheMisses` / `CacheEvictions` | 模板缓存命中/未命中/淘汰 |
 | `InternalErrorCount` | 审计器内部异常（fail-open 同步计数，应恒为 0） |
 | `ProbeMismatchCount` | 首连 dbType 探测不匹配（配置方言与真实库不符；mysql 裸版本串如 `5.6.51` 自 0.3.1 正常匹配）。处置 playbook 见使用手册 §6.2「`ProbeMismatchCount` 告警处置 playbook」 |

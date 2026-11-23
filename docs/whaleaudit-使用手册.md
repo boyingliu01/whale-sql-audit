@@ -282,6 +282,14 @@ try {
 | `whale.audit.negativeCacheMaxEntries` | `1000` | 负缓存条数：记住「解析失败过」的 SQL 模板，避免反复解析同一个坏 SQL |
 | `whale.audit.negativeCacheTtlSeconds` | `300` | 负缓存存活秒数。到期后重新尝试解析——所以修好方言配置后**最多 5 分钟生效**，不必重启 |
 | `whale.audit.parseFailAction` | `ALLOW` | 解析失败时的动作：`ALLOW`（放行并打 WARN）或 `BLOCK`（阻断）。**默认放行**——不认识语法就拦业务是误伤 |
+| `whale.audit.maxSqlBytes` | `262144` | 单条 SQL 的 UTF-8 字节上限（D-07 / #50）：超限**不进解析器**，fail-open 放行并计 `OversizeSkipCount`。`<=0` 表示不限 |
+| `whale.audit.maxBooleanTerms` | `10000` | 单条 SQL 的 OR/AND 连接词数 + IN 列表项数上限（D-07 / #50）。Druid 对布尔项**逐项递归**，20,000 项的 `OR` 链会 `StackOverflowError`。`<=0` 表示不限 |
+| `whale.audit.maxParenDepth` | `200` | 单条 SQL 的括号嵌套深度上限（D-07 / #50）。未闭合的引号/块注释/dollar-quote 一律判超限（宁可放行不解析，不冒险送解析器）。`<=0` 表示不限 |
+
+> **三个预检阈值的代价**：预检排在负缓存之前，**每条 SQL 都要过**。实测普通语句约 0.9µs、
+> 走到底的 150 字节语句约 7µs，与一次解析同量级（数据见 Phase A 报告 §5.1 的 2026-11-22 复测）。
+> 这意味着预检不是免费的，但也不是主路径的税；把阈值调到极小会让大量正常语句落到
+> 「超限跳过」，`OversizeSkipCount` 会立刻反映出来。
 
 > **`parseFailAction=BLOCK` 请慎用**：它会让「whaleAudit 解析不了的 SQL」直接失败。
 > 只在你能确认识别覆盖足够（`ParseFailRate` 长期 < 1%）时才考虑，
@@ -399,6 +407,7 @@ whaleAudit 一共只注册 **3 个 ObjectName**（`ds` 值带双引号，见下�
 | `ShadowCount` / `BlockedCount` | 影子观测数 / 真实阻断数 |
 | `ParseFailRate` | **> 5% 是覆盖率塌缩信号**，需排查方言或 SQL 兼容性 |
 | `ParseFailCount` / `ParseRecoveredCount` | 解析失败数 / 解析恢复数（互斥结局，详见下方说明） |
+| `OversizeSkipCount` | **病态 SQL 超限跳过数**（D-07 / #50）。与 `ParseFailCount` **分开计**：这里代表「我们主动决定不解析」，不是「解析器出错」。持续非 0 = 阈值可能过紧（动态拼超长 `OR`/`IN` 链），或确有病态语句在被挡；首次出现会打一条 WARN（每类原因每实例一次），持续观测看本指标 |
 | `CallbackCoverageGapCount` | 非 0 = 有 SQL 取不到，存在审计盲区 |
 | `InternalErrorCount` | 应恒为 0 |
 | `ProbeMismatchCount` | 配置方言与真实库不符（如配 mysql 实连 oracle） |
