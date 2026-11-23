@@ -122,6 +122,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
         parseCache.incNegativeCacheHit();
     }
 
+    /** 病态 SQL 超限跳过计数（D-07 / issue #50：超阈值不解析，fail-open + 负缓存） */
+    public void incOversizeSkip() {
+        parseCache.incOversizeSkip();
+    }
+
     public void incCacheHit() {
         parseCache.incCacheHit();
     }
@@ -255,13 +260,15 @@ public class AuditMetrics implements AuditMetricsMXBean {
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit metrics[ds={}] total={}, violations={}, shadow={}, blocked={}, "
                             + "exemptionHits={}, exemptionExpired={}, "
-                            + "parseFail={}({}), parseRecovered={}, negCacheHit={}, cacheHit={}/miss={}, cacheEvict={}, "
+                            + "parseFail={}({}), parseRecovered={}, negCacheHit={}, oversizeSkip={}, "
+                            + "cacheHit={}/miss={}, cacheEvict={}, "
                             + "callbackGap={}, internalErr={}, probeMismatch={}, unknownNodes={}",
                     dataSourceId, total, violationCounts, verdict.shadowCount(), verdict.blockedCount(),
                     exemptionHits, exemptionExpired,
                     parseCache.parseFailCount(), String.format(Locale.ROOT, "%.1f%%", rate * 100),
                     parseCache.parseRecoveredCount(),
-                    parseCache.negativeCacheHits(), parseCache.cacheHits(), parseCache.cacheMisses(),
+                    parseCache.negativeCacheHits(), parseCache.oversizeSkipCount(),
+                    parseCache.cacheHits(), parseCache.cacheMisses(),
                     parseCache.cacheEvictions(),
                     coverage.callbackCoverageGapCount(), coverage.internalErrorCount(),
                     coverage.probeMismatchCount(), coverage.unknownNodeCountsSnapshot());
@@ -338,6 +345,11 @@ public class AuditMetrics implements AuditMetricsMXBean {
     @Override
     public long getNegativeCacheHits() {
         return parseCache.negativeCacheHits();
+    }
+
+    @Override
+    public long getOversizeSkipCount() {
+        return parseCache.oversizeSkipCount();
     }
 
     @Override

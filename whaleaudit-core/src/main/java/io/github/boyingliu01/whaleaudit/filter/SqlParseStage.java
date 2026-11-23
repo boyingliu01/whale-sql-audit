@@ -4,12 +4,17 @@ import io.github.boyingliu01.whaleaudit.config.AuditConfig;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import io.github.boyingliu01.whaleaudit.cache.NegativeCache;
 import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
+import io.github.boyingliu01.whaleaudit.sql.SqlComplexityScanner;
 import io.github.boyingliu01.whaleaudit.sql.SqlParser;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -51,10 +56,16 @@ final class SqlParseStage {
     /** 解析出空语句列表时的上报原因。 */
     static final String REASON_EMPTY_LIST = "empty-statement-list";
 
+    /** 病态 SQL 超限跳过时的上报原因前缀（D-07 / issue #50，后接 {@code :bytes|:boolean_terms|:paren_depth}）。 */
+    static final String REASON_OVERSIZE = "oversize-skip";
+
     private final NegativeCache negativeCache;
     private final ViolationReporter reporter;
     private final AtomicBoolean returningRecoveryLogged;
     private final AuditMetrics metrics;
+    /** 超限 WARN 去重：每类原因每实例只打一条（持续性观测走 OversizeSkipCount 指标）。 */
+    private final Set<SqlComplexityScanner.Reason> oversizeLogged =
+            Collections.synchronizedSet(EnumSet.noneOf(SqlComplexityScanner.Reason.class));
 
     SqlParseStage(NegativeCache negativeCache, ViolationReporter reporter,
                   AtomicBoolean returningRecoveryLogged, AuditMetrics metrics) {
@@ -72,14 +83,23 @@ final class SqlParseStage {
      * @return 语句列表；非 null 且非空时调用方继续评估，否则本方法已产出失败结论
      */
     ParseOutcome parse(String sql, AuditConfig ac) {
-        // ① 负缓存：解析失败结论命中则不重复解析（fail-open 结论为 null 也直接放行，绝不继续解析）
+        // ① 规模预检（D-07 / issue #50）：超限不再送解析器。Druid 对 OR/IN 逐项递归，
+        //    单条超大语句会在业务线程抛 StackOverflowError，且每次执行都复现。
+        //    处置与解析失败同口径：fail-open 放行 + 独立计数
+        SqlComplexityScanner.Reason oversize = SqlComplexityScanner.check(
+                sql, ac.getMaxSqlBytes(), ac.getMaxBooleanTerms(), ac.getMaxParenDepth());
+        if (oversize != null) {
+            return ParseOutcome.failed(onOversizeSkip(sql, ac, oversize));
+        }
+
+        // ② 负缓存：解析失败结论命中则不重复解析（fail-open 结论为 null 也直接放行，绝不继续解析）
         String negKey = NegativeCache.keyOf(sql);
         if (negativeCache.get(negKey)) {
             onNegativeCacheHit(sql);
             return ParseOutcome.failed(parseFailResult(ac, sql));
         }
 
-        // ② 解析（多语句返回列表逐条处理）。解析失败走 RETURNING 剥离恢复
+        // ③ 解析（多语句返回列表逐条处理）。解析失败走 RETURNING 剥离恢复
         //    （issue #12：Druid 1.2.28 PG 方言对 DELETE 仍只接受裸 RETURNING *，
         //    列清单形态如 Prisma/Hibernate delete；恢复成功继续正常评估，不写负缓存）
         List<SQLStatement> statements;
@@ -99,6 +119,53 @@ final class SqlParseStage {
         }
         return ParseOutcome.parsed(statements);
     }
+
+    /**
+     * 病态 SQL 超限处置（D-07 / issue #50）。
+     *
+     * <p>与 {@link #onParseFailure} 的区别只在计数口径：超限是「我们主动判定不解析」，
+     * 记 {@code oversizeSkip} 而<b>不</b>记 {@code parseFail}——否则阈值配置是否过紧
+     * 与「解析器又出错了」在指标上无法区分。</p>
+     *
+     * <p>负缓存照写（键与解析失败同一口径），但它对超限语句<b>不省事</b>：预检排在
+     * 负缓存查询之前（见 {@link #parse}），同一条超长 SQL 的后续执行仍会先扫一遍再命中负缓存。
+     * 写它的目的是处置口径统一，而不是省掉扫描；省日志由 {@link #logOversizeSkipOnce} 的
+     * 去重完成。</p>
+     *
+     * <p>处置结论沿用 {@link #parseFailResult}：默认 fail-open 放行；仅当显式配置
+     * {@code parseFailAction=BLOCK} 且阻断真实生效时才阻断。方向与 Phase C 一致：
+     * 宁可漏检一条病态语句，不可让它把业务线程或审计链路拖垮。</p>
+     *
+     * @return 阻断用异常；{@code null} 表示放行
+     */
+    private java.sql.SQLException onOversizeSkip(String sql, AuditConfig ac,
+                                                 SqlComplexityScanner.Reason reason) {
+        negativeCache.put(NegativeCache.keyOf(sql));
+        if (metrics != null) {
+            metrics.incOversizeSkip();
+        }
+        logOversizeSkipOnce(sql, ac, reason);
+        reporter.reportParseFailure(sql, REASON_OVERSIZE + ":" + reason.name().toLowerCase(Locale.ROOT));
+        return parseFailResult(ac, sql);
+    }
+
+    /**
+     * 超限告警：每 Filter 实例每类原因仅一次 WARN。
+     *
+     * <p>D-07 的放大器正是「每次执行都 WARN」；持续性观测由 {@code OversizeSkipCount}
+     * 指标和 5 分钟汇总日志承担，这里只保证首次出现可见。</p>
+     */
+    @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
+            justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+    private void logOversizeSkipOnce(String sql, AuditConfig ac, SqlComplexityScanner.Reason reason) {
+        if (oversizeLogged.add(reason) && LOG.isWarnEnabled()) {
+            LOG.warn("whaleAudit 病态 SQL 超限，跳过审计（fail-open 放行；D-07，issue #50）| reason={}"
+                    + " | maxSqlBytes={}, maxBooleanTerms={}, maxParenDepth={} | sample=\"{}\"",
+                    reason, ac.getMaxSqlBytes(), ac.getMaxBooleanTerms(), ac.getMaxParenDepth(),
+                    truncate(sql));
+        }
+    }
+
 
     /**
      * 解析失败处置：按需写负缓存 + 计数 + 上报 + 配置化处置结果。
@@ -190,7 +257,7 @@ final class SqlParseStage {
 
     /** 截断 SQL 供日志样本使用（不输出完整语句，避免敏感值进日志）。 */
     @SuppressFBWarnings(value = "CRLF_INJECTION_LOGS",
-            justification = "日志实参为内部状态/配置值/异常消息，非外部不可信输入，无日志注入面")
+            justification = "日志实参为 SQL 样本(已截断)/失败原因，内部生成，无日志注入面（自 WhaleAuditFilter 迁入的解析失败处置）")
     static String truncate(String s) {
         if (s == null) {
             return "null";

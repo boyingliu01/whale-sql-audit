@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 安全：病态 SQL 的解析前规模预检（D-07 / issue #50）
+
+- **修复**：字节数 / 布尔项数 / 括号深度在解析前预检（默认 256 KiB / 10,000 / 200 层，
+  比较取 `>`，可经 `whale.audit.maxSqlBytes` / `maxBooleanTerms` / `maxParenDepth` 覆盖）。
+  超限语句不再进入 Druid 解析，因此不再在业务线程上抛 `StackOverflowError`；
+  放行沿用 `parseFailAction`（默认 fail-open），WARN 每数据源每原因一次。
+- **新增指标** `OversizeSkipCount`：把「因超限跳过审计」与「解析失败」分开计数，
+  两者都是审计覆盖损失，混计会掩盖其一。
+- **未关闭**：修复后尚未在 MySQL 8.4 + PostgreSQL 16 复测，D-07 仍按开放读；
+  复测前不得引用为通过。
+
 ### 非功能证据：并发扫描（R03 / NFR-02，仅台架与证据）
 
 - **台架（`whaleaudit-bench`，不进入发布产物）**：`bench` 新增 `--pool-max` /

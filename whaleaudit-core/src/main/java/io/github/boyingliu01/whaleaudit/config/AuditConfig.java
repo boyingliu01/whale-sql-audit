@@ -29,6 +29,20 @@ public final class AuditConfig {
     public static final int DEFAULT_NEGATIVE_CACHE_MAX_ENTRIES = 1000;
     public static final int DEFAULT_NEGATIVE_CACHE_TTL_SECONDS = 300;
 
+    /**
+     * 病态 SQL 规模阈值默认值（D-07 / issue #50）。
+     *
+     * <p>D-07 复现样本为 268,931 B、20,000 个 {@code OR} 项的单条语句，Druid 解析时
+     * 抛 {@code StackOverflowError}。字节上限取 256 KiB 留出余量；布尔项上限取 10,000
+     * （复现样本的一半）；括号深度 200 覆盖正常的多表 JOIN 与子查询。三者任一超限即
+     * 不解析、走 fail-open + 负缓存，并计入独立的 {@code OversizeSkipCount}。</p>
+     *
+     * <p>取值 {@code <= 0} 表示关闭该维度（只用于排障对照，不推荐生产关闭）。</p>
+     */
+    public static final int DEFAULT_MAX_SQL_BYTES = 256 * 1024;
+    public static final int DEFAULT_MAX_BOOLEAN_TERMS = 10000;
+    public static final int DEFAULT_MAX_PAREN_DEPTH = 200;
+
     private final boolean enabled;
     private final boolean shadow;
     private final Env env;
@@ -60,6 +74,11 @@ public final class AuditConfig {
      * 经 {@link Builder} 设置；既有 telescoping 构造器留空（null）以兼容存量调用方。
      */
     private final String appName;
+
+    /** 病态 SQL 规模阈值（D-07 / issue #50）：超限不解析，直接 fail-open + 负缓存。 */
+    private final int maxSqlBytes;
+    private final int maxBooleanTerms;
+    private final int maxParenDepth;
 
     public AuditConfig(boolean enabled,
                        boolean shadow,
@@ -154,6 +173,9 @@ public final class AuditConfig {
         this.configVersion = b.configVersion;
         this.attributionConfig = b.attributionConfig == null ? new AttributionConfig() : b.attributionConfig;
         this.appName = b.appName;
+        this.maxSqlBytes = b.maxSqlBytes;
+        this.maxBooleanTerms = b.maxBooleanTerms;
+        this.maxParenDepth = b.maxParenDepth;
     }
 
     public boolean isEnabled() {
@@ -226,6 +248,21 @@ public final class AuditConfig {
         return appName;
     }
 
+    /** 单条 SQL 的 UTF-8 字节数上限（{@code <= 0} 表示不限；D-07 / issue #50）。 */
+    public int getMaxSqlBytes() {
+        return maxSqlBytes;
+    }
+
+    /** 单条 SQL 的 OR/IN/AND 布尔项数上限（{@code <= 0} 表示不限；D-07 / issue #50）。 */
+    public int getMaxBooleanTerms() {
+        return maxBooleanTerms;
+    }
+
+    /** 单条 SQL 的括号嵌套深度上限（{@code <= 0} 表示不限；D-07 / issue #50）。 */
+    public int getMaxParenDepth() {
+        return maxParenDepth;
+    }
+
     @Override
     public String toString() {
         return "AuditConfig{enabled=" + enabled + ", shadow=" + shadow + ", env=" + env + ", dbType=" + dbType
@@ -235,6 +272,8 @@ public final class AuditConfig {
                 + ", governanceMode=" + governanceMode
                 + ", configVersion=" + configVersion
                 + ", appName=" + appName
+                + ", maxSqlBytes=" + maxSqlBytes + ", maxBooleanTerms=" + maxBooleanTerms
+                + ", maxParenDepth=" + maxParenDepth
                 + ", attribution=" + attributionConfig + '}';
     }
 
@@ -264,6 +303,9 @@ public final class AuditConfig {
         private long configVersion;
         private AttributionConfig attributionConfig;
         private String appName;
+        private int maxSqlBytes = DEFAULT_MAX_SQL_BYTES;
+        private int maxBooleanTerms = DEFAULT_MAX_BOOLEAN_TERMS;
+        private int maxParenDepth = DEFAULT_MAX_PAREN_DEPTH;
 
         public Builder enabled(boolean v) {
             this.enabled = v;
@@ -327,6 +369,21 @@ public final class AuditConfig {
 
         public Builder appName(String v) {
             this.appName = v;
+            return this;
+        }
+
+        public Builder maxSqlBytes(int v) {
+            this.maxSqlBytes = v;
+            return this;
+        }
+
+        public Builder maxBooleanTerms(int v) {
+            this.maxBooleanTerms = v;
+            return this;
+        }
+
+        public Builder maxParenDepth(int v) {
+            this.maxParenDepth = v;
             return this;
         }
 

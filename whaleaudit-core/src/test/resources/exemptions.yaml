@@ -1865,3 +1865,8 @@
   rule: "SQL_INJECTION_JDBC"
   reason: "旁路占用的探针 SQL：拼接项只有循环生成的 int 与常量列名，无外部字符串。必须写字面量而非占位符，因为 EXPLAIN 旁路要把原 SQL 前缀拼成 EXPLAIN 后直接执行，未绑定的 ? 会被判语法错误，测量即失效"
   reviewBy: "2027-11-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStage.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为 SQL 样本(已截断)/失败原因，内部生成，无日志注入面（自 WhaleAuditFilter 迁入的解析失败处置）"
+  reviewBy: "2027-10-20"

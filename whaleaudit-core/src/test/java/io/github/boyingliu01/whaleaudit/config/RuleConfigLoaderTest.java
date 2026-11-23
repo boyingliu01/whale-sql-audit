@@ -47,6 +47,9 @@ class RuleConfigLoaderTest {
         assertThat(cfg.getNegativeCacheMaxEntries()).isEqualTo(1000);
         assertThat(cfg.getNegativeCacheTtlSeconds()).isEqualTo(300);
         assertThat(cfg.getParseFailAction()).isEqualTo(AuditConfig.ParseFailAction.ALLOW);
+        assertThat(cfg.getMaxSqlBytes()).isEqualTo(AuditConfig.DEFAULT_MAX_SQL_BYTES);
+        assertThat(cfg.getMaxBooleanTerms()).isEqualTo(AuditConfig.DEFAULT_MAX_BOOLEAN_TERMS);
+        assertThat(cfg.getMaxParenDepth()).isEqualTo(AuditConfig.DEFAULT_MAX_PAREN_DEPTH);
         assertThat(cfg.getConfigVersion()).isEqualTo(1L);
 
         assertThat(loaded.getRuleConfig("WH001").getLevel()).isEqualTo(ViolationLevel.ERROR);
@@ -60,6 +63,33 @@ class RuleConfigLoaderTest {
         assertThat(loaded.getRuleConfig("WH001").isEnabled()).isTrue();
         // G1 fail-closed：未配置 env 时按 prod 处理，规则级 shadow 被强制为 true
         assertThat(loaded.getRuleConfig("WH001").isShadow()).isTrue();
+    }
+
+    // ---------- D-07：病态 SQL 规模阈值键 ----------
+
+    @Test
+    void oversizeThresholdsParsedFromJdbcParams() {
+        Properties jdbc = new Properties();
+        jdbc.setProperty(RuleConfigLoader.KEY_MAX_SQL_BYTES, "1024");
+        jdbc.setProperty(RuleConfigLoader.KEY_MAX_BOOLEAN_TERMS, "50");
+        jdbc.setProperty(RuleConfigLoader.KEY_MAX_PAREN_DEPTH, "16");
+        AuditConfig cfg = new RuleConfigLoader(NO_CLASSPATH, jdbc).load().getAuditConfig();
+
+        assertThat(cfg.getMaxSqlBytes()).isEqualTo(1024);
+        assertThat(cfg.getMaxBooleanTerms()).isEqualTo(50);
+        assertThat(cfg.getMaxParenDepth()).isEqualTo(16);
+    }
+
+    @Test
+    void oversizeThresholdsRejectNonPositive() {
+        Properties jdbc = new Properties();
+        jdbc.setProperty(RuleConfigLoader.KEY_MAX_BOOLEAN_TERMS, "0");
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+
+        assertThatThrownBy(loader::load)
+                .as("0 不是合法阈值（想关闭必须显式改代码默认，配置侧 fail-fast 防误写）")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(RuleConfigLoader.KEY_MAX_BOOLEAN_TERMS);
     }
 
     // ---------- REQ-003：appName 解析 ----------
