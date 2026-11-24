@@ -47,6 +47,32 @@ public final class SqlComplexityScanner {
     /** {@link #step} 的「OR/AND/IN 项数超限」返回值。 */
     private static final int TERM_OVERFLOW = -2;
 
+    /** UTF-8 单字节编码上限（不含）：{@code c < 0x80} 为一字节。 */
+    private static final char UTF8_ONE_BYTE_MAX = 0x80;
+
+    /** UTF-8 双字节编码上限（不含）：{@code c < 0x800} 为二字节，否则进入三/四字节分支。 */
+    private static final char UTF8_TWO_BYTE_MAX = 0x800;
+
+    /** 结构字符：左/右圆括号与逗号，用于布尔区域记账。 */
+    private static final char OPEN_PAREN = '(';
+    private static final char CLOSE_PAREN = ')';
+    private static final char COMMA = ',';
+
+    /** JDBC 位置参数前缀（PG 的 {@code $1}），与 dollar-quote 起始区分。 */
+    private static final char DOLLAR = '$';
+
+    /** 需要整体跳过的引号族：单引号字符串、双引号/反引号标识符。 */
+    private static final char SINGLE_QUOTE = '\'';
+    private static final char DOUBLE_QUOTE = '"';
+    private static final char BACKTICK = '`';
+
+    /** 终止子句关键字长度：{@code GROUP}/{@code ORDER}/{@code LIMIT}。 */
+    private static final int LEN_GROUP = 5;
+    /** 终止子句关键字长度：{@code UNIONS}/{@code OFFSET}。 */
+    private static final int LEN_UNION_OFFSET = 6;
+    /** 终止子句关键字长度：{@code RETURNING}。 */
+    private static final int LEN_RETURNING = 9;
+
     private SqlComplexityScanner() {
     }
 
@@ -84,9 +110,9 @@ public final class SqlComplexityScanner {
         while (i < sql.length()) {
             char c = sql.charAt(i);
             int width;
-            if (c < 0x80) {
+            if (c < UTF8_ONE_BYTE_MAX) {
                 width = 1;
-            } else if (c < 0x800) {
+            } else if (c < UTF8_TWO_BYTE_MAX) {
                 width = 2;
             } else if (Character.isHighSurrogate(c) && i + 1 < sql.length()
                     && Character.isLowSurrogate(sql.charAt(i + 1))) {
@@ -137,17 +163,17 @@ public final class SqlComplexityScanner {
             return skip;
         }
         char c = sql.charAt(i);
-        if (c == '(') {
+        if (c == OPEN_PAREN) {
             return st.openParen() ? LEXICALLY_UNCERTAIN : i + 1;
         }
-        if (c == ')') {
+        if (c == CLOSE_PAREN) {
             st.closeParen();
             return i + 1;
         }
         if (isWordStart(c)) {
             return stepWord(sql, i, st);
         }
-        if (c == ',' && st.onComma()) {
+        if (c == COMMA && st.onComma()) {
             return TERM_OVERFLOW;
         }
         return i + 1;
@@ -172,10 +198,10 @@ public final class SqlComplexityScanner {
             return skipBlockComment(sql, i);
         }
         char c = sql.charAt(i);
-        if (c == '\'' || c == '"' || c == '`') {
+        if (c == SINGLE_QUOTE || c == DOUBLE_QUOTE || c == BACKTICK) {
             return skipQuoted(sql, i);
         }
-        if (c == '$') {
+        if (c == DOLLAR) {
             int end = skipDollarQuoted(sql, i);
             // 非 dollar-quote 形态（如 JDBC 参数 $1）返回 0：不是片段，按普通字符处理
             return end == 0 ? NOT_A_FRAGMENT : end;
@@ -297,19 +323,29 @@ public final class SqlComplexityScanner {
 
     /** 布尔区域的终止子句（在区域同层出现即退出）。 */
     private static boolean isRegionTerminator(String sql, int wordStart, int len) {
-        if (len == 5) {
-            return wordIs(sql, wordStart, 'G', 'R', 'O', 'U', 'P')
-                    || wordIs(sql, wordStart, 'O', 'R', 'D', 'E', 'R')
-                    || wordIs(sql, wordStart, 'L', 'I', 'M', 'I', 'T');
+        switch (len) {
+            case LEN_GROUP:
+                return isGroupOrderLimit(sql, wordStart);
+            case LEN_UNION_OFFSET:
+                return isUnionOffset(sql, wordStart);
+            case LEN_RETURNING:
+                return wordIs(sql, wordStart, 'R', 'E', 'T', 'U', 'R', 'N', 'I', 'N', 'G');
+            default:
+                return false;
         }
-        if (len == 6) {
-            return wordIs(sql, wordStart, 'U', 'N', 'I', 'O', 'N', 'S')
-                    || wordIs(sql, wordStart, 'O', 'F', 'F', 'S', 'E', 'T');
-        }
-        if (len == 9) {
-            return wordIs(sql, wordStart, 'R', 'E', 'T', 'U', 'R', 'N', 'I', 'N', 'G');
-        }
-        return false;
+    }
+
+    /** 长度 5 的终止子句：{@code GROUP} / {@code ORDER} / {@code LIMIT}。 */
+    private static boolean isGroupOrderLimit(String sql, int wordStart) {
+        return wordIs(sql, wordStart, 'G', 'R', 'O', 'U', 'P')
+                || wordIs(sql, wordStart, 'O', 'R', 'D', 'E', 'R')
+                || wordIs(sql, wordStart, 'L', 'I', 'M', 'I', 'T');
+    }
+
+    /** 长度 6 的终止子句：{@code UNIONS} / {@code OFFSET}（{@code UNIONS} 覆盖 {@code UNION ALL} 的词法）。 */
+    private static boolean isUnionOffset(String sql, int wordStart) {
+        return wordIs(sql, wordStart, 'U', 'N', 'I', 'O', 'N', 'S')
+                || wordIs(sql, wordStart, 'O', 'F', 'F', 'S', 'E', 'T');
     }
 
     private static boolean wordIs(String sql, int from, char... upperChars) {

@@ -7,6 +7,12 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 内部：D-07 预检器的常量提取（无行为变更）
+
+- `SqlComplexityScanner` 把 if 条件里的字符/长度字面量改为具名常量，终止子句判定
+  拆为 `isGroupOrderLimit` / `isUnionOffset`，消解 8 条 PMD `AvoidLiteralsInIfCondition`。
+  判定结果与阈值口径不变，`SqlComplexityScannerTest` 17 例 + `SqlParseStageOversizeTest` 5 例同绿。
+
 ### 安全：病态 SQL 的解析前规模预检（D-07 / issue #50）
 
 - **修复**：字节数 / 布尔项数 / 括号深度在解析前预检（默认 256 KiB / 10,000 / 200 层，
