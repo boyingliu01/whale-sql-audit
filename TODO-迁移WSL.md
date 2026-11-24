@@ -1,8 +1,6 @@
 # TODO — WSL + DSH 迁移交接
 
-> 建档：2026-11-23 ｜ 版本 `0.8.5.0` ｜ 基线提交 `87445d8`（main 已与 `origin/main` 同步；
-> D-07 代码 `d8b1dd2` + 台账 §5 文档 `bb79bc2` + 本清单 `87445d8` 均已提交并推送。
-> 其后另有一笔**未推送**的纯重构：`SqlComplexityScanner` 常量提取，见 §1.1）
+> 建档：2026-11-23 ｜ 版本 `0.8.5.0` ｜ 基线提交 `ef7bc4a`（main 已与 `origin/main` 同步）
 > 用途：Windows + Qoder 开发环境效率偏低，全面迁移到 WSL + DSH。本文件是迁移前的待办清单，
 > 迁移后**第一件事**是核对下面 §1 的交接状态，再按 §2 起的待办继续。
 > **权威源提醒**：缺陷编号以 `docs/nfr/缺陷台账.md` 为单一权威源，本文件不复述细节，只做索引与排序。
@@ -19,14 +17,23 @@
 | 远端 | `origin` = GitHub `boyingliu01/whale-sql-audit`；`rdc` = 内网 gitea（推送需内网凭据） |
 | 过程档案 | `.sprint-state/`、`specification.yaml`、`.worktrees/` 等为 gitignored，**不随仓库迁移**，WSL 侧重建即可 |
 
-### 1.1 未推送的一笔纯重构（迁移时先处理掉）
+### 1.1 G-10 已在本机修复并实测通过（2026-11-24）
 
-`SqlComplexityScanner.java` 提取字符/长度常量、终止子句判定拆为 `isGroupOrderLimit`/`isUnionOffset`，
-消解 8 条 PMD `AvoidLiteralsInIfCondition`。**实测：该文件 PMD 基线 8 条 → 现在 0 条；测试 22 例全绿。**
-CHANGELOG `[Unreleased]` 已补条目（Gate 0 要求生产源码改动须带 VERSION/CHANGELOG 更新）。
+`~/.config/xp-gate/adapters/java.sh` 三处改动（备份 `java.sh.bak.20261124T215532`）：
 
-它卡在 Gate 1（`pmd check -d .` 扫全仓对存量违规返回非零，G-10 已登记，与本次改动无关），
-迁移后按 §3 处理 G-10 即可正常落地；**不要用 `--no-verify` 硬推**。
+1. **`java` 不在 PATH 是真因**：`JAVA_HOME` 是 Windows 反斜杠路径（`C:\Program Files\Java\jdk-21.0.11`），
+   在 Git Bash 里不能直接拼成可执行路径 ⇒ `checkstyle`/`pmd` 包装器 `exec java` 失败 rc=127，
+   Gate 1 把它当作「发现违规」。现经 `cygpath -u` 转换后注入 PATH（仅函数内，不改用户 shell）。
+2. **checkstyle 配置**：`-c /google_checks.xml` 指向文件系统根下不存在的路径；该文件就在
+   `checkstyle-all.jar` 内，改为解压一次后加载。
+3. **扫描范围**：`pmd check -d .` 改为 `java_staged_files`（暂存 Java 文件）。
+   注意 `GATE_CHANGED_FILES` 只在 Gate 5 设置、Gate 1 拿不到，不能用它作判据。
+
+**实测**：真实提交下 `Gate 1: FAIL → PASS`；全仓存量 1005 条、改动文件 0 条。
+台账 G-10 已记本机修复，**上游 `boyingliu01/xp-gate` 仍待同步**（issue #75）。
+
+> 残留：Gate 5 覆盖率若报 `Coverage check FAILED`，先确认 `WHALEAUDIT_GATE_ENV` 已导出（见下方警示）；
+> Gate 6 仍报 G-11 假绿，不阻塞提交。
 
 
 > ⚠️ **跑门禁前必须导出 `WHALEAUDIT_GATE_ENV`**（如 `local-dev`）：`GateEvidenceTest.judgingEnvironmentIsPresent`
@@ -67,20 +74,16 @@ CHANGELOG `[Unreleased]` 已补条目（Gate 0 要求生产源码改动须带 VE
 | 编号 | 问题 | 级别 | issue |
 |---|---|---|---|
 | G-11 | `gate-6-layers.sh` **从未成功读取** `architecture.yaml`，Gate 6 的 PASS 是假绿；层方向实际由 `ArchitectureConstraintTest` + gateext 强制 | P1 | [#74](https://github.com/boyingliu01/whale-sql-audit/issues/74) |
-| G-10 | Gate 1 的 legacy Java 臂在本机恒红：`pmd check -d .` 扫全检出且违规即非零，`checkstyle` 配置路径不存在（迫使真实仓库用 `--no-verify`） | P2 | [#75](https://github.com/boyingliu01/whale-sql-audit/issues/75) |
+| G-10 | Gate 1 的 legacy Java 臂在本机恒红：`pmd check -d .` 扫全检出且违规即非零，`checkstyle` 配置路径不存在（迫使真实仓库用 `--no-verify`）；**已于 2026-11-24 本机修复，见 §1.1** | P2 | [#75](https://github.com/boyingliu01/whale-sql-audit/issues/75) |
 | G-12 | pmd 把「找到违规」当「工具坏了」；docs-only 提交仍进 jscpd/archlint 分支 | P2 | [#75](https://github.com/boyingliu01/whale-sql-audit/issues/75) |
 | G-08 | xp-gate v0.37.3 在本仓库 6 处缺口（崩溃吞退出码、覆盖表 STALE、Gate 4 空跑、crap 不可测、直推 main 跳过 MW/MP） | P2 | [#60](https://github.com/boyingliu01/whale-sql-audit/issues/60) |
 
-- [ ] 迁移到 WSL 后**重测**以上四处：Linux 侧工具可用性与 Windows 不同，
-      G-10/G-12 的部分现象（`java` 不在钩子 PATH、`WindowsApps\bash.exe` 别名）可能不复现。
-- [ ] **G-10 补充实测（2026-11-23，Windows/Qoder）**，可直接缩小修复面：
-      - `checkstyle -c /google_checks.xml .` → rc=127（根目录下无此文件）；
-        但 `google_checks.xml` **就在 `checkstyle-all.jar` 里**，解压后 `-c <解压路径>` 实测 **rc=0**。
-      - 用解压出的配置扫 `whaleaudit-core/src/main/java` 全模块：**12,372 条告警，0 条 ERROR、rc=0**
-        （几乎全是 Google 风格 Javadoc 告警）。即 checkstyle 这臂修好路径后本身会绿，
-        **真正恒红的是 `pmd check -d .`**（全仓存量违规 → 非零退出码）。
-      - 由此：最小修复是让 pmd 只扫「本次暂存/改动的 .java」（与其它 gate 的 `CHANGED_FILES` 同口径），
-        checkstyle 则可连同路径一起修正或暂缓（当前 `command -v checkstyle` 命中时 rc=127 也会贡献 worst）。
+- [x] **G-10 已修（2026-11-24，见 §1.1）**：`java.sh` 的 PATH 注入 + checkstyle 配置路径 + pmd 扫描范围
+      三处已改并实测 `Gate 1 FAIL → PASS`。
+- [ ] **上游同步**：该修复只在本机 `~/.config/xp-gate`，需提给 `boyingliu01/xp-gate`（issue #75）；
+      WSL 侧重装 xp-gate 后要么等上游修复，要么把同样三处改动搬过去。
+- [ ] 迁移到 WSL 后**重测** G-11/G-12：Linux 侧工具可用性与 Windows 不同，
+      G-12 的部分现象（`java` 不在钩子 PATH、`WindowsApps\bash.exe` 别名）可能不复现。
 - [ ] 「多连接池支持」的零重复门禁依赖本项：扩展 `ArchitectureConstraintTest` 支持第三方 import 约束，
       并把 jscpd 从 5% 宽松阈值改成棘轮（当前实测重复率 0.17%）。
 
