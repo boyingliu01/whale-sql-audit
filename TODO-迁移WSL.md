@@ -1,7 +1,8 @@
 # TODO — WSL + DSH 迁移交接
 
-> 建档：2026-11-23 ｜ 版本 `0.8.5.0` ｜ 基线提交 `bb79bc2`（main 已与 `origin/main` 同步；
-> D-07 代码 `d8b1dd2` + 台账 §5 文档 `bb79bc2` 均已提交并推送）
+> 建档：2026-11-23 ｜ 版本 `0.8.5.0` ｜ 基线提交 `87445d8`（main 已与 `origin/main` 同步；
+> D-07 代码 `d8b1dd2` + 台账 §5 文档 `bb79bc2` + 本清单 `87445d8` 均已提交并推送。
+> 其后另有一笔**未推送**的纯重构：`SqlComplexityScanner` 常量提取，见 §1.1）
 > 用途：Windows + Qoder 开发环境效率偏低，全面迁移到 WSL + DSH。本文件是迁移前的待办清单，
 > 迁移后**第一件事**是核对下面 §1 的交接状态，再按 §2 起的待办继续。
 > **权威源提醒**：缺陷编号以 `docs/nfr/缺陷台账.md` 为单一权威源，本文件不复述细节，只做索引与排序。
@@ -17,6 +18,16 @@
 | 分支遗留 | 本地有 `sprint-20261112-52-premerge-backup`（例外机制 sprint 的 premerge 备份），确认无用后可删 |
 | 远端 | `origin` = GitHub `boyingliu01/whale-sql-audit`；`rdc` = 内网 gitea（推送需内网凭据） |
 | 过程档案 | `.sprint-state/`、`specification.yaml`、`.worktrees/` 等为 gitignored，**不随仓库迁移**，WSL 侧重建即可 |
+
+### 1.1 未推送的一笔纯重构（迁移时先处理掉）
+
+`SqlComplexityScanner.java` 提取字符/长度常量、终止子句判定拆为 `isGroupOrderLimit`/`isUnionOffset`，
+消解 8 条 PMD `AvoidLiteralsInIfCondition`。**实测：该文件 PMD 基线 8 条 → 现在 0 条；测试 22 例全绿。**
+CHANGELOG `[Unreleased]` 已补条目（Gate 0 要求生产源码改动须带 VERSION/CHANGELOG 更新）。
+
+它卡在 Gate 1（`pmd check -d .` 扫全仓对存量违规返回非零，G-10 已登记，与本次改动无关），
+迁移后按 §3 处理 G-10 即可正常落地；**不要用 `--no-verify` 硬推**。
+
 
 > ⚠️ **跑门禁前必须导出 `WHALEAUDIT_GATE_ENV`**（如 `local-dev`）：`GateEvidenceTest.judgingEnvironmentIsPresent`
 > 在该变量缺失时 fail-closed 判红，会让全量套件 1838 例里红 1 例、进而 Gate 5 误报「Coverage check FAILED」
@@ -62,6 +73,14 @@
 
 - [ ] 迁移到 WSL 后**重测**以上四处：Linux 侧工具可用性与 Windows 不同，
       G-10/G-12 的部分现象（`java` 不在钩子 PATH、`WindowsApps\bash.exe` 别名）可能不复现。
+- [ ] **G-10 补充实测（2026-11-23，Windows/Qoder）**，可直接缩小修复面：
+      - `checkstyle -c /google_checks.xml .` → rc=127（根目录下无此文件）；
+        但 `google_checks.xml` **就在 `checkstyle-all.jar` 里**，解压后 `-c <解压路径>` 实测 **rc=0**。
+      - 用解压出的配置扫 `whaleaudit-core/src/main/java` 全模块：**12,372 条告警，0 条 ERROR、rc=0**
+        （几乎全是 Google 风格 Javadoc 告警）。即 checkstyle 这臂修好路径后本身会绿，
+        **真正恒红的是 `pmd check -d .`**（全仓存量违规 → 非零退出码）。
+      - 由此：最小修复是让 pmd 只扫「本次暂存/改动的 .java」（与其它 gate 的 `CHANGED_FILES` 同口径），
+        checkstyle 则可连同路径一起修正或暂缓（当前 `command -v checkstyle` 命中时 rc=127 也会贡献 worst）。
 - [ ] 「多连接池支持」的零重复门禁依赖本项：扩展 `ArchitectureConstraintTest` 支持第三方 import 约束，
       并把 jscpd 从 5% 宽松阈值改成棘轮（当前实测重复率 0.17%）。
 
