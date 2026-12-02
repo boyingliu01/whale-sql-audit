@@ -1,0 +1,40 @@
+--- reporter.ts	(original npm package)
++++ reporter.ts	(patched)
+@@ -134,6 +134,23 @@
+   return ['✓ No violations found'];
+ }
+ 
++/**
++ * The NOT ANALYSED notice on its own, without a verdict headline.
++ *
++ * `emptyResultHeadline` couples the two. For an EMPTY result the headline IS the
++ * verdict; for a NON-EMPTY one the same headline contradicts the FAIL line and the
++ * violation count printed above it. #892 only ever needed the notice.
++ */
++function unanalysedNoticeLines(unanalysed: string[]): string[] {
++  if (unanalysed.length === 0) return [];
++  return [
++    '',
++    `⚠️  NOT ANALYSED: ${unanalysed.join(', ')} — an adapter exists (the language ` +
++      'is detected and counted below) but no clean-code rule can read it. These ' +
++      'files were not checked; their absence from the list above is not a pass.',
++  ];
++}
++
+ function formatViolationLines(violation: Violation): string[] {
+   const severityIcon = violation.severity === 'error' ? '✗' : 
+                        violation.severity === 'warning' ? '⚠' : 'ℹ';
+@@ -193,7 +210,12 @@
+   // nothing -- the reader most likely to mistake a partial report for a complete
+   // one was the one told the least. The data was always there
+   // (`summary.unanalysedLanguages`); only the empty branch rendered it.
+-  lines.push(...emptyResultHeadline(result.summary.unanalysedLanguages));
++  // 2026-12-02（本机修）：这一行原样复用了「空结果」的标题函数，于是任何带违规的
++  // 报告末尾都会被追加 `✓ No violations found` —— 上面刚打印 `FAIL / 118 violations`，
++  // 下面紧接着说「没有违规」。同一个屏幕里两句话互相否定，门禁输出的可信度就没了。
++  // 非空分支只应渲染「未分析语言」通知（#892 的初衷），不应再给标题。
++  const unanalysedNotice = unanalysedNoticeLines(result.summary.unanalysedLanguages);
++  if (unanalysedNotice.length > 0) lines.push(...unanalysedNotice);
+ 
+   return lines.join('\n');
+ }

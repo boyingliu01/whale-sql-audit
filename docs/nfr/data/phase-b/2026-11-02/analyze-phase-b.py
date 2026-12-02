@@ -397,54 +397,68 @@ def summarize_artifacts():
     }
 
 
+def _failed_fault_cases(fault):
+    """fault-*.json：逐条场景结果，保留原字段名。"""
+    return [
+        {
+            "id": c["id"],
+            "expected": c["expected"],
+            "passed": c["passed"],
+            "detail": c["detail"],
+        }
+        for c in (fault.get("scenarios") or fault.get("cases", []))
+    ]
+
+
+def _fault_section(fault):
+    if fault is None:
+        return None
+    return {
+        "total": fault["summary"]["total"],
+        "passed": fault["summary"]["passed"],
+        "allPassed": fault["summary"]["allPassed"],
+        "cases": _failed_fault_cases(fault),
+    }
+
+
+def _contract_section(contract):
+    if contract is None:
+        return None
+    return {
+        "total": contract["summary"]["total"],
+        "matched": contract["summary"]["matched"],
+        "parity": contract["summary"]["parity"],
+        "checks": [
+            {
+                "check": c["check"],
+                "same": c["same"],
+                "baseline": c["baseline"],
+                "l2": c["l2"],
+            }
+            for c in contract["checks"]
+        ],
+    }
+
+
+def _lifecycle_section(lifecycle):
+    if lifecycle is None:
+        return None
+    return {
+        "config": lifecycle["config"],
+        "observations": lifecycle["observations"],
+        "invariants": lifecycle["invariants"],
+        "passed": lifecycle["passed"],
+    }
+
+
 def summarize_checks():
     """fail-open 故障矩阵 / JDBC 语义契约 / 资源生命周期 的逐项结果。"""
     out = {}
     for db in DBS:
-        fault = load_json(f"fault-{db}.json")
-        contract = load_json(f"contract-{db}.json")
-        lifecycle = load_json(f"lifecycle-{db}.json")
         out[db] = {
-            "fault": None
-            if fault is None
-            else {
-                "total": fault["summary"]["total"],
-                "passed": fault["summary"]["passed"],
-                "allPassed": fault["summary"]["allPassed"],
-                "cases": [
-                    {
-                        "id": c["id"],
-                        "expected": c["expected"],
-                        "passed": c["passed"],
-                        "detail": c["detail"],
-                    }
-                    for c in (fault.get("scenarios") or fault.get("cases", []))
-                ],
-            },
-            "contract": None
-            if contract is None
-            else {
-                "total": contract["summary"]["total"],
-                "matched": contract["summary"]["matched"],
-                "parity": contract["summary"]["parity"],
-                "checks": [
-                    {
-                        "check": c["check"],
-                        "same": c["same"],
-                        "baseline": c["baseline"],
-                        "l2": c["l2"],
-                    }
-                    for c in contract["checks"]
-                ],
-            },
-            "lifecycle": None
-            if lifecycle is None
-            else {
-                "config": lifecycle["config"],
-                "observations": lifecycle["observations"],
-                "invariants": lifecycle["invariants"],
-                "passed": lifecycle["passed"],
-            },
+            "fault": _fault_section(load_json(f"fault-{db}.json")),
+            "contract": _contract_section(load_json(f"contract-{db}.json")),
+            "lifecycle": _lifecycle_section(load_json(f"lifecycle-{db}.json")),
         }
     return out
 

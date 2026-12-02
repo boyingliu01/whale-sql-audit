@@ -11,9 +11,9 @@
 输出 summary.json 与 summary.md，供报告直接引用。
 """
 
-import hashlib
 import json
 import os
+import sys
 import re
 from datetime import UTC, datetime
 
@@ -30,22 +30,10 @@ MATRIX = {
 SEVERE = ("CRITICAL", "HIGH")
 
 
-def read_json(path):
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
-
-
-def read_text(path):
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
-
-
-def sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(8192), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+# 与同批证据脚本共用 I/O 工具（2026-12-02：消除三份复制的 read_json/read_text/sha256_file）。
+# 用 path 插入 sys.path 而不是相对包导入：这些脚本在测试里是按文件路径加载的。
+sys.path.insert(0, os.path.abspath(os.path.join(ROOT, os.pardir, os.pardir)))
+from nfr_io import read_json, read_text, sha256_file  # noqa: E402
 
 
 def source_binding(env):
@@ -54,27 +42,25 @@ def source_binding(env):
     只有 commit 而没有补丁时，第三方无法判断构建时究竟多了哪些改动，
     同一个 SHA 就只是「某个二进制」的编号，不构成可复现证据。
     """
+    # commit / gitDirty 两个分支都要，先建公共部分再补差异字段，
+    # 避免同一组键在两条 return 里各写一遍（jscpd 实测这里是 24 行克隆）。
+    binding = {"commit": env["commit"], "gitDirty": env["gitDirty"]}
     patch = os.path.join(ROOT, "source-snapshot.patch")
     if os.path.isfile(patch):
-        return {
-            "commit": env["commit"],
-            "gitDirty": env["gitDirty"],
-            "patch": os.path.basename(patch),
-            "patchSha256": sha256_file(patch),
-            "sourceBound": True,
-            "reproducibleScope": (
+        binding.update(
+            patch=os.path.basename(patch),
+            patchSha256=sha256_file(patch),
+            sourceBound=True,
+            reproducibleScope=(
                 "source-patch-applies-to-commit; artifact SHA identifies the exact jar, "
                 "not a bit-for-bit rebuild"
             ),
-        }
-    return {
-        "commit": env["commit"],
-        "gitDirty": env["gitDirty"],
-        "patch": None,
-        "patchSha256": None,
-        "sourceBound": False,
-        "reproducibleScope": "none",
-    }
+        )
+        return binding
+    binding.update(
+        patch=None, patchSha256=None, sourceBound=False, reproducibleScope="none"
+    )
+    return binding
 
 
 def load_matrix():

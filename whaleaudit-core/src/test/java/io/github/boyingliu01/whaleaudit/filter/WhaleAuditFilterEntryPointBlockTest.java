@@ -94,16 +94,8 @@ class WhaleAuditFilterEntryPointBlockTest { // NOPMD UseUtilityClass JUnit æµ‹è¯
         jdbc.setProperty("whale.audit.shadow", "false");
         jdbc.setProperty("whale.audit.dataSourceId", name);
 
-        DruidDataSource ds = new DruidDataSource();
+        DruidDataSource ds = TestDataSources.create(name, jdbc, 1);
         dataSources.add(ds);
-        ds.setUrl(String.format(URL_TMPL, name));
-        ds.setDriverClassName("org.h2.Driver");
-        ds.setUsername("sa");
-        ds.setPassword("");
-        ds.setConnectProperties(jdbc);
-        ds.setFilters("whaleAudit");
-        ds.setInitialSize(1);
-        ds.init();
 
         WhaleAuditFilter filter = null;
         for (com.alibaba.druid.filter.Filter f : ds.getProxyFilters()) {

@@ -34,6 +34,8 @@ public final class Attribution {
 
     /** 截断标记：超长文本被截断时追加，让使用者知道归因不完整。 */
     private static final String TRUNCATION_MARKER = "...";
+    /** hashCode 乘子：奇数质数，JDK String#hashCode 同口径（Effective Java 第 11 条）。 */
+    private static final int HASH_MULTIPLIER = 31;
 
     private final String className;
     private final String methodName;
@@ -161,7 +163,7 @@ public final class Attribution {
     @Override
     public int hashCode() {
         int result = className == null ? 0 : className.hashCode();
-        return 31 * result + (methodName == null ? 0 : methodName.hashCode());
+        return HASH_MULTIPLIER * result + (methodName == null ? 0 : methodName.hashCode());
     }
 
     @Override

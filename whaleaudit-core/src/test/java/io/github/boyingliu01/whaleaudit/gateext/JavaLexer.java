@@ -68,6 +68,17 @@ final class JavaLexer {
         }
     }
 
+    /** 解析一条 import 的产物：声明本身 + 扫描应继续的位置。 */
+    static final class ParsedImport {
+        final ImportDecl decl;
+        final int nextOffset;
+
+        ParsedImport(ImportDecl decl, int nextOffset) {
+            this.decl = decl;
+            this.nextOffset = nextOffset;
+        }
+    }
+
     /**
      * 剥离结果：{@code stripped} 与输入等长，注释/字面量内容替换为空格（换行保留）。
      */
@@ -111,6 +122,41 @@ final class JavaLexer {
     private JavaLexer() {
     }
 
+    /** 两个斜杠且未到行尾。 */
+    private static boolean isLineCommentStart(String source, int i) {
+        return i + 1 < source.length() && source.charAt(i + 1) == '/';
+    }
+
+    /** 斜杠星号。 */
+    private static boolean isBlockCommentStart(String source, int i) {
+        return i + 1 < source.length() && source.charAt(i + 1) == '*';
+    }
+
+    /** 把行注释逐字符抹成空格（保留行尾），返回行尾偏移。 */
+    private static int blankLineComment(String source, char[] out, int start) {
+        int n = source.length();
+        int j = start;
+        while (j < n && source.charAt(j) != '\n' && source.charAt(j) != '\r') {
+            out[j] = ' ';
+            j++;
+        }
+        return j;
+    }
+
+    /** 把块注释抹成空格（保留换行），返回 {@code *}{@code /} 之后的偏移。 */
+    private static int blankBlockComment(String source, char[] out, int start) {
+        int end = source.indexOf("*/", start + 2);
+        if (end < 0) {
+            throw new LexException(start, source, "未闭合块注释");
+        }
+        for (int j = start; j < end + 2; j++) {
+            if (out[j] != '\n' && out[j] != '\r') {
+                out[j] = ' ';
+            }
+        }
+        return end + 2;
+    }
+
     static Stripped scan(String source) {
         if (source == null) {
             throw new LexException(0, "", "源码为 null（fail-closed）");
@@ -124,24 +170,10 @@ final class JavaLexer {
         int i = origin;
         while (i < n) {
             char c = source.charAt(i);
-            if (c == '/' && i + 1 < n && source.charAt(i + 1) == '/') {
-                int j = i;
-                while (j < n && source.charAt(j) != '\n' && source.charAt(j) != '\r') {
-                    out[j] = ' ';
-                    j++;
-                }
-                i = j;
-            } else if (c == '/' && i + 1 < n && source.charAt(i + 1) == '*') {
-                int end = source.indexOf("*/", i + 2);
-                if (end < 0) {
-                    throw new LexException(i, source, "未闭合块注释");
-                }
-                for (int j = i; j < end + 2; j++) {
-                    if (out[j] != '\n' && out[j] != '\r') {
-                        out[j] = ' ';
-                    }
-                }
-                i = end + 2;
+            if (c == '/' && isLineCommentStart(source, i)) {
+                i = blankLineComment(source, out, i);
+            } else if (c == '/' && isBlockCommentStart(source, i)) {
+                i = blankBlockComment(source, out, i);
             } else if (c == '"' && ExactSearch.startsWith(source, "\"\"\"", i)) {
                 i = skipTextBlock(source, out, i);
             } else if (c == '"') {
@@ -153,6 +185,16 @@ final class JavaLexer {
             }
         }
         String stripped = new String(out);
+        List<Name> names = collectNames(stripped, origin, n);
+        return new Stripped(source, stripped, origin, names, parseImports(stripped, n));
+    }
+
+    /**
+     * 从已抹除注释/字面量的文本里收集限定名（含点号的标识符序列）。
+     *
+     * <p>数字常量整体跳过，避免把 {@code 1.5} 之类的点号当成包分隔符。</p>
+     */
+    private static List<Name> collectNames(String stripped, int origin, int n) {
         List<Name> names = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         int k = origin;
@@ -166,15 +208,22 @@ final class JavaLexer {
                     names.add(new Name(text, s, k));
                 }
             } else if (Character.isDigit(c)) {
-                while (k < n && (Character.isLetterOrDigit(stripped.charAt(k)) || stripped.charAt(k) == '.'
-                        || stripped.charAt(k) == '_')) {
-                    k++;
-                }
+                k = skipNumericLiteral(stripped, k, n);
             } else {
                 k++;
             }
         }
-        return new Stripped(source, stripped, origin, names, parseImports(stripped, n));
+        return names;
+    }
+
+    /** 跳过一个数字字面量（字母/数字/点/下划线连续段）。 */
+    private static int skipNumericLiteral(String s, int start, int n) {
+        int k = start;
+        while (k < n && (Character.isLetterOrDigit(s.charAt(k)) || s.charAt(k) == '.'
+                || s.charAt(k) == '_')) {
+            k++;
+        }
+        return k;
     }
 
     /** 从标识符起点连续读取 {@code ident(.ident)*}；遇到 {@code ..} 或尾随点即停在该点之前。 */
@@ -192,6 +241,28 @@ final class JavaLexer {
         }
     }
 
+    /** 把 {@code out} 的 {@code [from, to)} 区间抹成空格（不碰换行）。 */
+    private static void blankRange(char[] out, int from, int to) {
+        int stop = Math.min(out.length, to);
+        for (int j = from; j < stop; j++) {
+            blankChar(out, j);
+        }
+    }
+
+    /** 抹掉单个字符，换行保留。 */
+    private static void blankChar(char[] out, int i) {
+        if (out[i] != '\n' && out[i] != '\r') {
+            out[i] = ' ';
+        }
+    }
+
+    /** 抹掉反斜杠转义的两个字符（跨行时保留换行），返回新偏移。 */
+    private static int blankEscape(String source, char[] out, int start, int n) {
+        int stop = Math.min(n, start + 2);
+        blankRange(out, start, stop);
+        return stop;
+    }
+
     private static int skipTextBlock(String source, char[] out, int start) {
         int n = source.length();
         for (int j = start; j < start + 3; j++) {
@@ -199,25 +270,14 @@ final class JavaLexer {
         }
         int i = start + 3;
         while (i < n) {
-            if (source.charAt(i) == '\\') {
-                int j = i;
-                int stop = Math.min(n, i + 2);
-                while (j < stop) {
-                    if (out[j] != '\n' && out[j] != '\r') {
-                        out[j] = ' ';
-                    }
-                    j++;
-                }
-                i = j;
+            char c = source.charAt(i);
+            if (c == '\\') {
+                i = blankEscape(source, out, i, n);
             } else if (ExactSearch.startsWith(source, "\"\"\"", i)) {
-                for (int j = i; j < i + 3; j++) {
-                    out[j] = ' ';
-                }
+                blankRange(out, i, i + 3);
                 return i + 3;
             } else {
-                if (out[i] != '\n' && out[i] != '\r') {
-                    out[i] = ' ';
-                }
+                blankChar(out, i);
                 i++;
             }
         }
@@ -295,53 +355,83 @@ final class JavaLexer {
         List<ImportDecl> imports = new ArrayList<>();
         int i = 0;
         while (i < n) {
-            if (Character.isJavaIdentifierStart(stripped.charAt(i))
-                    && (i == 0 || !Character.isJavaIdentifierPart(stripped.charAt(i - 1)) && stripped.charAt(i - 1) != '.')) {
-                int s = i;
-                while (i < n && Character.isJavaIdentifierPart(stripped.charAt(i))) {
-                    i++;
-                }
-                if (!"import".equals(stripped.substring(s, i))) {
-                    continue;
-                }
-                int p = i;
-                while (p < n && Character.isWhitespace(stripped.charAt(p))) {
-                    p++;
-                }
-                boolean isStatic = false;
-                if (stripped.startsWith("static", p)
-                        && (p + 6 >= n || !Character.isJavaIdentifierPart(stripped.charAt(p + 6)))) {
-                    isStatic = true;
-                    p += 6;
-                    while (p < n && Character.isWhitespace(stripped.charAt(p))) {
-                        p++;
-                    }
-                }
-                int q = p;
-                while (q < n && (Character.isJavaIdentifierPart(stripped.charAt(q)) || stripped.charAt(q) == '.')) {
-                    q++;
-                }
-                boolean wildcard = q > p && stripped.charAt(q - 1) == '.' && q < n && stripped.charAt(q) == '*';
-                if (wildcard) {
-                    q++;
-                }
-                while (q > p && stripped.charAt(q - 1) == '.') {
-                    q--;
-                }
-                String name = stripped.substring(p, q);
-                String target = wildcard && name.endsWith(".*")
-                        ? name.substring(0, name.length() - 2) : name;
-                if (target.isEmpty()) {
-                    throw new LexException(s, stripped, "import 声明缺少目标");
-                }
-                int semi = stripped.indexOf(';', q);
-                imports.add(new ImportDecl(isStatic, wildcard, target, s, semi < 0 ? n : semi + 1));
-                i = q;
-            } else {
+            if (!isIdentifierStartAt(stripped, i)) {
                 i++;
+                continue;
+            }
+            int s = i;
+            i = skipIdentifier(stripped, i, n);
+            if ("import".equals(stripped.substring(s, i))) {
+                ParsedImport parsed = readImportDecl(stripped, n, s, i);
+                imports.add(parsed.decl);
+                i = parsed.nextOffset;
             }
         }
         return imports;
+    }
+
+    /** 该位置是标识符起点，且前面不是标识符字符或点号（否则就是限定名的一部分）。 */
+    private static boolean isIdentifierStartAt(String s, int i) {
+        if (!Character.isJavaIdentifierStart(s.charAt(i))) {
+            return false;
+        }
+        if (i == 0) {
+            return true;
+        }
+        char prev = s.charAt(i - 1);
+        return !Character.isJavaIdentifierPart(prev) && prev != '.';
+    }
+
+    /** 跳过一个标识符，返回其后的偏移。 */
+    private static int skipIdentifier(String s, int start, int n) {
+        int k = start;
+        while (k < n && Character.isJavaIdentifierPart(s.charAt(k))) {
+            k++;
+        }
+        return k;
+    }
+
+    /** 跳过空白。 */
+    private static int skipWhitespace(String s, int start, int n) {
+        int k = start;
+        while (k < n && Character.isWhitespace(s.charAt(k))) {
+            k++;
+        }
+        return k;
+    }
+
+    /**
+     * 解析 {@code import} 之后的部分，返回一条声明；目标为空时 fail-closed。
+     *
+     * <p>调用方已确认 {@code [s, p)} 是关键字 {@code import}。</p>
+     */
+    private static ParsedImport readImportDecl(String s, int n, int keywordStart, int afterKeyword) {
+        int p = skipWhitespace(s, afterKeyword, n);
+        boolean isStatic = false;
+        if (s.startsWith("static", p)
+                && (p + 6 >= n || !Character.isJavaIdentifierPart(s.charAt(p + 6)))) {
+            isStatic = true;
+            p = skipWhitespace(s, p + 6, n);
+        }
+        int q = p;
+        while (q < n && (Character.isJavaIdentifierPart(s.charAt(q)) || s.charAt(q) == '.')) {
+            q++;
+        }
+        boolean wildcard = q > p && s.charAt(q - 1) == '.' && q < n && s.charAt(q) == '*';
+        if (wildcard) {
+            q++;
+        }
+        while (q > p && s.charAt(q - 1) == '.') {
+            q--;
+        }
+        String name = s.substring(p, q);
+        String target = wildcard && name.endsWith(".*") ? name.substring(0, name.length() - 2) : name;
+        if (target.isEmpty()) {
+            throw new LexException(keywordStart, s, "import 声明缺少目标");
+        }
+        int semi = s.indexOf(';', q);
+        ImportDecl decl = new ImportDecl(isStatic, wildcard, target, keywordStart, semi < 0 ? n : semi + 1);
+        return new ParsedImport(decl, q);
     }
 
     /** 位置证据：BOM 剥离后按 {@code \n} 切行；列 = 行内 UTF-16 code unit 数 + 1（每行独立从 1 起）。 */

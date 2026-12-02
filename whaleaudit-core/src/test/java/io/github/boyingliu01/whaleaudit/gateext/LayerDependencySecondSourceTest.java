@@ -566,19 +566,26 @@ class LayerDependencySecondSourceTest {
                 Path dir = Paths.get(System.getProperty("user.dir")).resolve("target").resolve("gate-evidence");
                 Files.createDirectories(dir);
                 Path file = dir.resolve(name);
-                List<String> all = new ArrayList<>();
-                if (Files.isRegularFile(file)) {
-                    for (String l : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                        if (!l.startsWith(prefix + " ")) {
-                            all.add(l);
-                        }
-                    }
-                }
+                List<String> all = keepOtherLines(file, prefix);
                 all.addAll(lines);
                 Files.write(file, all, StandardCharsets.UTF_8);
             } catch (Exception e) {
                 throw new AssertionError("证据日志写入失败（fail-closed）: " + e.getMessage(), e);
             }
+        }
+
+        /** 读出旧日志里不以 {@code prefix} 开头的行（同一前缀的多行会被本次写入替换）。 */
+        private static List<String> keepOtherLines(Path file, String prefix) throws IOException {
+            List<String> kept = new ArrayList<>();
+            if (!Files.isRegularFile(file)) {
+                return kept;
+            }
+            for (String l : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                if (!l.startsWith(prefix + " ")) {
+                    kept.add(l);
+                }
+            }
+            return kept;
         }
     }
 }

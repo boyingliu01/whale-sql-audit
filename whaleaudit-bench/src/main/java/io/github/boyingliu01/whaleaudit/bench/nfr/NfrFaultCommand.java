@@ -26,6 +26,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  */
 final class NfrFaultCommand {
 
+    /** 队列饱和压测的请求数。 */
+    private static final int QUEUE_ATTEMPTS = 300;
+
     private NfrFaultCommand() {
     }
 
@@ -121,6 +124,33 @@ final class NfrFaultCommand {
     // 配置/反射失败）都要落成 FAIL 记录，而不是让整批 16 条中断在这一条上。
     @SuppressFBWarnings(value = "REC_CATCH_EXCEPTION",
             justification = "故障注入用例：异常即结果，捕获 Exception 才能把失败记成一条 FAIL")
+    /** 连续打远程 EXPLAIN 队列，返回业务失败次数（队列满不应影响业务）。 */
+    private static int hammerQueue(NfrDb db, int attempts) throws SQLException {
+        int failures = 0;
+        try (Connection c = db.dataSource().getConnection();
+             PreparedStatement ps = c.prepareStatement("SELECT id FROM nfr_fault WHERE id = ?")) {
+            for (int i = 0; i < attempts; i++) {
+                ps.setLong(1, 1L + (i % 2));
+                if (!oneQuerySucceeds(ps)) {
+                    failures++;
+                }
+            }
+        }
+        return failures;
+    }
+
+    /** 执行一次查询并读掉一行；失败返回 false（由调用方计数）。 */
+    private static boolean oneQuerySucceeds(PreparedStatement ps) {
+        try (ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) {
+                rs.getLong(1);
+            }
+            return true;
+        } catch (SQLException e) {
+            return false;
+        }
+    }
+
     private static Result explainQueueLoad(NfrOptions options) {
         NfrDb db = null;
         try {
@@ -131,23 +161,9 @@ final class NfrFaultCommand {
             db = NfrDb.open(options, NfrDb.Mode.L2, extra);
             db.ensureFaultTable();
             NfrDb.AuditSnapshot before = db.auditSnapshot();
-            int attempts = 300;
-            int failures = 0;
+            int attempts = QUEUE_ATTEMPTS;
             long elapsedStart = System.nanoTime();
-            try (Connection c = db.dataSource().getConnection();
-                 PreparedStatement ps = c.prepareStatement(
-                         "SELECT id FROM nfr_fault WHERE id = ?")) {
-                for (int i = 0; i < attempts; i++) {
-                    ps.setLong(1, 1L + (i % 2));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            rs.getLong(1);
-                        }
-                    } catch (SQLException e) {
-                        failures++;
-                    }
-                }
-            }
+            int failures = hammerQueue(db, attempts);
             long elapsedMicros = (System.nanoTime() - elapsedStart) / 1000L;
             NfrDb.AuditSnapshot after = db.auditSnapshot();
             long blocked = delta(after.blocked, before.blocked);

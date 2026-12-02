@@ -29,6 +29,82 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  */
 final class NfrBenchCommand {
 
+    /**
+     * 一轮负载的全部参数。
+     *
+     * <p>2026-12-02：原先 work() 收 8 个位置参数（db, worker, threads, rate, seconds,
+     * seed, rows, stats），调用处只能靠顺序对齐，改一个参数就得改所有调用点。
+     * 收成一个对象后，work 只剩 (db, worker, load, stats)。
+     */
+    /** 一次测量阶段的全部产物，供报告与退出判定共用。 */
+    static final class Sampling {
+        final NfrStats overall;
+        final NfrStats[] perOp;
+        final NfrDb.AuditSnapshot before;
+        final NfrDb.AuditSnapshot after;
+        final NfrDb.PoolSnapshot pool;
+        final long cpuDelta;
+
+        Sampling(NfrStats overall, NfrStats[] perOp, NfrDb.AuditSnapshot before,
+                 NfrDb.AuditSnapshot after, NfrDb.PoolSnapshot pool, long cpuDelta) {
+            this.overall = overall;
+            this.perOp = perOp;
+            this.before = before;
+            this.after = after;
+            this.pool = pool;
+            this.cpuDelta = cpuDelta;
+        }
+    }
+
+    /** 本轮的运行参数（从 NfrOptions 解析一次，避免在 run 里反复读键）。 */
+    static final class Config {
+        final int rows;
+        final int threads;
+        final double rate;
+        final int warmupSeconds;
+        final int durationSeconds;
+        final long seed;
+        final long rttMillis;
+
+        private Config(int rows, int threads, double rate, int warmupSeconds,
+                       int durationSeconds, long seed, long rttMillis) {
+            this.rows = rows;
+            this.threads = threads;
+            this.rate = rate;
+            this.warmupSeconds = warmupSeconds;
+            this.durationSeconds = durationSeconds;
+            this.seed = seed;
+            this.rttMillis = rttMillis;
+        }
+
+        static Config from(NfrOptions options) {
+            return new Config(
+                    options.getInt("rows", NfrDb.DEFAULT_ROWS),
+                    options.getInt("threads", 8),
+                    options.getDouble("rate", 200.0),
+                    options.getInt("warmup", 60),
+                    options.getInt("duration", 30),
+                    options.getLong("seed", 20261102L),
+                    options.getLong("rtt-ms", 0L));
+        }
+    }
+
+    static final class Load {
+        final int threads;
+        final double rate;
+        final int seconds;
+        final long seed;
+        final int rows;
+
+        Load(int threads, double rate, int seconds, long seed, int rows) {
+            this.threads = threads;
+            this.rate = rate;
+            this.seconds = seconds;
+            this.seed = seed;
+            this.rows = rows;
+        }
+    }
+
     private static final long LATE_THRESHOLD_NANOS = 1_000_000L;
     /**
      * 最后 200µs 自旋：Linux 的 parkNanos 精度足够，自旋只负责抹掉最后一点调度抖动；
@@ -42,80 +118,27 @@ final class NfrBenchCommand {
     static int run(String[] args) throws Exception {
         NfrOptions options = NfrOptions.parse(args, 1);
         NfrDb.Mode mode = parseMode(options.get("mode", "baseline"));
-        int rows = options.getInt("rows", NfrDb.DEFAULT_ROWS);
-        int threads = options.getInt("threads", 8);
-        double rate = options.getDouble("rate", 200.0);
-        int warmupSeconds = options.getInt("warmup", 60);
-        int durationSeconds = options.getInt("duration", 30);
-        long seed = options.getLong("seed", 20261102L);
-        long rttMillis = options.getLong("rtt-ms", 0L);
-        // 默认按「每次调用新建 PreparedStatement」的最坏形态测量：Druid 的
-        // poolPreparedStatements 缓存命中会跳过 Filter 链，审计成本被摊薄到接近 0。
-        if (!options.has("pool-ps")) {
-            options.override("pool-ps", "false");
-        }
+        Config cfg = Config.from(options);
+        applyWorstCaseDefaults(options);
 
         NfrProxy proxy = null;
         NfrDb db = null;
         try {
-            if (rttMillis > 0) {
-                proxy = NfrProxy.start(options.get("host", NfrOptions.LOOPBACK),
-                        options.getInt("port", "mysql".equals(options.require("db")) ? 3308 : 5438),
-                        rttMillis);
-                options.override("host", NfrOptions.LOOPBACK);
-                options.override("port", String.valueOf(proxy.port()));
-            }
+            proxy = startProxyIfNeeded(options, cfg);
             db = NfrDb.open(options, mode);
-            db.ensureSchema(rows, options.has("reset"));
+            db.ensureSchema(cfg.rows, options.has("reset"));
 
             // 预热既让 JIT/连接池稳定，也让审计缓存进入稳态；不计入结果。
-            runPhase(db, threads, rate, warmupSeconds, seed, rows, null);
+            runPhase(db, new Load(cfg.threads, cfg.rate, cfg.warmupSeconds, cfg.seed, cfg.rows), null);
 
-            NfrDb.AuditSnapshot before = db.auditSnapshot();
-            NfrStats[] perOp = new NfrStats[NfrWorkload.size()];
-            for (int i = 0; i < perOp.length; i++) {
-                perOp[i] = new NfrStats();
-                perOp[i].start();
-            }
-            NfrStats overall = new NfrStats();
-            overall.start();
-            long cpuStart = processCpuNanos();
-            runPhase(db, threads, rate, durationSeconds, seed + 1L, rows,
-                    new PhaseStats(overall, perOp));
-            long cpuDelta = processCpuNanos() - cpuStart;
-            NfrDb.AuditSnapshot after = db.auditSnapshot();
-            NfrDb.PoolSnapshot pool = db.poolSnapshot();
+            Sampling sampling = measure(db, cfg);
+            NfrStats[] perOp = sampling.perOp;
+            NfrStats overall = sampling.overall;
 
-            NfrJson json = new NfrJson().beginObject()
-                    .field("kind", "l2-ab")
-                    .field("mode", mode.name().toLowerCase())
-                    .raw("env", NfrEnv.fingerprint(options, db.databaseVersion()).toString())
-                    .objectStart("config")
-                    .field("threads", threads)
-                    .field("rateOpsPerSec", rate)
-                    .field("warmupSeconds", warmupSeconds)
-                    .field("durationSeconds", durationSeconds)
-                    .field("rows", rows)
-                    .field("seed", seed)
-                    .field("injectedRttMs", rttMillis)
-                    .field("poolMax", db.maxActive())
-                    .field("poolInitial", Math.min(options.getInt("pool-initial", threads), db.maxActive()))
-                    .field("poolWaitMs", options.getLong("pool-wait-ms", 10000L))
-                    .endObject()
-                    .raw("result", overall.toJson().toString())
-                    .objectStart("ops");
-            for (int i = 0; i < perOp.length; i++) {
-                json.raw(NfrWorkload.NAMES[i], perOp[i].toJson().toString());
-            }
-            json.endObject();
-            json.raw("audit", auditJson(before, after, overall, mode).toString());
-            json.raw("pool", poolJson(pool).toString());
-            json.raw("cpu", cpuJson(cpuDelta, overall).toString());
-            json.endObject();
-
+            NfrJson json = buildReport(options, cfg, mode, db, sampling);
             write(options, json.toString());
             NfrConsole.print(json.toString());
-            return exitCode(overall, before, after, mode, pool);
+            return exitCode(overall, sampling.before, sampling.after, mode, sampling.pool);
         } finally {
             if (db != null) {
                 db.close();
@@ -126,8 +149,84 @@ final class NfrBenchCommand {
         }
     }
 
-    private static void runPhase(NfrDb db, int threads, double rate, int seconds,
-                                 long seed, int rows, PhaseStats stats) throws InterruptedException {
+    /** 测量阶段：预热后的正式一轮，记录审计快照、池快照与 CPU 增量。 */
+    private static Sampling measure(NfrDb db, Config cfg) throws InterruptedException {
+        NfrDb.AuditSnapshot before = db.auditSnapshot();
+        NfrStats[] perOp = newStats(NfrWorkload.size());
+        NfrStats overall = new NfrStats();
+        overall.start();
+        long cpuStart = processCpuNanos();
+        runPhase(db, new Load(cfg.threads, cfg.rate, cfg.durationSeconds, cfg.seed + 1L, cfg.rows),
+                new PhaseStats(overall, perOp));
+        long cpuDelta = processCpuNanos() - cpuStart;
+        return new Sampling(overall, perOp, before, db.auditSnapshot(), db.poolSnapshot(), cpuDelta);
+    }
+
+    /** 默认按「每次调用新建 PreparedStatement」的最坏形态测量：缓存命中会跳过 Filter 链。 */
+    private static void applyWorstCaseDefaults(NfrOptions options) {
+        if (!options.has("pool-ps")) {
+            options.override("pool-ps", "false");
+        }
+    }
+
+    /** 有 rtt-ms 时插一层延迟代理，并把 host/port 指过去。 */
+    private static NfrProxy startProxyIfNeeded(NfrOptions options, Config cfg) throws IOException {
+        if (cfg.rttMillis <= 0) {
+            return null;
+        }
+        NfrProxy proxy = NfrProxy.start(options.get("host", NfrOptions.LOOPBACK),
+                options.getInt("port", "mysql".equals(options.require("db")) ? 3308 : 5438),
+                cfg.rttMillis);
+        options.override("host", NfrOptions.LOOPBACK);
+        options.override("port", String.valueOf(proxy.port()));
+        return proxy;
+    }
+
+    /** 建好并启动每操作统计桶。 */
+    private static NfrStats[] newStats(int size) {
+        NfrStats[] perOp = new NfrStats[size];
+        for (int i = 0; i < perOp.length; i++) {
+            perOp[i] = new NfrStats();
+            perOp[i].start();
+        }
+        return perOp;
+    }
+
+    /** 证据 JSON：字段与历史归档逐字一致。 */
+    private static NfrJson buildReport(NfrOptions options, Config cfg, NfrDb.Mode mode, NfrDb db,
+                                       Sampling sampling) {
+        NfrJson json = new NfrJson().beginObject()
+                .field("kind", "l2-ab")
+                .field("mode", mode.name().toLowerCase())
+                .raw("env", NfrEnv.fingerprint(options, db.databaseVersion()).toString())
+                .objectStart("config")
+                .field("threads", cfg.threads)
+                .field("rateOpsPerSec", cfg.rate)
+                .field("warmupSeconds", cfg.warmupSeconds)
+                .field("durationSeconds", cfg.durationSeconds)
+                .field("rows", cfg.rows)
+                .field("seed", cfg.seed)
+                .field("injectedRttMs", cfg.rttMillis)
+                .field("poolMax", db.maxActive())
+                .field("poolInitial", Math.min(options.getInt("pool-initial", cfg.threads), db.maxActive()))
+                .field("poolWaitMs", options.getLong("pool-wait-ms", 10000L))
+                .endObject()
+                .raw("result", sampling.overall.toJson().toString())
+                .objectStart("ops");
+        for (int i = 0; i < sampling.perOp.length; i++) {
+            json.raw(NfrWorkload.NAMES[i], sampling.perOp[i].toJson().toString());
+        }
+        json.endObject();
+        json.raw("audit", auditJson(sampling.before, sampling.after, sampling.overall, mode).toString());
+        json.raw("pool", poolJson(sampling.pool).toString());
+        json.raw("cpu", cpuJson(sampling.cpuDelta, sampling.overall).toString());
+        json.endObject();
+        return json;
+    }
+
+    private static void runPhase(NfrDb db, Load load, PhaseStats stats) throws InterruptedException {
+        final int threads = load.threads;
+        final int seconds = load.seconds;
         if (seconds <= 0) {
             return;
         }
@@ -139,7 +238,7 @@ final class NfrBenchCommand {
             Thread thread = new Thread(() -> {
                 try {
                     start.await();
-                    work(db, worker, threads, rate, seconds, seed, rows, stats);
+                    work(db, worker, load, stats);
                 } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 工作线程异常必须回传主线程，否则会静默少一条并发
                     workerError.compareAndSet(null, t);
                 } finally {
@@ -159,8 +258,12 @@ final class NfrBenchCommand {
     // 固定 seed 的 Random：同一 seed 下每轮取到的语句序列逐字节相同，A/B 才可归因于
     // 组件而不是负载漂移；这里要的是可复现，不是密码学随机。
     @SuppressFBWarnings(value = "PREDICTABLE_RANDOM", justification = "负载序列需可复现，seed 由 --seed 显式给定")
-    private static void work(NfrDb db, int worker, int threads, double rate, int seconds,
-                             long seed, int rows, PhaseStats stats) throws SQLException {
+    private static void work(NfrDb db, int worker, Load load, PhaseStats stats) throws SQLException {
+        final int threads = load.threads;
+        final double rate = load.rate;
+        final int seconds = load.seconds;
+        final long seed = load.seed;
+        final int rows = load.rows;
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
         double intervalNanos = rate > 0 ? 1_000_000_000.0 * threads / rate : 0.0;
         Random random = new Random(seed + worker);
@@ -170,37 +273,51 @@ final class NfrBenchCommand {
             int iteration = 0;
             boolean paced = intervalNanos > 0;
             while (System.nanoTime() < deadline) {
-                long intended;
+                long intended = awaitTurn(paced, next, intervalNanos);
                 if (paced) {
-                    long wait = next - System.nanoTime();
-                    if (wait > SPIN_THRESHOLD_NANOS) {
-                        LockSupport.parkNanos(wait - SPIN_THRESHOLD_NANOS);
-                    }
-                    while (System.nanoTime() < next) {
-                        Thread.yield();
-                    }
-                    intended = next;
                     next += (long) intervalNanos;
-                } else {
-                    // 不设速率时按闭环饱和跑：没有「应到时刻」，延迟从真实发起处计，
-                    // 否则 intended 停在起点会让 p99 等于整个测量窗口。
-                    intended = System.nanoTime();
                 }
                 int op = (iteration + worker) % NfrWorkload.size();
                 boolean late = paced && System.nanoTime() - intended > LATE_THRESHOLD_NANOS;
-                try {
-                    execute(statement, NfrWorkload.render(op, rows, random), op);
-                    if (stats != null) {
-                        long latency = System.nanoTime() - intended;
-                        stats.overall.record(latency, late);
-                        stats.perOp[op].record(latency, late);
-                    }
-                } catch (SQLException e) {
-                    if (stats != null) {
-                        stats.overall.recordFailure();
-                    }
-                }
+                runOnce(statement, op, rows, random, intended, late, stats);
                 iteration++;
+            }
+        }
+    }
+
+    /**
+     * 等到本轮该发的时刻，返回「应到时刻」用于算延迟。
+     *
+     * <p>不设速率时按闭环饱和跑：没有应到时刻，延迟从真实发起处计，
+     * 否则 intended 停在起点会让 p99 等于整个测量窗口。</p>
+     */
+    private static long awaitTurn(boolean paced, long next, double intervalNanos) {
+        if (!paced) {
+            return System.nanoTime();
+        }
+        long wait = next - System.nanoTime();
+        if (wait > SPIN_THRESHOLD_NANOS) {
+            LockSupport.parkNanos(wait - SPIN_THRESHOLD_NANOS);
+        }
+        while (System.nanoTime() < next) {
+            Thread.yield();
+        }
+        return next;
+    }
+
+    /** 执行一次压测语句并记账；单次失败只记失败数，不中断本轮。 */
+    private static void runOnce(Statement statement, int op, int rows, Random random,
+                                long intended, boolean late, PhaseStats stats) {
+        try {
+            execute(statement, NfrWorkload.render(op, rows, random), op);
+            if (stats != null) {
+                long latency = System.nanoTime() - intended;
+                stats.overall.record(latency, late);
+                stats.perOp[op].record(latency, late);
+            }
+        } catch (SQLException e) {
+            if (stats != null) {
+                stats.overall.recordFailure();
             }
         }
     }

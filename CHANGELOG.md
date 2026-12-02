@@ -7,6 +7,24 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 质量治理：xp-gate 门禁可信度修复与静态发现清零（无行为变更）
+
+- **门禁修复（可复现）**：新增 `docs/xp-gate-fixes/` 与 `scripts/apply-xp-gate-fixes.sh`，
+  把 11 个上游门禁缺陷固化为补丁集（G-11/#74 Gate 6 不认 Java、G-12/#75 Gate 1 引擎缺失、
+  Gate 13 不认 Maven 布局、Gate 4 结论行自相矛盾与 Python 未覆盖等），
+  支持 `--check` / 应用 / `--revert`，覆盖安装后可一键恢复。
+- **静态发现清零**（Gate 4）：`whaleaudit-core` 主源码 0 违规；`whaleaudit-bench`、`e2e-verify`、
+  `scripts/` 结构性问题全部消除。剩余 7 条为测试文件级重复率（全仓 1.64%，门禁阈值 5%）。
+- **行为变更（SPI，向后兼容）**：`PlanDiagnosticsMetricsSink` 的 12 个回调拆为
+  `PlanSkipReasonSink` / `PlanConfigDiagnosticsSink` / `PlanOutcomeSink` 三个分片，
+  聚合接口保持不变——实现方与调用点无需改动，方法签名与 JMX 属性名不变。
+- **重构（无行为变更）**：`VerifyMain` 1352→1145 行，拆出 `JmxReport` / `VerifyConfig` /
+  `VerifyDataSource`；`MySqlReportBaseline` 拆出 `ReportText` / `ReportFiles`；
+  多个 bench 命令引入参数对象；`JavaLexer` 等门禁辅助代码拆分长函数与深层嵌套。
+- **证据脚本去重**：`analyze-phase-c.py` 与 `analyze-concurrency.py` 的 I/O 工具抽到
+  `docs/nfr/data/nfr_io.py`，Python 重复率 7.07% → 5.00%，20 例可复现性测试同绿。
+
+
 ### 内部：D-07 预检器的常量提取（无行为变更）
 
 - `SqlComplexityScanner` 把 if 条件里的字符/长度字面量改为具名常量，终止子句判定

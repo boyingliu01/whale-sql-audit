@@ -69,6 +69,12 @@ final class PgPlanJsonParser {
 
     /** 代理对（一个码点）的 UTF-8 字节数。 */
     private static final int SURROGATE_PAIR_UTF8_BYTES = 4;
+    /** UTF-8 编码字节数：1 字节上限 / 2 字节上限（RFC 3629 的码点区间边界）。 */
+    private static final int UTF8_ONE_BYTE_MAX = 0x80;
+    private static final int UTF8_TWO_BYTE_MAX = 0x800;
+    private static final int UTF8_ONE_BYTE = 1;
+    private static final int UTF8_TWO_BYTES = 2;
+    private static final int UTF8_THREE_BYTES = 3;
 
     /** 简单转义字符 → 实际字符（Unicode 转义单独处理）。 */
     private static final Map<Character, String> SIMPLE_ESCAPES;
@@ -515,13 +521,13 @@ final class PgPlanJsonParser {
     }
 
     private static int utf8Length(char c) {
-        if (c < 0x80) {
-            return 1;
+        if (c < UTF8_ONE_BYTE_MAX) {
+            return UTF8_ONE_BYTE;
         }
-        if (c < 0x800) {
-            return 2;
+        if (c < UTF8_TWO_BYTE_MAX) {
+            return UTF8_TWO_BYTES;
         }
-        return 3;
+        return UTF8_THREE_BYTES;
     }
 
     private void countNode() {

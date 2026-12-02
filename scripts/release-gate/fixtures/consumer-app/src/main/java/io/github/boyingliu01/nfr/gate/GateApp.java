@@ -28,56 +28,93 @@ import java.util.TreeSet;
  */
 public final class GateApp {
 
+    /** 默认 filter 链与连接串（可用 -Dgate.filters / -Dgate.url 覆盖）。 */
+    private static final String DEFAULT_FILTERS = "stat,wall";
+    private static final String DEFAULT_URL = "jdbc:mysql://127.0.0.1:3308/bench?useSSL=false"
+            + "&allowPublicKeyRetrieval=true&serverTimezone=UTC";
+
+    /** 等 Filter 调度线程完成注册的时间。 */
+    private static final long SETTLE_MILLIS = 3000L;
+
     private GateApp() {
     }
 
     public static void main(String[] args) throws Exception {
+        File out = ensureEvidenceDir();
+        DruidDataSource dataSource = buildDataSource();
+        String configured = System.getProperty("gate.filters", DEFAULT_FILTERS);
+        List<String> filterClasses = filterClassesOf(dataSource);
+        writeEffectiveConfig(out, configured, filterClasses);
+        log("[gate-app] started pid=" + currentPid()
+                + " effective filters=" + configured
+                + " classes=" + join(filterClasses, ","));
+        log("[gate-app] query ok rows=" + countOne(dataSource));
+
+        // 留出 Filter 初始化后可能启动的调度线程完成注册的时间
+        Thread.sleep(SETTLE_MILLIS);
+        dumpThreads(out);
+        dumpMBeans(out);
+        shutdown(dataSource);
+        log("[gate-app] stopped");
+    }
+
+    /** 证据目录，不存在则创建。 */
+    private static File ensureEvidenceDir() {
         File out = new File(System.getProperty("gate.out", "target/run"));
         if (!out.isDirectory() && !out.mkdirs()) {
             throw new IllegalStateException("无法创建证据目录：" + out);
         }
+        return out;
+    }
 
+    /** 按系统属性建数据源并挂上 filter 链。 */
+    private static DruidDataSource buildDataSource() throws Exception {
         DruidDataSource dataSource = new DruidDataSource();
-        dataSource.setUrl(System.getProperty("gate.url",
-                "jdbc:mysql://127.0.0.1:3308/bench?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC"));
+        dataSource.setUrl(System.getProperty("gate.url", DEFAULT_URL));
         dataSource.setUsername(System.getProperty("gate.user", "bench"));
         dataSource.setPassword(System.getProperty("gate.password", "bench"));
         dataSource.setDriverClassName("com.mysql.cj.jdbc.Driver");
         dataSource.setInitialSize(1);
         dataSource.setMinIdle(1);
         dataSource.setMaxActive(2);
-        dataSource.setFilters(System.getProperty("gate.filters", "stat,wall"));
+        dataSource.setFilters(System.getProperty("gate.filters", DEFAULT_FILTERS));
         dataSource.setConnectProperties(auditProperties());
         dataSource.init();
+        return dataSource;
+    }
 
-        String configured = System.getProperty("gate.filters", "stat,wall");
+    /** 实际挂上链的 filter 类名（门禁据此判断组件是否生效）。 */
+    private static List<String> filterClassesOf(DruidDataSource dataSource) {
         List<String> filterClasses = new ArrayList<String>();
         for (Filter filter : dataSource.getProxyFilters()) {
             filterClasses.add(filter.getClass().getSimpleName());
         }
+        return filterClasses;
+    }
+
+    /** 落盘生效配置，含"实际 filter 类"一行供门禁比对。 */
+    private static void writeEffectiveConfig(File out, String configured, List<String> filterClasses)
+            throws Exception {
         write(out, "effective-config.properties",
                 "druid.filters=" + configured + "\n"
                         + "# actual filter classes: " + join(filterClasses, ",") + "\n");
+    }
 
-        log("[gate-app] started pid=" + currentPid()
-                + " effective filters=" + configured
-                + " classes=" + join(filterClasses, ","));
-        int rows;
+    /** 跑一条 SELECT 1，返回行数（连通性证据）。 */
+    private static int countOne(DruidDataSource dataSource) throws Exception {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery("SELECT 1")) {
-            rows = 0;
+            int rows = 0;
             while (resultSet.next()) {
                 rows++;
             }
+            return rows;
         }
-        log("[gate-app] query ok rows=" + rows);
+    }
 
-        // 留出 Filter 初始化后可能启动的调度线程完成注册的时间
-        Thread.sleep(3000L);
-        dumpThreads(out);
-        dumpMBeans(out);
-
+    /** 逐个销毁 filter 后关闭池；证据收集阶段不以回收失败中断。 */
+    private static void shutdown(DruidDataSource dataSource) {
         for (Filter filter : dataSource.getProxyFilters()) {
             try {
                 filter.destroy();
@@ -86,7 +123,6 @@ public final class GateApp {
             }
         }
         dataSource.close();
-        log("[gate-app] stopped");
     }
 
     /**
