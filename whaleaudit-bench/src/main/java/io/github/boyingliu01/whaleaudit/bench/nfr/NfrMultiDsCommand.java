@@ -31,6 +31,34 @@ final class NfrMultiDsCommand {
     private NfrMultiDsCommand() {
     }
 
+    /**
+     * 两个数据源用同一个 id：必须各自独立建 MBean，并留下一条冲突 WARN。
+     *
+     * <p>挂 appender / 调日志级别也要进 try：任一步抛异常时，前面已改过的环境必须还原。</p>
+     */
+    private static NfrOut.Case duplicateIdScenario(NfrOptions options) throws Exception {
+        NfrDb first = null;
+        NfrDb second = null;
+        ListAppender<ILoggingEvent> dupLog = null;
+        Level[] previousLevels = null;
+        try {
+            dupLog = NfrLogs.attach(METRICS_LOGGER);
+            previousLevels = NfrLogs.enableWarn(METRICS_LOGGER);
+            first = open(options, "nfr-dup");
+            second = open(options, "nfr-dup");
+            return duplicateId(first, second, dupLog);
+        } finally {
+            if (dupLog != null) {
+                NfrLogs.detach(dupLog, METRICS_LOGGER);
+            }
+            if (previousLevels != null) {
+                NfrLogs.restore(new String[]{METRICS_LOGGER}, previousLevels);
+            }
+            close(second);
+            close(first);
+        }
+    }
+
     static int run(String[] args) throws Exception {
         NfrOptions options = NfrOptions.parse(args, 1);
         options.override("threads", "1");
@@ -50,27 +78,7 @@ final class NfrMultiDsCommand {
                 close(db);
             }
         }
-        NfrDb first = null;
-        NfrDb second = null;
-        ListAppender<ILoggingEvent> dupLog = null;
-        Level[] previousLevels = null;
-        try {
-            // 挂 appender / 调级别也要进 try：任一步抛异常时，前面已改过的环境必须还原
-            dupLog = NfrLogs.attach(METRICS_LOGGER);
-            previousLevels = NfrLogs.enableWarn(METRICS_LOGGER);
-            first = open(options, "nfr-dup");
-            second = open(options, "nfr-dup");
-            cases.add(duplicateId(first, second, dupLog));
-        } finally {
-            if (dupLog != null) {
-                NfrLogs.detach(dupLog, METRICS_LOGGER);
-            }
-            if (previousLevels != null) {
-                NfrLogs.restore(new String[]{METRICS_LOGGER}, previousLevels);
-            }
-            close(second);
-            close(first);
-        }
+        cases.add(duplicateIdScenario(options));
         cases.add(residual());
         NfrJson json = new NfrJson().beginObject()
                 .field("kind", "multids-matrix")

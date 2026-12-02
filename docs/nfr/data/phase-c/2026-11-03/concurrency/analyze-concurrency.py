@@ -10,9 +10,9 @@
 输出 summary.json 与 summary.md，供并发报告直接引用。
 """
 
-import hashlib
 import json
 import os
+import sys
 from datetime import UTC, datetime
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -21,22 +21,10 @@ MODES = ("baseline", "l2")
 THREADS = (1, 8, 32, 64, 128)
 
 
-def read_json(path):
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
-
-
-def read_text(path):
-    with open(path, encoding="utf-8") as handle:
-        return handle.read()
-
-
-def sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(8192), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+# 与同批证据脚本共用 I/O 工具（2026-12-02：消除三份复制的 read_json/read_text/sha256_file）。
+# 用 path 插入 sys.path 而不是相对包导入：这些脚本在测试里是按文件路径加载的。
+sys.path.insert(0, os.path.abspath(os.path.join(ROOT, os.pardir, os.pardir, os.pardir)))
+from nfr_io import read_json, read_text, sha256_file  # noqa: E402
 
 
 def run_path(db, mode, threads):
@@ -249,10 +237,10 @@ def source_line(source):
     )
 
 
-def render_markdown(summary):
-    acc = summary["acceptance"]
+def _header_lines(summary):
+    """标题、生成时间、制品指纹、总体状态与源信息。"""
     artifacts = summary["artifacts"]
-    lines = [
+    return [
         "# 并发扫描汇总（NFR-02 / R03）",
         "",
         "生成时间：{}".format(summary["generatedAt"]),
@@ -273,23 +261,29 @@ def render_markdown(summary):
             summary["databaseSettings"]["postgresql"]["defaultMaxConnections"],
         ),
         "",
-        "## 验收",
-        "",
-        "| 判据 | 结果 |",
-        "|---|---|",
-        "| 无 SQL 失败 | {} |".format("PASS" if acc["noFailures"] else "FAIL"),
-        "| 无阻断（L2） | {} |".format("PASS" if acc["noBlock"] else "FAIL"),
-        "| 无审计内部异常（L2） | {} |".format(
-            "PASS" if acc["noInternalError"] else "FAIL"
-        ),
-        "| 每条 SQL 均被审计（L2） | {} |".format(
-            "PASS" if acc["allEvaluated"] else "FAIL"
-        ),
-        "| 无连接泄漏（active=0 / waiting=0） | {} |".format(
-            "PASS" if acc["noLeak"] else "FAIL"
-        ),
-        "| 全部进程退出码 0 | {} |".format("PASS" if acc["allExitZero"] else "FAIL"),
-        "",
+    ]
+
+
+def _acceptance_lines(acc):
+    """验收表：每条判据一行，PASS/FAIL 由布尔值决定。"""
+    checks = [
+        ("无 SQL 失败", acc["noFailures"]),
+        ("无阻断（L2）", acc["noBlock"]),
+        ("无审计内部异常（L2）", acc["noInternalError"]),
+        ("每条 SQL 均被审计（L2）", acc["allEvaluated"]),
+        ("无连接泄漏（active=0 / waiting=0）", acc["noLeak"]),
+        ("全部进程退出码 0", acc["allExitZero"]),
+    ]
+    lines = ["## 验收", "", "| 判据 | 结果 |", "|---|---|"]
+    lines.extend(
+        "| {} | {} |".format(name, "PASS" if ok else "FAIL") for name, ok in checks
+    )
+    return lines + [""]
+
+
+def _scaling_lines(summary):
+    """吞吐扩展表：每库每并发点一行。"""
+    lines = [
         "## 吞吐扩展（单轮筛查）",
         "",
         "| 库 | 线程 | baseline TPS | L2 TPS | L2/baseline | baseline TPS/线程 | L2 TPS/线程 | L2 p99 (ms) |",
@@ -309,21 +303,33 @@ def render_markdown(summary):
                     f"{point['l2P99Ms']:.2f}",
                 )
             )
-    lines.extend(
-        [
-            "",
-            "## R03 筛查结论",
-            "",
-            "判定：**{}**（L2/baseline 吞吐比区间 {}–{}）".format(
-                summary["r03"]["verdict"],
-                f"{summary['r03']['minL2Ratio']:.4f}",
-                f"{summary['r03']['maxL2Ratio']:.4f}",
-            ),
-            "",
-            summary["r03"]["note"],
-            "",
-        ]
-    )
+    return lines
+
+
+def _r03_lines(summary):
+    """R03 筛查结论段。"""
+    return [
+        "",
+        "## R03 筛查结论",
+        "",
+        "判定：**{}**（L2/baseline 吞吐比区间 {}–{}）".format(
+            summary["r03"]["verdict"],
+            f"{summary['r03']['minL2Ratio']:.4f}",
+            f"{summary['r03']['maxL2Ratio']:.4f}",
+        ),
+        "",
+        summary["r03"]["note"],
+        "",
+    ]
+
+
+def render_markdown(summary):
+    """汇总 -> Markdown。拆成四个纯函数是为了让每一段可以单独测试，输出不变。"""
+    lines = []
+    lines.extend(_header_lines(summary))
+    lines.extend(_acceptance_lines(summary["acceptance"]))
+    lines.extend(_scaling_lines(summary))
+    lines.extend(_r03_lines(summary))
     return "\n".join(lines)
 
 

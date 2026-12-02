@@ -99,7 +99,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         // 基线侧同样走一遍归一化：它顺带校验「版本标识行恰好一次」。
         // 手改基线把 banner 删掉或复制成两行，都必须在这里判失败，
         // 而不是等下一次重新生成基线时才被发现。
-        String baseline = MySqlReportBaseline.normalize(MySqlReportBaseline.baseline());
+        String baseline = ReportText.normalize(MySqlReportBaseline.baseline());
         List<String> diffs = MySqlReportBaseline.differences(baseline, current);
         assertThat(diffs)
                 .as("MySQL 模式 stdout 与基线的差异（版本标识行已归一化）。"
@@ -132,7 +132,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
      * 同样要有机器断言守着。</p>
      */
     private static void assertBaselineRegenerated(Path target, String expected) throws Exception {
-        Path written = MySqlReportBaseline.writeBaseline(target, expected);
+        Path written = ReportFiles.writeBaseline(target, expected);
         assertThat(Files.exists(written)).as("重新生成后基线文件必须存在: %s", written).isTrue();
         assertThat(Files.size(written)).as("重新生成的基线不得为空: %s", written).isPositive();
         assertThat(new String(Files.readAllBytes(written), StandardCharsets.UTF_8))
@@ -201,16 +201,16 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     void bomIsStrippedFromBaseline() {
         String withBom = String.valueOf((char) 0xFEFF) + BANNER_PREFIX + "0.7.0\n";
 
-        assertThat(MySqlReportBaseline.stripBom(withBom))
+        assertThat(ReportText.stripBom(withBom))
                 .as("BOM 必须被剥掉")
                 .isEqualTo(BANNER_PREFIX + "0.7.0\n");
-        assertThat(MySqlReportBaseline.normalize(MySqlReportBaseline.stripBom(withBom)))
+        assertThat(ReportText.normalize(ReportText.stripBom(withBom)))
                 .as("剥掉 BOM 后版本标识行必须仍被识别（否则会误报 banner 缺失）")
                 .isEqualTo(NORMALIZED_BANNER + "\n");
-        assertThat(MySqlReportBaseline.stripBom("无 BOM"))
+        assertThat(ReportText.stripBom("无 BOM"))
                 .as("没有 BOM 时不得改动文本")
                 .isEqualTo("无 BOM");
-        assertThat(MySqlReportBaseline.stripBom(null))
+        assertThat(ReportText.stripBom(null))
                 .as("null 输入不得裸奔成 NPE")
                 .isNull();
     }
@@ -220,16 +220,16 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     void versionBannerIsTheOnlyExemption() {
         String a = BANNER_PREFIX + "0.7.0\n";
         String b = BANNER_PREFIX + "0.8.1\n";
-        assertThat(MySqlReportBaseline.normalize(a)).isEqualTo(MySqlReportBaseline.normalize(b));
+        assertThat(ReportText.normalize(a)).isEqualTo(ReportText.normalize(b));
     }
 
     @Test
     @DisplayName("版本标识行缺失或重复都判失败（豁免范围不得被放宽）")
     void versionBannerMustAppearExactlyOnce() {
-        assertThatThrownBy(() -> MySqlReportBaseline.normalize("  没有任何版本标识\n"))
+        assertThatThrownBy(() -> ReportText.normalize("  没有任何版本标识\n"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("恰好为 1");
-        assertThatThrownBy(() -> MySqlReportBaseline.normalize(
+        assertThatThrownBy(() -> ReportText.normalize(
                 BANNER_PREFIX + "0.7.0\n" + BANNER_PREFIX + "0.7.0\n"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("恰好为 1");
@@ -243,7 +243,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         String actual = BANNER_PREFIX + "0.8.1\n"
                 + "  [放行]     WH002 无 WHERE 的 UPDATE           SQL 正常执行\n";
         List<String> diffs = MySqlReportBaseline.differences(
-                MySqlReportBaseline.normalize(expected), MySqlReportBaseline.normalize(actual));
+                ReportText.normalize(expected), ReportText.normalize(actual));
         assertThat(diffs).isNotEmpty();
     }
 
@@ -259,8 +259,8 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
             BANNER_PREFIX + "0.7.0\n  12:34:56.789 一行日志",
         };
         for (String shape : shapes) {
-            String once = MySqlReportBaseline.normalize(shape);
-            assertThat(MySqlReportBaseline.normalize(once))
+            String once = ReportText.normalize(shape);
+            assertThat(ReportText.normalize(once))
                     .as("归一化必须幂等，输入=%s", shape.replace("\r", "\\r").replace("\n", "\\n"))
                     .isEqualTo(once);
         }
@@ -293,7 +293,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
             NORMALIZED_BANNER + "\n  缩进行\n" + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志\n",
         };
         for (String text : alreadyNormalized) {
-            assertThat(MySqlReportBaseline.normalize(text))
+            assertThat(ReportText.normalize(text))
                     .as("已归一化文本必须原样通过归一化，输入=%s",
                             text.replace("\r", "\\r").replace("\n", "\\n"))
                     .isEqualTo(text);
@@ -311,17 +311,17 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         // logback 的 pattern 把时间戳打在行首，故时间戳占位符同样落在行首。
         String logLine = "12:34:56.789 一行日志";
 
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n"))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0\r\n"))
                 .as("CRLF 折成单个 LF，末尾换行保留")
                 .isEqualTo(NORMALIZED_BANNER + "\n");
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r"))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0\r"))
                 .as("孤立 CR 折成单个 LF，末尾换行保留")
                 .isEqualTo(NORMALIZED_BANNER + "\n");
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine + "\r\n"))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine + "\r\n"))
                 .as("多行 CRLF 逐行折成 LF，不得多出空行")
                 .isEqualTo(NORMALIZED_BANNER + "\n"
                         + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志\n");
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0\r\n" + logLine))
                 .as("无末尾换行时不得补换行")
                 .isEqualTo(NORMALIZED_BANNER + "\n"
                         + EXPECTED_TIMESTAMP_PLACEHOLDER + "一行日志");
@@ -338,7 +338,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("时间戳占位符的实现值等于本测试的独立字面量")
     void timestampPlaceholderMatchesIndependentLiteral() {
-        assertThat(MySqlReportBaseline.TIMESTAMP_PLACEHOLDER)
+        assertThat(ReportText.TIMESTAMP_PLACEHOLDER)
                 .as("被测类的时间戳占位符被改动时，先由这条断言报出来")
                 .isEqualTo(EXPECTED_TIMESTAMP_PLACEHOLDER);
     }
@@ -355,16 +355,16 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     void timestampNormalizationIsAnchoredAtLineStart() {
         String indented = "  12:34:56.789 一行日志";
 
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\n" + indented + "\n"))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0\n" + indented + "\n"))
                 .isEqualTo(NORMALIZED_BANNER + "\n" + indented + "\n");
     }
 
     @Test
     @DisplayName("末尾换行按原样保留：不多补也不删除")
     void trailingNewlineIsPreserved() {
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\n"))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0\n"))
                 .isEqualTo(NORMALIZED_BANNER + "\n");
-        assertThat(MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0"))
+        assertThat(ReportText.normalize(BANNER_PREFIX + "0.7.0"))
                 .isEqualTo(NORMALIZED_BANNER);
     }
 
@@ -372,7 +372,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @DisplayName("豁免只认 banner 的固定文案：形似版本号的行不被豁免")
     void versionBannerExemptionIsNarrow() {
         String decoy = "  伪造 被测版本 1.0 尾巴";
-        String normalized = MySqlReportBaseline.normalize(BANNER_PREFIX + "0.7.0\n" + decoy + "\n");
+        String normalized = ReportText.normalize(BANNER_PREFIX + "0.7.0\n" + decoy + "\n");
         assertThat(normalized)
                 .as("非 banner 形态的行不得被替换成版本占位符")
                 .isEqualTo(NORMALIZED_BANNER + "\n" + decoy + "\n");
@@ -381,7 +381,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("基线侧同样校验版本标识行命中数")
     void baselineSideIsValidatedToo() {
-        assertThatThrownBy(() -> MySqlReportBaseline.normalize("  基线里没有版本标识\n"))
+        assertThatThrownBy(() -> ReportText.normalize("  基线里没有版本标识\n"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("恰好为 1");
     }
@@ -472,7 +472,7 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     @Test
     @DisplayName("待归一化文本为 null 时判失败，不裸奔成 NPE")
     void nullInputIsRejected() {
-        assertThatThrownBy(() -> MySqlReportBaseline.normalize(null))
+        assertThatThrownBy(() -> ReportText.normalize(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("null");
     }
@@ -483,8 +483,8 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         String[] reports = reportsDifferingInTwentyLines();
 
         List<String> diffs = MySqlReportBaseline.differences(
-                MySqlReportBaseline.normalize(reports[0]),
-                MySqlReportBaseline.normalize(reports[1]));
+                ReportText.normalize(reports[0]),
+                ReportText.normalize(reports[1]));
 
         assertThat(diffs).isNotEmpty();
         assertThat(String.join("\n", diffs))
@@ -506,8 +506,8 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         String actual = reports[1] + "  多出来的一行\n";
 
         List<String> diffs = MySqlReportBaseline.differences(
-                MySqlReportBaseline.normalize(reports[0]),
-                MySqlReportBaseline.normalize(actual));
+                ReportText.normalize(reports[0]),
+                ReportText.normalize(actual));
 
         int omission = indexOfContaining(diffs, "其余");
         int lineCount = indexOfContaining(diffs, "行数不同");

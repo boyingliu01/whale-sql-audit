@@ -57,7 +57,7 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  *       <b>恰好命中一次</b>——命中 0 次说明 banner 被删或改名，命中多次说明豁免范围
  *       被放宽；两种都必须判失败，不能默默放过。</li>
  *   <li><b>末尾换行</b>：<b>按原样保留</b>，既不补也不删。归一化因此是<b>幂等</b>的：
- *       {@code normalize(normalize(x)) == normalize(x)}。这一点是硬要求——基线文件就是
+ *       {@code ReportText.normalize(ReportText.normalize(x)) == ReportText.normalize(x)}。这一点是硬要求——基线文件就是
  *       归一化的产物，若归一化不幂等，重新生成基线这件事本身就会改变下一次比对的结论。</li>
  * </ol>
  *
@@ -132,10 +132,8 @@ final class MySqlReportBaseline {
     private static final CloserBudget ASYNC_CLOSERS = new CloserBudget(MAX_ASYNC_CLOSERS);
 
     /** 日志行时间戳前缀（logback pattern 的 {@code %d{HH:mm:ss.SSS}}）。 */
-    private static final Pattern LOG_TIMESTAMP = Pattern.compile("^\\d{2}:\\d{2}:\\d{2}\\.\\d{3} ");
 
     /** 版本标识行的稳定前缀：banner 文案的前半段，只有版本号允许变。 */
-    private static final String VERSION_BANNER_PREFIX = "whaleAudit 真实场景验证 · 被测版本 ";
 
     /**
      * 版本标识行：稳定前缀 + 版本号（行尾可有空白）。
@@ -144,14 +142,10 @@ final class MySqlReportBaseline {
      * 若只匹配「任意含『被测版本』且以单个词结尾的行」，那么 banner 改名之后，
      * 另一行恰好长成那个样子就会被误当成版本标识行，banner 的改动就此漏检。</p>
      */
-    private static final Pattern VERSION_BANNER = Pattern.compile(
-            "^(\\s*" + Pattern.quote(VERSION_BANNER_PREFIX) + ")(\\S+)(\\s*)$");
 
     /** 版本占位符（归一化后写入基线）。 */
-    private static final String VERSION_PLACEHOLDER = "<VERSION>";
 
     /** 时间戳占位符（归一化后写入基线）。 */
-    static final String TIMESTAMP_PLACEHOLDER = "HH:mm:ss.SSS ";
 
     /** 采样漏斗计数块：缩进 + 名称 + 数值。 */
     private static final Pattern FUNNEL_COUNTER_LINE = Pattern.compile(
@@ -203,10 +197,10 @@ final class MySqlReportBaseline {
     static String reportOf(RunResult result) {
         if (result.exitCode != 0) {
             throw new IllegalStateException("e2e MySQL 模式退出码非 0（期望 0，实际 " + result.exitCode
-                    + "）。程序自身结论已是失败，报告比对无意义。stderr 已落盘到 " + dumpStderr(result.stderr)
+                    + "）。程序自身结论已是失败，报告比对无意义。stderr 已落盘到 " + ReportFiles.dumpStderr(result.stderr)
                     + "（不在此复述：stderr 可能含 SQL 文本，复述会把它带进构建日志，违反 HC-4）。");
         }
-        return normalize(result.stdout);
+        return ReportText.normalize(result.stdout);
     }
 
     /**
@@ -220,28 +214,12 @@ final class MySqlReportBaseline {
      * @param stderr 子进程 stderr 文本
      * @return 落盘路径；落盘失败时返回一个说明性的占位串
      */
-    private static String dumpStderr(String stderr) {
-        try {
-            Path dir = Paths.get("target");
-            Files.createDirectories(dir);
-            // 文件名带上时刻与对象标识：固定的文件名会被后一次失败覆盖，
-            // 排查时拿到的是上一次的 stderr，诊断结论会建立在别人的错误上。
-            // 用 nanoTime 而非 ProcessHandle：模块按 Java 8 字节码编译，ProcessHandle 是 9+ 的 API。
-            String stamp = System.currentTimeMillis() + "-" + System.nanoTime()
-                    + "-" + Integer.toHexString(System.identityHashCode(stderr));
-            Path file = dir.resolve("e2e-mysql-stderr-" + stamp + ".log");
-            Files.write(file, (stderr == null ? "" : stderr).getBytes(StandardCharsets.UTF_8));
-            return file.toAbsolutePath().toString();
-        } catch (IOException e) {
-            return "<落盘失败：" + e + ">";
-        }
-    }
 
     /**
      * 读出已提交的基线快照。
      *
      * <p><b>UTF-8 BOM 会被剥掉</b>：Windows 上的编辑器保存文本文件时可能带上 BOM，
-     * 而 BOM 会让首行的版本标识行匹配不上 {@link #VERSION_BANNER}——失败信息会变成
+     * 而 BOM 会让首行的版本标识行匹配不上 {@link ReportText#VERSION_BANNER}——失败信息会变成
      * 「版本标识行命中数必须恰好为 1（实际 0）」，把一个字符的事故说成
      * 「banner 被删或改名」，排查方向完全跑偏。剥掉它，基线文件用哪个编辑器改过都一样。</p>
      *
@@ -261,20 +239,13 @@ final class MySqlReportBaseline {
                 buf.write(chunk, 0, n);
                 n = in.read(chunk);
             }
-            return stripBom(new String(buf.toByteArray(), StandardCharsets.UTF_8));
+            return ReportText.stripBom(new String(buf.toByteArray(), StandardCharsets.UTF_8));
         }
     }
 
     /** UTF-8 BOM 的 Unicode 码位。 */
-    private static final char BOM_CODE_POINT = 0xFEFF;
 
     /** 剥掉文本开头的 UTF-8 BOM；没有 BOM 时原样返回。 */
-    static String stripBom(String text) {
-        return text != null && !text.isEmpty() && text.charAt(0) == BOM_CODE_POINT
-                ? text.substring(1)
-                : text;
-    }
-
     /**
      * 把基线写到指定路径（重新生成用）。
      *
@@ -282,15 +253,6 @@ final class MySqlReportBaseline {
      * @param report 归一化后的报告文本
      * @return 实际写入的路径（相对路径已按仓库根解析）
      */
-    static Path writeBaseline(Path target, String report) throws IOException {
-        Path resolved = resolveAgainstRepoRoot(target);
-        Path parent = resolved.toAbsolutePath().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Files.write(resolved, report.getBytes(StandardCharsets.UTF_8));
-        return resolved;
-    }
 
     /**
      * 相对路径按<b>仓库根</b>解析，绝对路径原样使用。
@@ -308,20 +270,6 @@ final class MySqlReportBaseline {
      * @param target 目标路径（可相对）
      * @return 解析后的路径
      */
-    private static Path resolveAgainstRepoRoot(Path target) {
-        if (target.isAbsolute()) {
-            return target;
-        }
-        Path dir = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
-        while (dir != null) {
-            if (looksLikeRepoRoot(dir)) {
-                return dir.resolve(target);
-            }
-            dir = dir.getParent();
-        }
-        throw new IllegalStateException("找不到仓库根（需同时含 e2e-verify 与 whaleaudit-core 两个模块目录，"
-                + "且各自带 pom.xml），无法把相对路径 " + target + " 解析到仓库根；请改用绝对路径。");
-    }
 
     /**
      * 仓库根的判定条件：两个模块目录存在<b>且各自带 pom.xml</b>。
@@ -347,37 +295,8 @@ final class MySqlReportBaseline {
      * @param raw 原始 stdout 文本
      * @return 归一化后的文本
      */
-    static String normalize(String raw) {
-        if (raw == null) {
-            throw new IllegalStateException("待归一化的文本为 null；"
-                    + "正常路径下 stdout 不会是 null（子进程已退出且读到了 EOF），出现 null 说明取输出的环节出了问题。");
-        }
-        String unix = raw.replace("\r\n", "\n").replace('\r', '\n');
-        boolean endsWithNewline = unix.endsWith("\n");
-        String[] parts = unix.split("\n", -1);
-        List<String> normalized = new ArrayList<String>();
-        int versionHits = 0;
-        for (int i = 0; i < contentLineCount(parts.length, endsWithNewline); i++) {
-            String stamped = LOG_TIMESTAMP.matcher(parts[i])
-                    .replaceFirst(Matcher.quoteReplacement(TIMESTAMP_PLACEHOLDER));
-            Matcher banner = VERSION_BANNER.matcher(stamped);
-            if (banner.matches()) {
-                versionHits++;
-                normalized.add(banner.group(1) + VERSION_PLACEHOLDER + banner.group(3));
-            } else {
-                normalized.add(stamped);
-            }
-        }
-        if (versionHits != 1) {
-            throw new IllegalStateException(versionBannerError(versionHits));
-        }
-        return joinLines(normalized, endsWithNewline);
-    }
 
     /** 内容行数：文本以换行结尾时，{@code split} 的最后一个元素是空串，不算内容行。 */
-    private static int contentLineCount(int partsLength, boolean endsWithNewline) {
-        return endsWithNewline ? partsLength - 1 : partsLength;
-    }
 
     /**
      * 拼回文本：行间用换行分隔，末尾换行<b>按原样保留</b>。
@@ -388,26 +307,8 @@ final class MySqlReportBaseline {
      * 本身会改变下一次比对的结论。现在逐行补换行与末尾换行<b>只由输入决定一次</b>，
      * 归一化因此幂等。</p>
      */
-    private static String joinLines(List<String> lines, boolean endsWithNewline) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) {
-                sb.append('\n');
-            }
-            sb.append(lines.get(i));
-        }
-        if (endsWithNewline) {
-            sb.append('\n');
-        }
-        return sb.toString();
-    }
 
     /** 版本标识行命中数不符时的失败说明。 */
-    private static String versionBannerError(int hits) {
-        return "版本标识行命中数必须恰好为 1（实际 " + hits
-                + "）。命中 0 次说明 banner 被删或改名；命中多次说明豁免范围被放宽——"
-                + "两者都必须判失败，不能默默放过。";
-    }
 
     /**
      * 逐行比对基线与实际报告，产出可读的差异清单。
@@ -421,8 +322,8 @@ final class MySqlReportBaseline {
         String[] a = actual.split("\n", -1);
         List<String> diffs = new ArrayList<String>();
         int total = collectLineDiffs(e, a, diffs);
-        int expectedLines = contentLineCount(e.length, endsWithNewline(expected));
-        int actualLines = contentLineCount(a.length, endsWithNewline(actual));
+        int expectedLines = ReportText.contentLineCount(e.length, endsWithNewline(expected));
+        int actualLines = ReportText.contentLineCount(a.length, endsWithNewline(actual));
         if (expectedLines != actualLines) {
             diffs.add("行数不同：基线 " + expectedLines + " 行，实际 " + actualLines + " 行");
         }
@@ -602,9 +503,7 @@ final class MySqlReportBaseline {
         diffs.add("  实际: " + actualLine);
     }
 
-    // -----------------------------------------------------------------
-    // 子进程
-    // -----------------------------------------------------------------
+    // ─────────────────────────── 子进程 ───────────────────────────
 
     /**
      * 起一个子进程跑 MySQL 模式验证程序。
@@ -618,17 +517,45 @@ final class MySqlReportBaseline {
      */
     @SuppressFBWarnings(value = "COMMAND_INJECTION",
             justification = "命令表由 JVM 系统属性拼成（java.home + surefire 暴露的 classpath），无外部输入")
-    private static RunResult runProgram() throws IOException, InterruptedException {
-        final Process process = new ProcessBuilder(command()).start();
-        final ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
-        final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
-        final AtomicReference<String> readFailure = new AtomicReference<String>();
-        Thread outReader = readerThread(process.getInputStream(), outBuf, readFailure);
-        Thread errReader = readerThread(process.getErrorStream(), errBuf, readFailure);
-        outReader.start();
-        errReader.start();
+    /**
+     * 超时路径：强杀 → 确认退出 → 收尾读取线程 → 抛出带诊断的异常。
+     *
+     * <p>2026-12-02 从 {@code runProgram} 抽出（该函数超过 50 行上限）。
+     * 这里有意不检查 readFailure：超时的根因是超时，读失败是它的下游现象。</p>
+     */
+    private static void handleTimeout(Process process, Thread outReader, Thread errReader, int timeout)
+            throws InterruptedException {
+        process.destroyForcibly();
+        // 强杀之后必须再等一次，确认进程真的退出了：否则子进程可能还在跑（占着端口、
+        // 写同一个输出文件），下一个用例启动时它还在，症状会跑到别处去。
+        if (!process.waitFor(READER_JOIN_MILLIS, TimeUnit.MILLISECONDS)) {
+            throw new IllegalStateException("e2e MySQL 模式超时后强制终止仍未在 "
+                    + READER_JOIN_MILLIS + "ms 内退出（进程标识 "
+                    + Integer.toHexString(System.identityHashCode(process))
+                    + "）；进程可能仍在运行，不能确认它已经停干净，故判失败。");
+        }
+        // 进程已死，它那侧的管道写端随之关闭，读取线程通常会读到 EOF 后自行结束。
+        // 但「通常」不够：孙进程可能仍持有继承来的写端，这时读取线程收不到 EOF，
+        // 会一直阻塞在读上——关流也救不了它（见 stopReaders 的说明）。
+        //
+        // 这里有意不检查 readFailure：关流会把阻塞中的读取唤醒成一次读失败，
+        // 而超时的根因是超时、读失败是它的下游现象。报出「超时」才是可执行的那条结论。
+        //
+        // 缓冲也不读：这条路径直接抛异常，缓冲内容不会被拿去做比对。
+        String alive = stopReaders(process, outReader, errReader);
+        throw new IllegalStateException(timeoutMessage(timeout, alive,
+                ASYNC_CLOSERS.created(), ASYNC_CLOSERS.refused()));
+    }
 
-        int timeout = timeoutSeconds();
+    /**
+     * 等子进程退出，返回是否在时限内退出。
+     *
+     * <p>中断路径先收拾子进程与读取线程再把中断原样抛回：不收拾的话子进程会继续跑，
+     * 两个读取线程一直阻塞在读上（守护线程不阻止 JVM 退出，但一直占着管道与 fd）。
+     * 恢复中断位后再收拾，是为了让 stopReaders 走「中断即短路」那条路。</p>
+     */
+    private static boolean awaitExit(Process process, int timeout,
+                                     Thread outReader, Thread errReader) throws InterruptedException {
         boolean exited;
         try {
             exited = process.waitFor(timeout, TimeUnit.SECONDS);
@@ -643,50 +570,60 @@ final class MySqlReportBaseline {
             stopReaders(process, outReader, errReader);
             throw e;
         }
+        return exited;
+    }
+
+    private static RunResult runProgram() throws IOException, InterruptedException {
+        final Process process = new ProcessBuilder(command()).start();
+        final ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        final ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        final AtomicReference<String> readFailure = new AtomicReference<String>();
+        Thread[] readers = startReaders(process, outBuf, errBuf, readFailure);
+        Thread outReader = readers[0];
+        Thread errReader = readers[1];
+
+        int timeout = timeoutSeconds();
+        boolean exited = awaitExit(process, timeout, outReader, errReader);
         if (!exited) {
-            process.destroyForcibly();
-            // 强杀之后必须再等一次，确认进程真的退出了：
-            // 否则子进程可能还在跑（占着端口、写同一个输出文件），
-            // 下一个用例启动时它还在，症状会跑到别处去。
-            if (!process.waitFor(READER_JOIN_MILLIS, TimeUnit.MILLISECONDS)) {
-                throw new IllegalStateException("e2e MySQL 模式超时后强制终止仍未在 "
-                        + READER_JOIN_MILLIS + "ms 内退出（进程标识 "
-                        + Integer.toHexString(System.identityHashCode(process))
-                        + "）；进程可能仍在运行，不能确认它已经停干净，故判失败。");
-            }
-            // 进程已死，它自己那侧的管道写端随之关闭，读取线程通常会读到 EOF 后自行结束。
-            // 但「通常」不够：孙进程可能仍持有继承来的写端，这时读取线程收不到 EOF，
-            // 会一直阻塞在读上——而且关流也救不了它（见 stopReaders 的说明）。
-            //
-            // 这里<b>有意不检查</b> readFailure：关流会把阻塞中的读取唤醒成一次读失败，
-            // 而超时的根因是超时、读失败是它的下游现象。报出「超时」才是可执行的那条结论，
-            // 把读失败混进来只会让人去查一个不存在的第二故障。
-            //
-            // 缓冲也不读：这条路径直接抛异常，缓冲里的内容不会被拿去做比对，
-            // 因此读取线程之后还在往里写不会造成内容层面的不一致。
-            String alive = stopReaders(process, outReader, errReader);
-            throw new IllegalStateException(timeoutMessage(timeout, alive,
-                    ASYNC_CLOSERS.created(), ASYNC_CLOSERS.refused()));
+            handleTimeout(process, outReader, errReader, timeout);
         }
-        outReader.join(READER_JOIN_MILLIS);
-        errReader.join(READER_JOIN_MILLIS);
-        if (outReader.isAlive() || errReader.isAlive()) {
-            // 读取线程在 join 时限内没结束：尽力关流，再给一段短宽限，
-            // 让「能被唤醒的线程」真正退出，之后如实报告哪些还没停。
-            // 关流<b>不在主线程上做</b>：关流可能永不返回（进程流上 close() 与另一线程
-            // 阻塞中的 read() 可能互锁），因此放在主线程上关流，
-            // 等于把「读取线程没停」变成「主线程无限期挂住」。
-            // 这条不依赖具体 JDK 的行为——「关流有可能不返回」在任何 JDK 上都成立。
-            closeAsync(process.getInputStream());
-            closeAsync(process.getErrorStream());
-            joinQuietly(outReader, READER_WAKE_MILLIS);
-            joinQuietly(errReader, READER_WAKE_MILLIS);
-        }
+        settleReaders(process, outReader, errReader);
         assertReadersFinished(outReader, errReader);
         assertNoReadFailure(readFailure);
         return new RunResult(process.exitValue(),
                 text(outBuf),
                 text(errBuf));
+    }
+
+    /** 起两个守护读取线程（stdout / stderr），返回 {outReader, errReader}。 */
+    private static Thread[] startReaders(Process process, ByteArrayOutputStream outBuf,
+                                         ByteArrayOutputStream errBuf,
+                                         AtomicReference<String> readFailure) {
+        Thread outReader = readerThread(process.getInputStream(), outBuf, readFailure);
+        Thread errReader = readerThread(process.getErrorStream(), errBuf, readFailure);
+        outReader.start();
+        errReader.start();
+        return new Thread[] {outReader, errReader};
+    }
+
+    /**
+     * 让两个读取线程收尾：先按守护时限 join，仍存活时尽力关流并给一段短宽限。
+     *
+     * <p>关流<b>不在主线程上做</b>：关流可能永不返回（进程流上 close() 与另一线程
+     * 阻塞中的 read() 可能互锁），放在主线程上等于把「读取线程没停」变成
+     * 「主线程无限期挂住」。这条不依赖具体 JDK 的行为。</p>
+     */
+    private static void settleReaders(Process process, Thread outReader, Thread errReader)
+            throws InterruptedException {
+        outReader.join(READER_JOIN_MILLIS);
+        errReader.join(READER_JOIN_MILLIS);
+        if (!outReader.isAlive() && !errReader.isAlive()) {
+            return;
+        }
+        closeAsync(process.getInputStream());
+        closeAsync(process.getErrorStream());
+        joinQuietly(outReader, READER_WAKE_MILLIS);
+        joinQuietly(errReader, READER_WAKE_MILLIS);
     }
 
     /**

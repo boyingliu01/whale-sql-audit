@@ -7,6 +7,7 @@ import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -104,83 +105,103 @@ class MySqlMarkingGoldenTest {
     }
 
     /** 覆盖矩阵：尾部形态 × MySQL 逐字期望输出。 */
+    /**
+     * 金样矩阵：15 条逐字用例。拆成三组是为了单函数不超过 50 行，
+     * 分组依据是「尾饰形态」——无尾饰/单尾饰、组合与多行、分号藏在字面量或注释里。
+     */
     private static List<Row> matrix() {
+        List<Row> all = new ArrayList<Row>();
+        all.addAll(trailingDecorationCases());
+        all.addAll(combinedOrMultilineCases());
+        all.addAll(semicolonInsideLiteralOrCommentCases());
+        return all;
+    }
+
+    private static List<Row> trailingDecorationCases() {
         return Arrays.asList(
-                new Row("无尾饰",
+new Row("无尾饰",
                         "SELECT id FROM orders",
                         "SELECT id FROM orders WHERE user_id = ?",
                         "SELECT id FROM orders" + MARK,
                         false, false),
-                new Row("尾分号",
+new Row("尾分号",
                         "SELECT id FROM orders;",
                         "SELECT id FROM orders WHERE user_id = ?;",
                         "SELECT id FROM orders;" + MARK,
                         true, false),
-                new Row("尾行注释",
+new Row("尾行注释",
                         "SELECT id FROM orders -- note",
                         "SELECT id FROM orders WHERE user_id = ? -- note",
                         "SELECT id FROM orders -- note" + MARK,
                         true, true),
-                new Row("尾块注释",
+new Row("尾块注释",
                         "SELECT id FROM orders /* c */",
                         "SELECT id FROM orders WHERE user_id = ? /* c */",
                         "SELECT id FROM orders /* c */" + MARK,
-                        true, false),
-                new Row("尾分号 + 尾行注释",
+                        true, false));
+    }
+
+    private static List<Row> combinedOrMultilineCases() {
+        return Arrays.asList(
+new Row("尾分号 + 尾行注释",
                         "SELECT id FROM orders; -- note",
                         "SELECT id FROM orders WHERE user_id = ?; -- note",
                         "SELECT id FROM orders; -- note" + MARK,
                         true, true),
-                new Row("尾分号 + 尾块注释",
+new Row("尾分号 + 尾块注释",
                         "SELECT id FROM orders; /* c */",
                         "SELECT id FROM orders WHERE user_id = ?; /* c */",
                         "SELECT id FROM orders; /* c */" + MARK,
                         true, false),
-                new Row("分号在字符串字面量里",
-                        "SELECT ';' FROM orders",
-                        "SELECT ';' FROM orders WHERE user_id = ?",
-                        "SELECT ';' FROM orders" + MARK,
-                        false, false),
-                new Row("分号在块注释里",
-                        "SELECT id FROM orders /* ; */",
-                        "SELECT id FROM orders WHERE user_id = ? /* ; */",
-                        "SELECT id FROM orders /* ; */" + MARK,
-                        true, false),
-                new Row("分号在行注释里",
-                        "SELECT id FROM orders -- ;",
-                        "SELECT id FROM orders WHERE user_id = ? -- ;",
-                        "SELECT id FROM orders -- ;" + MARK,
-                        true, true),
-                new Row("尾分号 + 尾随空白",
+new Row("尾分号 + 尾随空白",
                         "SELECT id FROM orders;  ",
                         "SELECT id FROM orders WHERE user_id = ?;  ",
                         "SELECT id FROM orders;  " + MARK,
                         true, false),
-                new Row("尾分号 + 尾注释 + 换行",
+new Row("尾分号 + 尾注释 + 换行",
                         "SELECT id FROM orders; -- note\n",
                         "SELECT id FROM orders WHERE user_id = ?; -- note\n",
                         "SELECT id FROM orders; -- note\n" + MARK,
                         true, false),
-                new Row("尾块注释内含 --",
+new Row("尾块注释内含 --",
                         "SELECT id FROM orders /* -- c */",
                         "SELECT id FROM orders WHERE user_id = ? /* -- c */",
                         "SELECT id FROM orders /* -- c */" + MARK,
                         true, false),
-                new Row("多行 SQL",
+new Row("多行 SQL",
                         "SELECT id\nFROM orders",
                         "SELECT id\nFROM orders WHERE user_id = ?",
                         "SELECT id\nFROM orders" + MARK,
                         false, false),
-                new Row("尾分号 + 尾块注释 + 换行",
+new Row("尾分号 + 尾块注释 + 换行",
                         "SELECT id FROM orders; /* c */\n",
                         "SELECT id FROM orders WHERE user_id = ?; /* c */\n",
                         "SELECT id FROM orders; /* c */\n" + MARK,
                         true, false),
-                new Row("多行 SQL + 尾分号",
+new Row("多行 SQL + 尾分号",
                         "SELECT id\nFROM orders;",
                         "SELECT id\nFROM orders WHERE user_id = ?;",
                         "SELECT id\nFROM orders;" + MARK,
                         true, false));
+    }
+
+    private static List<Row> semicolonInsideLiteralOrCommentCases() {
+        return Arrays.asList(
+new Row("分号在字符串字面量里",
+                        "SELECT ';' FROM orders",
+                        "SELECT ';' FROM orders WHERE user_id = ?",
+                        "SELECT ';' FROM orders" + MARK,
+                        false, false),
+new Row("分号在块注释里",
+                        "SELECT id FROM orders /* ; */",
+                        "SELECT id FROM orders WHERE user_id = ? /* ; */",
+                        "SELECT id FROM orders /* ; */" + MARK,
+                        true, false),
+new Row("分号在行注释里",
+                        "SELECT id FROM orders -- ;",
+                        "SELECT id FROM orders WHERE user_id = ? -- ;",
+                        "SELECT id FROM orders -- ;" + MARK,
+                        true, true));
     }
 
     @Test

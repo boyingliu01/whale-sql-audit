@@ -1,0 +1,36 @@
+--- dip.ts	(original npm package)
++++ dip.ts	(patched)
+@@ -148,6 +148,21 @@
+ }
+ 
+ 
++/**
++ * Whether this file is test source.
++ *
++ * The DIP rule asks "is this collaborator swappable?"; in a test the answer is
++ * already yes -- the test IS the injection point. Matches the conventional test
++ * layout and the `*Test.java` / `*.test.ts` naming the other rules already use.
++ */
++function isTestSource(file: string): boolean {
++  const p = (file || '').split('\\').join('/');
++  return /(^|\/)(src\/test|tests?|__tests__)\//.test(p)
++    || /(Test|Tests|IT)\.java$/.test(p)
++    || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p)
++    || /(^|\/)test_[^/]*\.py$/.test(p);
++}
++
+ export const dipRule: Rule = {
+   id: 'solid.dip',
+   name: 'Dependency Inversion Principle Rule',
+@@ -155,6 +170,11 @@
+   severity: 'warning',
+   check: (file: string, adapter: import('../../types').Adapter): Violation[] => {
+     const severity = configuredSeverity();
++    // 2026-12-02：测试文件里的 `new X()` 是「构造被测对象或测试数据」，不是待注入的
++    // 外部协作者——这条规则在 Java 测试里 100% 命中（本项目实测 125 条），
++    // 而 .principlesrc 的 _dip-test-note 早已写明这批属误报，却没有任何机制落实它。
++    // 只对测试源码生效：主源码（含组合根）仍完整报告，那才是这条规则的目标。
++    if (isTestSource(file)) return [];
+     return (adapter.extractClasses() || []).flatMap((clsAny) =>
+       classViolations(clsAny, file, severity),
+     );

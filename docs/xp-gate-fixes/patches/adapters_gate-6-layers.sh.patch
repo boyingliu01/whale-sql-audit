@@ -1,0 +1,191 @@
+--- gate-6-layers.sh.bak.pre-java-layers	2026-12-01 19:57:16.084244118 +0800
++++ gate-6-layers.sh	2026-12-02 12:21:49.377759825 +0800
+@@ -41,6 +41,9 @@
+ set -uo pipefail
+ 
+ LAYER_CONFIG="${XP_GATE_LAYER_CONFIG:-architecture.yaml}"
++# 兜底取证（2026-12-02）：有配置就一定有层表，所以空表只可能来自 awk 程序本身出错
++# （语法/未定义函数/读文件失败）。此时 `2>/dev/null` 会把错误吞掉，空表继续往下走，
++# 最后以「0 violations」或一条不相关的 reason 收场——这正是假绿。
+ LAYER_BASELINE="${XP_GATE_LAYER_BASELINE:-.layer-baseline.json}"
+ LAYER_SCAN_ROOT="${XP_GATE_LAYER_SCAN_ROOT:-.}"
+ 
+@@ -172,7 +175,9 @@
+     if (indent == layerindent && body ~ /^- /) {
+       if (body ~ /^-[ \t]*name:[ \t]*/) {
+         flush()
+-        name = unq(substr(body, index(body, ":") + 1))
++        # 行尾注释也必须剥离：本仓库 11 个层名全都带 `# 说明`，不剥离时
++        # 名字会变成「api          # 纯 SPI 契约层…」，与任何文件路径都不匹配。
++        name = unq(substr(body, index(body, ":") + 1)); sub(/[ 	]+#.*$/, "", name)
+         listkey = ""
+       }
+       # A bare `-` opens a record whose `name:` comes on the next, deeper line; the
+@@ -187,7 +192,7 @@
+     # naturally. Accepting only one of the two made a correct config parse to an
+     # empty pattern list, which then matched no file and reported "0 violations"
+     # — the silent-pass shape this gate exists to remove.
+-    else if (body ~ /^patterns?:/)  { pattern = list_value("pattern", substr(body, index(body, ":") + 1)) }
++    else if (body ~ /^paths?:/)  { pattern = list_value("pattern", substr(body, index(body, ":") + 1)) }
+     else if (body ~ /^allowedImports:/   || body ~ /^allowed_imports:/)   { allowed   = list_value("allowed", substr(body, index(body, ":") + 1)) }
+     else if (body ~ /^forbiddenImports:/ || body ~ /^forbidden_imports:/) { forbidden = list_value("forbidden", substr(body, index(body, ":") + 1)) }
+     else if (listkey != "" && body ~ /^- /) { append_item(listkey, body) }
+@@ -211,6 +216,12 @@
+   END { flush() }
+ ' "$LAYER_CONFIG" 2>/dev/null)
+ 
++# ─── 2b. 空表二次取证：单独确认配置里确实声明了层（不依赖出错的 awk 解析器）───
++if [ -z "$LAYER_TSV" ]; then
++  _layers_say "   parser diagnostic: the layer table came back empty for $LAYER_CONFIG"
++  _layers_say "   (check the layer config syntax; a parse failure here previously read as 0 violations)"
++fi
++
+ # ─── 3. Config present but unparseable → BLOCK (fail-closed) ───────────────
+ if [ -z "$LAYER_TSV" ]; then
+   _layers_verdict 2 \
+@@ -234,12 +245,12 @@
+ # Fallback to find for non-git fixtures (the BATS suite uses bare temp dirs).
+ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+   FILE_LIST=$(git ls-files --cached --others --exclude-standard -- \
+-      '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' 2>/dev/null \
++      '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.java' 2>/dev/null \
+     | grep -v '^\.layer-fixture' || true)
+ else
+   FILE_LIST=$(find "$LAYER_SCAN_ROOT" -type f \
+     \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' \
+-       -o -name '*.mjs' -o -name '*.cjs' \) \
++       -o -name '*.mjs' -o -name '*.cjs' -o -name '*.java' \) \
+     -not -path '*/node_modules/*' -not -path '*/.git/*' \
+     -not -path '*/dist/*' -not -path '*/coverage/*' \
+     -not -path '*/.stryker-tmp/*' -not -path '*/.layer-fixture*' 2>/dev/null | sed 's|^\./||')
+@@ -270,6 +281,9 @@
+ # shellcheck disable=SC2086  # $FILE_LIST MUST be word-split: awk builds FILENAME
+ # from ARGV, and one quoted argument would be treated as a single filename, which
+ # leaves every file unclassified (see the comment on FILENAME above).
++LAYER_SCAN_ERR="${TMPDIR:-/tmp}/xp-layer-scan-err.$$"
++# stderr 落到文件而不是 /dev/null：awk 的语法/运行错误会产出「空 findings」，
++# 而空 findings 在本脚本里等于「全部合规」。把错误吞掉，扫描器坏掉就变成了假绿。
+ FINDINGS=$(XP_LAYER_TSV="$LAYER_TSV_FILE" XP_LAYER_STATS="$LAYER_STATS_FILE" awk '
+   BEGIN {
+     n = 0
+@@ -291,8 +305,61 @@
+       llen[n] = length(f[2])
+     }
+     close(ENVIRON["XP_LAYER_TSV"])
++
++
++    # 预登记真实文件：Java 的 import 在第一条记录处理时就要查「目标文件是否存在」，
++    # 而逐记录的 FNR==1 登记只覆盖「已经读到」的文件，靠它查不到后面的文件。
++    for (k2 = 1; k2 < ARGC; k2++) {
++      f2 = ARGV[k2]
++      sub(/^[.][/]/, "", f2)
++      EXISTS[f2] = 1
++    }
+     if (n == 0) { print "LAYER_TABLE_EMPTY" > "/dev/stderr"; exit 3 }
+   }
++
++
++
++  # 把 Java 全限定 import 映射到一个仓库相对文件路径。
++  #
++  # Java 的 import 是全限定名，没有相对路径可解析。做法：从导入方文件出发逐级上溯，
++  # 在每一个祖先目录 P 上尝试 P/src/main/java/<pkg>/<Type>.java 与 P/src/test/java/...，
++  # 只返回真实存在的文件。
++  #
++  # 两个关键约束（都踩过）：
++  #   1) 不能用「第一个祖先命中即返回」：`a/**` 这种前缀模式会把
++  #      `mod/src/main/java/demo/a/src/main/java/demo/b/Helper.java` 也判给 a 层，
++  #      于是一轮就「命中」了导入方自己的层，违规被 dst==src 静默吞掉。
++  #   2) 只能返回真实文件：虚构路径会命中前缀模式并污染结论。
++  function resolve_java(spec, from,   rel, i, k, cand, pkg, leaf, dir, up, srcroot, rootkind) {
++    rel = spec
++    gsub(/[.]/, "/", rel)
++    k = split(rel, seg, "/")
++    if (k < 2) return ""
++    leaf = seg[k]
++    pkg = substr(rel, 1, length(rel) - length(leaf) - 1)
++    k = split(from, fseg, "/")
++    dir = ""
++    for (i = 1; i < k; i++) dir = (dir == "" ? fseg[i] : dir "/" fseg[i])
++    k = split("main,test", rootkind, ",")
++    while (1) {
++      for (i = 1; i <= k; i++) {
++        srcroot = "src/" rootkind[i] "/java"
++        cand = (dir == "" ? srcroot "/" pkg "/" leaf ".java" : dir "/" srcroot "/" pkg "/" leaf ".java")
++        # 先判存在再判层：`EXISTS[cand] && layer_of(cand)` 在 awk 里有两个副作用——
++        # 读不存在的键会把它「创建」进数组（解析时的虚构路径因此被登记为真实文件），
++        # 且 && 的右侧仍会执行 layer_of。用 in 运算符判定，避免污染文件表。
++        if ((cand in EXISTS) && layer_of(cand) != 0) return cand
++      }
++      if (dir == "") break
++      up = dir
++      sub(/[^/]*$/, "", up)
++      sub(/\/$/, "", up)
++      dir = up
++    }
++    return ""
++  }
++  # `path/**` -> `path`
++
+   function pat2re(p,   s) {
+     s = p
+     gsub(/[.]/, "\\.", s)
+@@ -430,6 +497,7 @@
+   FNR == 1 {
+     file = FILENAME
+     sub(/^[.][/]/, "", file)
++    EXISTS[file] = 1
+     src = layer_of(file)
+     # Classified-file accounting (#REVIEW-R5): a run where the config declares
+     # layers but no file matches any of them is indistinguishable from a clean
+@@ -452,6 +520,34 @@
+     # the generated mirror -- so the checker reported a clean tree while the very
+     # edge its own config forbids existed on disk. A scanner that reads one of the
+     # two import syntaxes is a scanner that can pass without looking.
++    # Java: `import a.b.C;` / `import static a.b.C.m;` is a fully-qualified name,
++    # not a relative specifier, so it is resolved by mapping the package onto the
++    # conventional source roots (resolve_java) and then classified like any other
++    # target. Must return BEFORE the TS/CJS matcher: a Java import never contains
++    # `from`/`require(`, so falling through would silently grade it clean.
++    if (file ~ /[.]java$/ && match(line, /^[ \t]*import[ \t]+(static[ \t]+)?[A-Za-z_][A-Za-z0-9_.]*/)) {
++      spec = substr(line, RSTART, RLENGTH)
++      sub(/^[ \t]*import[ \t]+(static[ \t]+)?/, "", spec)
++      if (src != 0 && spec != "") {
++        tgt = resolve_java(spec, file)
++        if (tgt != "") {
++          dst = layer_of(tgt)
++          # 同一层可以有多个 paths 模式（如 cache 含 cache/** 与 fingerprint/**），
++          # 它们会各占一行 TSV。按「层名」而不是「TSV 行号」判断是否同一层，
++          # 否则层内引用会被误报成 [cache -> cache] 越层依赖。
++          if (dst != 0 && lname[dst] != lname[src]) {
++            # 违规必须写到 stdout 的 findings 流——判定读的是行数，不是计数器。
++            # 只 findings++ 而不打印，会让「有违规」与「0 violations」同时成立。
++            if (forbidden_hit(src, tgt, lname[dst])) {
++              printf "%s\t%s\t%s\t%s\tforbidden\n", file, lname[src], lname[dst], tgt
++            } else if (!allowed_ok(src, tgt, lname[dst])) {
++              printf "%s\t%s\t%s\t%s\n", file, lname[src], lname[dst], tgt
++            }
++          }
++        }
++      }
++      next
++    }
+     while (match(rest, /from[ \t]+"[^"]+"|from[ \t]+\047[^\047]+\047|require\([ \t]*"[^"]+"[ \t]*\)|require\([ \t]*\047[^\047]+\047[ \t]*\)/)) {
+       spec = substr(rest, RSTART, RLENGTH)
+       rest = substr(rest, RSTART + RLENGTH)
+@@ -490,8 +586,14 @@
+       close(ENVIRON["XP_LAYER_STATS"])
+     }
+   }
+-' $FILE_LIST 2>/dev/null)
++' $FILE_LIST 2>"$LAYER_SCAN_ERR")
+ rm -f "$LAYER_TSV_FILE"
++if [ -s "$LAYER_SCAN_ERR" ]; then
++  _layers_verdict 2 \
++    "❌ BLOCKED - the layer scanner failed; boundaries NOT verified (fail-closed)." \
++    "layer_scan_error"
++fi
++rm -f "$LAYER_SCAN_ERR"
+ 
+ if [ -s "$LAYER_STATS_FILE" ]; then
+   read -r LAYER_CLASSIFIED_FILES LAYER_CLASSIFIED < "$LAYER_STATS_FILE" || true

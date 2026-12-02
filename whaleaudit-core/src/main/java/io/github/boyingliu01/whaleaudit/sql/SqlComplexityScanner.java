@@ -49,6 +49,17 @@ public final class SqlComplexityScanner {
 
     /** UTF-8 单字节编码上限（不含）：{@code c < 0x80} 为一字节。 */
     private static final char UTF8_ONE_BYTE_MAX = 0x80;
+    /** UTF-8 编码宽度（字节数）：与上面的码点边界一一对应。 */
+    private static final int UTF8_ONE_BYTE = 1;
+    private static final int UTF8_TWO_BYTES = 2;
+    private static final int UTF8_THREE_BYTES = 3;
+    private static final int UTF8_SURROGATE_PAIR_BYTES = 4;
+
+    /** 关键字长度：与下面 wordIs(...) 的字符序列一一对应，改字符必须同步改长度。 */
+    private static final int WHERE_LEN = 5;
+    private static final int HAVING_LEN = 6;
+    private static final int AND_LEN = 3;
+    private static final int OR_LEN = 2;
 
     /** UTF-8 双字节编码上限（不含）：{@code c < 0x800} 为二字节，否则进入三/四字节分支。 */
     private static final char UTF8_TWO_BYTE_MAX = 0x800;
@@ -111,15 +122,15 @@ public final class SqlComplexityScanner {
             char c = sql.charAt(i);
             int width;
             if (c < UTF8_ONE_BYTE_MAX) {
-                width = 1;
+                width = UTF8_ONE_BYTE;
             } else if (c < UTF8_TWO_BYTE_MAX) {
-                width = 2;
+                width = UTF8_TWO_BYTES;
             } else if (Character.isHighSurrogate(c) && i + 1 < sql.length()
                     && Character.isLowSurrogate(sql.charAt(i + 1))) {
-                width = 4;
+                width = UTF8_SURROGATE_PAIR_BYTES;
                 i++;
             } else {
-                width = 3;
+                width = UTF8_THREE_BYTES;
             }
             count += width;
             if (count > maxBytes) {
@@ -210,8 +221,8 @@ public final class SqlComplexityScanner {
     }
 
     private static boolean isWhereOrHaving(String sql, int start, int len) {
-        return (len == 5 && wordIs(sql, start, 'W', 'H', 'E', 'R', 'E'))
-                || (len == 6 && wordIs(sql, start, 'H', 'A', 'V', 'I', 'N', 'G'));
+        return (len == WHERE_LEN && wordIs(sql, start, 'W', 'H', 'E', 'R', 'E'))
+                || (len == HAVING_LEN && wordIs(sql, start, 'H', 'A', 'V', 'I', 'N', 'G'));
     }
 
     private static boolean isLineCommentStart(String sql, int i) {
@@ -467,8 +478,8 @@ public final class SqlComplexityScanner {
         }
 
         private static boolean isConnector(String sql, int start, int len) {
-            return len == 2 && wordIs(sql, start, 'O', 'R')
-                    || len == 3 && wordIs(sql, start, 'A', 'N', 'D');
+            return len == OR_LEN && wordIs(sql, start, 'O', 'R')
+                    || len == AND_LEN && wordIs(sql, start, 'A', 'N', 'D');
         }
 
         /** 维护 WHERE/HAVING 区域：进入时记深度，到同层终止子句时退出。 */

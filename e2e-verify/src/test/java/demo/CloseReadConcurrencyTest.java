@@ -76,6 +76,9 @@ class CloseReadConcurrencyTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     /** 子进程持有 stdout 的时长（毫秒）：足够让读取线程确定地阻塞在 read 上。 */
     private static final long HOLD_MILLIS = 30000L;
 
+    /** 重新扫描线程栈的间隔。 */
+    private static final long RESCAN_INTERVAL_MILLIS = 20L;
+
     /** 子进程写出的一行。 */
     private static final String PROBE_LINE = "close-read-probe";
 
@@ -281,20 +284,34 @@ class CloseReadConcurrencyTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     private static Thread awaitCloserThread() throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L);
         while (System.nanoTime() < deadline) {
-            for (Thread candidate : Thread.getAllStackTraces().keySet()) {
-                if (candidate.equals(Thread.currentThread())) {
-                    continue;
-                }
-                for (StackTraceElement frame : candidate.getStackTrace()) {
-                    if (frame.getClassName().endsWith("BlockingCloseStream")
-                            && "close".equals(frame.getMethodName())) {
-                        return candidate;
-                    }
-                }
+            Thread found = findClosingThread();
+            if (found != null) {
+                return found;
             }
-            Thread.sleep(20L);
+            Thread.sleep(RESCAN_INTERVAL_MILLIS);
         }
         return null;
+    }
+
+    /** 在全部线程里找一个正卡在 BlockingCloseStream.close() 的。 */
+    private static Thread findClosingThread() {
+        for (Thread candidate : Thread.getAllStackTraces().keySet()) {
+            if (!candidate.equals(Thread.currentThread()) && isInsideClose(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** 该线程的栈里是否有 BlockingCloseStream.close() 这一帧。 */
+    private static boolean isInsideClose(Thread candidate) {
+        for (StackTraceElement frame : candidate.getStackTrace()) {
+            if (frame.getClassName().endsWith("BlockingCloseStream")
+                    && "close".equals(frame.getMethodName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

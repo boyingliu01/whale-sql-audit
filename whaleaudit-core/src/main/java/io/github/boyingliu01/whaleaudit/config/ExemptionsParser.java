@@ -56,6 +56,16 @@ final class ExemptionsParser {
 
     private static final int REQUIRED_COUNT = 7;
 
+    /** 键在 {@link #KEYS} 中的下标。具名下标让 buildEntry 读起来是「取 rule」而不是「取第 3 个」。 */
+    private static final int IDX_ID = 0;
+    private static final int IDX_APP_NAME = 1;
+    private static final int IDX_DB_TYPE = 2;
+    private static final int IDX_RULE = 3;
+    private static final int IDX_FINGERPRINT = 4;
+    private static final int IDX_REASON = 5;
+    private static final int IDX_OWNER = 6;
+    private static final int IDX_REVIEW_BY = 7;
+
     /**
      * 受限子集支持的转义：源字符（{@code ESCAPE_CHARS}）与解码目标（{@code DECODED_CHARS}）按下标一一对应，
      * 必须同步增删。{@code \n}/{@code \r}/{@code \t} 把 parameterize 的多行指纹压成单行标量承载，
@@ -234,16 +244,17 @@ final class ExemptionsParser {
 
     private static ExemptionEntry buildEntry(String[] v, int[] lines) {
         requireNonEmpty(v, lines);
-        String rule = v[3].trim().toUpperCase(Locale.ROOT);
+        String rule = v[IDX_RULE].trim().toUpperCase(Locale.ROOT);
         if (!RuleConfigLoader.knownRuleIds().contains(rule)) {
-            throw fail(lines[3], "未知 ruleId: \"" + v[3] + "\"（支持 WH001-WH009）");
+            throw fail(lines[IDX_RULE], "未知 ruleId: \"" + v[IDX_RULE] + "\"（支持 WH001-WH009）");
         }
-        String dbType = v[2].trim().toLowerCase(Locale.ROOT);
+        String dbType = v[IDX_DB_TYPE].trim().toLowerCase(Locale.ROOT);
         if (!SUPPORTED_DB_TYPES.contains(dbType)) {
-            throw fail(lines[2], "非法 dbType: \"" + v[2] + "\"（支持 mysql/postgresql/oracle）");
+            throw fail(lines[IDX_DB_TYPE], "非法 dbType: \"" + v[IDX_DB_TYPE] + "\"（支持 mysql/postgresql/oracle）");
         }
-        LocalDate reviewBy = parseReviewBy(v[7], lines[7]);
-        return new ExemptionEntry(v[0], v[1], dbType, rule, v[4], v[5], v[6], reviewBy);
+        LocalDate reviewBy = parseReviewBy(v[IDX_REVIEW_BY], lines[IDX_REVIEW_BY]);
+        return new ExemptionEntry(v[IDX_ID], v[IDX_APP_NAME], dbType, rule,
+                v[IDX_FINGERPRINT], v[IDX_REASON], v[IDX_OWNER], reviewBy);
     }
 
     private static void requireNonEmpty(String[] v, int[] lines) {

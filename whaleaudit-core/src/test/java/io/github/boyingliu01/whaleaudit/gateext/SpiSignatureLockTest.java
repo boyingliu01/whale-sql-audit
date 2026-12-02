@@ -1,10 +1,5 @@
 package io.github.boyingliu01.whaleaudit.gateext;
 
-import com.alibaba.druid.DbType;
-import com.alibaba.druid.sql.ast.SQLObject;
-import com.alibaba.druid.sql.ast.SQLStatement;
-import io.github.boyingliu01.whaleaudit.api.RuleConfig;
-import io.github.boyingliu01.whaleaudit.api.Violation;
 import io.github.boyingliu01.whaleaudit.api.WhaleRule;
 import io.github.boyingliu01.whaleaudit.rules.WhaleRules;
 import org.junit.jupiter.api.AfterEach;

@@ -44,9 +44,13 @@ public final class PlanEvidence {
      * {@code sqlDigest}（本身就是 {@code sha256:<hex>}）中，无需处理。</p>
      */
     private static final Map<Character, String> ONE_LINE_ESCAPES;
+    /** 单行转义时按原长预留的余量：常见转义序列（\n / \t / \"）每处最多多 1 个字符。 */
+    private static final int ESCAPE_HEADROOM = 8;
+    /** 单行转义表条目数：map 按「表项数 / 0.75」建初始容量可以免扩容。 */
+    private static final int ONE_LINE_ESCAPE_COUNT = 4;
 
     static {
-        Map<Character, String> m = new HashMap<Character, String>(4);
+        Map<Character, String> m = new HashMap<Character, String>(ONE_LINE_ESCAPE_COUNT);
         m.put('\r', "\\r");
         m.put('\n', "\\n");
         m.put('\t', "\\t");
@@ -159,7 +163,7 @@ public final class PlanEvidence {
         if (raw == null) {
             return null;
         }
-        StringBuilder sb = new StringBuilder(raw.length() + 8);
+        StringBuilder sb = new StringBuilder(raw.length() + ESCAPE_HEADROOM);
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
             String escaped = ONE_LINE_ESCAPES.get(c);

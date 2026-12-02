@@ -1,6 +1,5 @@
 package io.github.boyingliu01.whaleaudit.gateext;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -70,6 +69,43 @@ final class LayerLayers {
      * 由「层名 → 声明 paths」构造。paths 一律先规范化；任一 path 规范化红 ⇒ 抛
      * {@link AssertionError} 并点名该 path（MC-03：中段 {@code *}、非尾部 {@code **} 不受支持）。
      */
+    /** 把一层的 paths 规范化后登记进 map，返回该层的包前缀集合。 */
+    private static Set<String> registerPaths(Map<String, String> map, String name, List<String> paths) {
+        Set<String> packagePrefixes = new LinkedHashSet<>();
+        for (String raw : paths) {
+            checkPathForm(raw);
+            String norm = normalize(raw);
+            if (RED.equals(norm)) {
+                throw new AssertionError("路径规范化后为空（fail-closed，__RED__）: '" + raw + "'");
+            }
+            String prev = map.put(norm, name);
+            if (prev != null && !prev.equals(name)) {
+                throw new AssertionError("路径 '" + norm + "' 同时被层 '" + prev + "' 与 '" + name
+                        + "' 声明（fail-closed：前缀集合必须两两不相交）");
+            }
+            packagePrefixes.add(packageNameOf(norm));
+        }
+        return packagePrefixes;
+    }
+
+    /** 本层前缀不得与其它层前缀互相覆盖（fail-closed：最长前缀判定才有唯一解）。 */
+    private static void assertPrefixesDisjoint(Map<String, String> map, String name,
+                                               Set<String> packagePrefixes) {
+        Map<String, String> packageOwners = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : map.entrySet()) {
+            packageOwners.put(packageNameOf(entry.getKey()), entry.getValue());
+        }
+        for (String p : packagePrefixes) {
+            for (Map.Entry<String, String> other : packageOwners.entrySet()) {
+                String q = other.getKey();
+                if (!q.equals(p) && (q.startsWith(p + ".") || p.startsWith(q + "."))) {
+                    throw new AssertionError("包前缀 '" + p + "'（层 '" + name + "'）与 '" + q + "'（层 '"
+                            + other.getValue() + "'）互相覆盖（fail-closed：前缀集合必须两两不相交）");
+                }
+            }
+        }
+    }
+
     static LayerLayers from(Map<String, ? extends List<String>> declarations,
                             Map<String, ? extends List<String>> allowedImports) {
         if (declarations == null || declarations.isEmpty()) {
@@ -86,33 +122,8 @@ final class LayerLayers {
             if (paths == null || paths.isEmpty()) {
                 throw new AssertionError("层 '" + name + "' 的 paths 为空（fail-closed）");
             }
-            Set<String> packagePrefixes = new LinkedHashSet<>();
-            for (String raw : paths) {
-                checkPathForm(raw);
-                String norm = normalize(raw);
-                if (RED.equals(norm)) {
-                    throw new AssertionError("路径规范化后为空（fail-closed，__RED__）: '" + raw + "'");
-                }
-                String prev = map.put(norm, name);
-                if (prev != null && !prev.equals(name)) {
-                    throw new AssertionError("路径 '" + norm + "' 同时被层 '" + prev + "' 与 '" + name
-                            + "' 声明（fail-closed：前缀集合必须两两不相交）");
-                }
-                packagePrefixes.add(packageNameOf(norm));
-            }
-            Map<String, String> packageOwners = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : map.entrySet()) {
-                packageOwners.put(packageNameOf(entry.getKey()), entry.getValue());
-            }
-            for (String p : packagePrefixes) {
-                for (Map.Entry<String, String> other : packageOwners.entrySet()) {
-                    String q = other.getKey();
-                    if (!q.equals(p) && (q.startsWith(p + ".") || p.startsWith(q + "."))) {
-                        throw new AssertionError("包前缀 '" + p + "'（层 '" + name + "'）与 '" + q + "'（层 '"
-                                + other.getValue() + "'）互相覆盖（fail-closed：前缀集合必须两两不相交）");
-                    }
-                }
-            }
+            Set<String> packagePrefixes = registerPaths(map, name, paths);
+            assertPrefixesDisjoint(map, name, packagePrefixes);
             List<String> allowedList = allowedImports.get(name);
             allowedMap.put(name, new LinkedHashSet<>(allowedList == null
                     ? Collections.<String>emptyList() : allowedList));

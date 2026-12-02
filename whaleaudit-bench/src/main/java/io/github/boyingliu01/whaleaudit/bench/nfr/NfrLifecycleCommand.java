@@ -23,6 +23,12 @@ import java.util.concurrent.TimeUnit;
  */
 final class NfrLifecycleCommand {
 
+    private static final int WORKER_COUNT = 2;
+    private static final String WORKER_PREFIX = "nfr-steady-";
+    private static final long WORKER_SLEEP_MILLIS = 10L;
+    private static final long SAMPLE_INTERVAL_MILLIS = 5000L;
+    private static final long WORKER_JOIN_MILLIS = 2000L;
+
     private NfrLifecycleCommand() {
     }
 
@@ -44,30 +50,8 @@ final class NfrLifecycleCommand {
 
         NfrDb db = null;
         try {
-            for (int i = 0; i < cycles; i++) {
-                db = NfrDb.open(options, NfrDb.Mode.L2);
-                if (!ensureFaultTableAndQuery(db)) {
-                    counts.queryFailures++;
-                }
-                threadsDuring.add(whaleThreads());
-                mbeansDuring.add(auditMBeans());
-                long start = System.nanoTime();
-                db.close();
-                destroyMillis.add((System.nanoTime() - start) / 1_000_000L);
-                db = null;
-            }
-
-            counts.threadsAfterCycles = whaleThreads();
-            counts.mbeansAfterCycles = auditMBeans();
-
-            List<Integer> steadyThreads = steadyLoad(options, steadySeconds,
-                    threadsDuring, mbeansDuring);
-            counts.threadsAfterSteady = whaleThreads();
-            counts.mbeansAfterSteady = auditMBeans();
-            counts.steadyMinThreads = steadyThreads.get(0);
-            counts.steadyMaxThreads = steadyThreads.get(1);
-            counts.measureDestroy(destroyMillis);
-
+            runCycles(options, cycles, counts, threadsDuring, mbeansDuring, destroyMillis);
+            runSteadyPhase(options, steadySeconds, counts, threadsDuring, mbeansDuring, destroyMillis);
             NfrJson json = report(counts, options, dbVersion, cycles, steadySeconds,
                     steadyMBeans(mbeansDuring));
             write(options, json.toString());
@@ -78,6 +62,37 @@ final class NfrLifecycleCommand {
                 db.close();
             }
         }
+    }
+
+    /** N 轮「建池 → 查询 → 销毁」，每轮记录存活线程/MBean 数与销毁耗时。 */
+    private static void runCycles(NfrOptions options, int cycles, Counts counts,
+                                  List<Integer> threadsDuring, List<Integer> mbeansDuring,
+                                  List<Long> destroyMillis) throws SQLException {
+        for (int i = 0; i < cycles; i++) {
+            NfrDb db = NfrDb.open(options, NfrDb.Mode.L2);
+            if (!ensureFaultTableAndQuery(db)) {
+                counts.queryFailures++;
+            }
+            threadsDuring.add(whaleThreads());
+            mbeansDuring.add(auditMBeans());
+            long start = System.nanoTime();
+            db.close();
+            destroyMillis.add((System.nanoTime() - start) / 1_000_000L);
+        }
+    }
+
+    /** 稳态阶段：持续负载下观察线程/MBean 是否漂移，并记入计数。 */
+    private static void runSteadyPhase(NfrOptions options, int steadySeconds, Counts counts,
+                                       List<Integer> threadsDuring, List<Integer> mbeansDuring,
+                                       List<Long> destroyMillis) throws Exception {
+        counts.threadsAfterCycles = whaleThreads();
+        counts.mbeansAfterCycles = auditMBeans();
+        List<Integer> steady = steadyLoad(options, steadySeconds, threadsDuring, mbeansDuring);
+        counts.threadsAfterSteady = whaleThreads();
+        counts.mbeansAfterSteady = auditMBeans();
+        counts.steadyMinThreads = steady.get(0);
+        counts.steadyMaxThreads = steady.get(1);
+        counts.measureDestroy(destroyMillis);
     }
 
     /** 观察结果 -> 证据 JSON。字段与历史归档逐字一致，判定逻辑集中在 {@link Counts}。 */
@@ -118,58 +133,84 @@ final class NfrLifecycleCommand {
                                             List<Integer> threadsDuring, List<Integer> mbeansDuring)
             throws Exception {
         NfrDb db = NfrDb.open(options, NfrDb.Mode.L2);
-        int minThreads = Integer.MAX_VALUE;
-        int maxThreads = 0;
-        int minMbeans = Integer.MAX_VALUE;
-        int maxMbeans = 0;
         CountDownLatch stop = new CountDownLatch(1);
         List<Thread> workers = new ArrayList<Thread>();
+        int[] minMax = {Integer.MAX_VALUE, 0, Integer.MAX_VALUE, 0};
         try {
-            for (int i = 0; i < 2; i++) {
-                Thread worker = new Thread(() -> {
-                    try (Connection c = db.dataSource().getConnection();
-                         Statement st = c.createStatement()) {
-                        while (stop.getCount() > 0) {
-                            try (ResultSet rs = st.executeQuery(
-                                    "SELECT id FROM nfr_orders WHERE id = 1")) {
-                                rs.next();
-                            }
-                            Thread.sleep(10L);
-                        }
-                    } catch (SQLException | InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                }, "nfr-steady-" + i);
-                worker.setDaemon(true);
-                worker.start();
-                workers.add(worker);
-            }
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
-            while (System.nanoTime() < deadline) {
-                int threads = whaleThreads();
-                int mbeans = auditMBeans();
-                minThreads = Math.min(minThreads, threads);
-                maxThreads = Math.max(maxThreads, threads);
-                minMbeans = Math.min(minMbeans, mbeans);
-                maxMbeans = Math.max(maxMbeans, mbeans);
-                threadsDuring.add(threads);
-                mbeansDuring.add(mbeans);
-                Thread.sleep(5000L);
-            }
+            startWorkers(db, stop, workers);
+            sampleUntil(seconds, stop, threadsDuring, mbeansDuring, minMax);
         } finally {
-            stop.countDown();
-            for (Thread worker : workers) {
-                worker.join(2000L);
-            }
+            stopAndJoin(stop, workers);
             db.close();
         }
+        return ranges(minMax);
+    }
+
+    /** 常驻工作线程：稳态期间持续压查询，用于观察线程/MBean 是否漂移。 */
+    private static void startWorkers(NfrDb db, CountDownLatch stop, List<Thread> workers) {
+        for (int i = 0; i < WORKER_COUNT; i++) {
+            Thread worker = new Thread(() -> runWorker(db, stop), WORKER_PREFIX + i);
+            worker.setDaemon(true);
+            worker.start();
+            workers.add(worker);
+        }
+    }
+
+    /** 一个工作线程的循环体：长连接 + 短查询，直到 stop 归零。 */
+    private static void runWorker(NfrDb db, CountDownLatch stop) {
+        try (Connection c = db.dataSource().getConnection();
+             Statement st = c.createStatement()) {
+            while (stop.getCount() > 0) {
+                try (ResultSet rs = st.executeQuery("SELECT id FROM nfr_orders WHERE id = 1")) {
+                    rs.next();
+                }
+                Thread.sleep(WORKER_SLEEP_MILLIS);
+            }
+        } catch (SQLException | InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** 按采样周期记录线程数与 MBean 数，同时维护 min/max。 */
+    private static void sampleUntil(int seconds, CountDownLatch stop,
+                                    List<Integer> threadsDuring, List<Integer> mbeansDuring,
+                                    int[] minMax) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (System.nanoTime() < deadline && stop.getCount() > 0) {
+            int threads = whaleThreads();
+            int mbeans = auditMBeans();
+            minMax[0] = Math.min(minMax[0], threads);
+            minMax[1] = Math.max(minMax[1], threads);
+            minMax[2] = Math.min(minMax[2], mbeans);
+            minMax[3] = Math.max(minMax[3], mbeans);
+            threadsDuring.add(threads);
+            mbeansDuring.add(mbeans);
+            Thread.sleep(SAMPLE_INTERVAL_MILLIS);
+        }
+    }
+
+    /** 停表并等线程退出（有上限，避免卡死）。 */
+    private static void stopAndJoin(CountDownLatch stop, List<Thread> workers) {
+        stop.countDown();
+        for (Thread worker : workers) {
+            try {
+                worker.join(WORKER_JOIN_MILLIS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** min/max 四元组 -> 结果列表；未采样到任何值时 min 记 0。 */
+    private static List<Integer> ranges(int[] minMax) {
         List<Integer> range = new ArrayList<Integer>();
-        range.add(minThreads == Integer.MAX_VALUE ? 0 : minThreads);
-        range.add(maxThreads);
-        range.add(maxMbeans);
-        range.add(minMbeans == Integer.MAX_VALUE ? 0 : minMbeans);
+        range.add(minMax[0] == Integer.MAX_VALUE ? 0 : minMax[0]);
+        range.add(minMax[1]);
+        range.add(minMax[3]);
+        range.add(minMax[2] == Integer.MAX_VALUE ? 0 : minMax[2]);
         return range;
     }
+
 
     private static int steadyMBeans(List<Integer> values) {
         int max = 0;

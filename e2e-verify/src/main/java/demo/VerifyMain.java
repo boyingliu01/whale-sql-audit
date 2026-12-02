@@ -2,7 +2,6 @@ package demo;
 
 import com.alibaba.druid.DbType;
 import com.alibaba.druid.pool.DruidDataSource;
-import io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -14,9 +13,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Properties;
 import java.util.Set;
-import javax.management.AttributeNotFoundException;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
 import javax.management.openmbean.CompositeData;
@@ -49,16 +46,27 @@ public final class VerifyMain {
 
     /** 结果聚合器：逐用例结果 → 汇总 + 退出码（可被单测直接构造并注入错误期望）。 */
     private static final VerifyAggregator AGGREGATOR = new VerifyAggregator();
+    private static final String MARK_PASS = "[通过]";
+    private static final String MARK_FAIL = "[失败!]";
+    private static final String FMT_SUCCEEDED = ", Succeeded=";
+    private static final String MODE_WAIVER = "waiver";
+    private static final String MODE_BASELINE = "baseline";
+    private static final String MODE_ENFORCED = "enforced";
+    private static final String DB_MYSQL = "mysql";
+    private static final String ARG_MODE = "--mode";
+    private static final String RULE_WH001 = "WH001";
+    private static final String FMT_RESULT_ROW = "  %-8s %-32s %s%n";
+    private static final String FMT_ELIGIBLE = ", Eligible=";
+    private static final String FMT_SAMPLED = ", Sampled=";
 
     /** stdout 稳定标记：脚本据此确认运行的是哪个方言模式。 */
     private static final String MARKER_MODE = "  [E2E-MODE] ";
 
     /** PG 模式的数据源标识：与 MySQL 模式区分，JMX ObjectName 按 ds 区分多数据源。 */
-    private static final String DS_ID_PG = "verify-app-pg";
 
     /** PG 模式期望命中的规则集合。 */
     private static final String[] PG_EXPECTED_RULES = {
-        "WH001", "WH002", "WH004", "WH005", "WH006", "WH007", "WH008"};
+        RULE_WH001, "WH002", "WH004", "WH005", "WH006", "WH007", "WH008"};
 
     /**
      * MySQL 模式期望命中的规则集合。
@@ -71,7 +79,7 @@ public final class VerifyMain {
      * 读者会以为 9 条规则都验证过了（仓库 issue #24）。</p>
      */
     private static final String[] MYSQL_EXPECTED_RULES = {
-        "WH001", "WH002", "WH003", "WH004", "WH005", "WH006", "WH007", "WH008"};
+        RULE_WH001, "WH002", "WH003", "WH004", "WH005", "WH006", "WH007", "WH008"};
 
     /**
      * 被测版本标识（banner 行）。
@@ -151,7 +159,7 @@ public final class VerifyMain {
         int cursor = 0;
         while (cursor < args.length) {
             String arg = args[cursor];
-            if ("--mode".equals(arg)) {
+            if (ARG_MODE.equals(arg)) {
                 if (cursor + 1 >= args.length) {
                     throw usageError("--mode 缺少取值（合法值: mysql, pg）");
                 }
@@ -168,7 +176,7 @@ public final class VerifyMain {
     }
 
     private static Mode parseModeValue(String value) {
-        if ("mysql".equalsIgnoreCase(value)) {
+        if (DB_MYSQL.equalsIgnoreCase(value)) {
             return Mode.MYSQL;
         }
         if ("pg".equalsIgnoreCase(value) || "postgresql".equalsIgnoreCase(value)) {
@@ -200,20 +208,20 @@ public final class VerifyMain {
     private static void runMysqlVerification() throws SQLException, IOException {
         ViolationCapture.reset();
         banner("一、规则命中验证（治理模式 baseline：只告警，不阻断）");
-        withDataSource("baseline", VerifyMain::runBaselineSuite);
+        withDataSource(MODE_BASELINE, VerifyMain::runBaselineSuite);
 
         banner("二、阻断能力验证（治理模式 enforced：WH001 应真拦住）");
-        withDataSource("enforced", VerifyMain::runEnforcedSuite);
+        withDataSource(MODE_ENFORCED, VerifyMain::runEnforcedSuite);
 
         banner("三、合规写法对照（必须不产生任何告警）");
-        withDataSource("baseline", VerifyMain::runCleanSuite);
+        withDataSource(MODE_BASELINE, VerifyMain::runCleanSuite);
 
         banner("四、执行计划采集验证（同一 SQL 重复执行以越过采样阈值）");
-        withDataSource("baseline", VerifyMain::runPlanSuite);
+        withDataSource(MODE_BASELINE, VerifyMain::runPlanSuite);
 
         banner("五、例外豁免验证（appName + 台账命中 → 放行 + WAIVED 留痕；未命中 → 仍阻断）");
         waiverLedgerPath = prepareWaiverLedger();
-        withDataSource("waiver", VerifyMain::runWaiverSuite);
+        withDataSource(MODE_WAIVER, VerifyMain::runWaiverSuite);
     }
 
     // -----------------------------------------------------------------
@@ -235,16 +243,16 @@ public final class VerifyMain {
         out(MARKER_MODE + "pg");
 
         banner("一、PostgreSQL 规则命中验证（治理模式 baseline：只告警，不阻断）");
-        withPgDataSource("baseline", VerifyMain::runPgBaselineSuite);
+        withPgDataSource(MODE_BASELINE, VerifyMain::runPgBaselineSuite);
 
         banner("二、PostgreSQL 阻断能力验证（治理模式 enforced：WH001 应真拦住）");
-        withPgDataSource("enforced", VerifyMain::runPgEnforcedSuite);
+        withPgDataSource(MODE_ENFORCED, VerifyMain::runPgEnforcedSuite);
 
         banner("三、PostgreSQL 合规写法对照（必须不产生任何告警）");
-        withPgDataSource("baseline", VerifyMain::runPgCleanSuite);
+        withPgDataSource(MODE_BASELINE, VerifyMain::runPgCleanSuite);
 
         banner("四、PostgreSQL 执行计划采集验证（EXPLAIN (FORMAT JSON)）");
-        withPgDataSource("baseline", VerifyMain::runPgPlanSuite);
+        withPgDataSource(MODE_BASELINE, VerifyMain::runPgPlanSuite);
     }
 
     // -----------------------------------------------------------------
@@ -277,7 +285,7 @@ public final class VerifyMain {
         out("  结果：" + AGGREGATOR.failedCount() + " 条用例不符合期望 ❌");
         if (mode == Mode.PG) {
             // PG 模式的用例名是可解析标识符，直接点名，省得人去翻 stdout
-            out("    不符合期望的用例: " + joinNames(AGGREGATOR.failedCaseNames()));
+            out("    不符合期望的用例: " + String.join(", ", AGGREGATOR.failedCaseNames()));
         }
         exit(1);
     }
@@ -334,25 +342,14 @@ public final class VerifyMain {
         AGGREGATOR.recordMissingCases("用例总数不足");
     }
 
-    private static String joinNames(List<String> names) {
-        StringBuilder sb = new StringBuilder();
-        for (String n : names) {
-            if (sb.length() > 0) {
-                sb.append(", ");
-            }
-            sb.append(n);
-        }
-        return sb.toString();
-    }
-
     // -----------------------------------------------------------------
     // 数据源
     // -----------------------------------------------------------------
 
     private static void withDataSource(String mode, Suite suite) throws SQLException {
-        DruidDataSource ds = buildDataSource(mode);
+        DruidDataSource ds = VerifyDataSource.mysql(mode, waiverLedgerPath);
         try {
-            prepareSchema(ds);
+            VerifyDataSource.prepareSchema(ds);
             suite.run(ds);
         } finally {
             ds.close();
@@ -361,9 +358,9 @@ public final class VerifyMain {
 
     /** PG 模式的独立数据源：H2 的 PostgreSQL 兼容模式 + {@code dbtype=postgresql}。 */
     private static void withPgDataSource(String mode, Suite suite) throws SQLException {
-        DruidDataSource ds = buildPgDataSource(mode);
+        DruidDataSource ds = VerifyDataSource.postgresql(mode);
         try {
-            prepareSchema(ds);
+            VerifyDataSource.prepareSchema(ds);
             suite.run(ds);
         } finally {
             ds.close();
@@ -377,118 +374,6 @@ public final class VerifyMain {
      * {@code META-INF/druid-filter.properties} 已注册该短名，这是最贴近真实项目的
      * 接入方式（Spring 里就是一行 {@code druid.filters=...}）。</p>
      */
-    private static DruidDataSource buildDataSource(String mode) throws SQLException {
-        DruidDataSource ds = new DruidDataSource();
-        // 每个阶段独立的内存库，避免上一阶段的表结构/数据影响下一阶段
-        ds.setUrl("jdbc:h2:mem:verify-" + mode + "-" + System.nanoTime()
-                + ";DB_CLOSE_DELAY=-1;MODE=MySQL");
-        ds.setUsername("sa");
-        ds.setPassword("");
-        ds.setDriverClassName("org.h2.Driver");
-        ds.setInitialSize(1);
-        ds.setValidationQuery("SELECT 1");
-        ds.setMaxActive(5);
-
-        ds.setFilters("whaleAudit");
-        ds.setConnectProperties(auditProperties(mode));
-        ds.init();
-
-        out("  [数据源] H2 in-memory（MODE=MySQL）· filters=whaleAudit · mode=" + mode);
-        return ds;
-    }
-
-    /** PG 版数据源：URL 走 MODE=PostgreSQL，审计侧 {@code whale.audit.dbtype=postgresql}。 */
-    private static DruidDataSource buildPgDataSource(String mode) throws SQLException {
-        DruidDataSource ds = new DruidDataSource();
-        ds.setUrl("jdbc:h2:mem:verify-pg-" + mode + "-" + System.nanoTime()
-                + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL");
-        ds.setUsername("sa");
-        ds.setPassword("");
-        ds.setDriverClassName("org.h2.Driver");
-        ds.setInitialSize(1);
-        ds.setValidationQuery("SELECT 1");
-        ds.setMaxActive(5);
-
-        ds.setFilters("whaleAudit");
-        ds.setConnectProperties(pgAuditProperties(mode));
-        ds.init();
-
-        out("  [数据源] H2 in-memory（MODE=PostgreSQL）· filters=whaleAudit · mode=" + mode);
-        return ds;
-    }
-
-    /** 审计侧配置。真实项目里这些从 application.properties 透传。 */
-    private static Properties auditProperties(String mode) {
-        Properties p = new Properties();
-        p.setProperty("whale.audit.env", "dev");
-        p.setProperty(WhaleAuditFilter.KEY_DATA_SOURCE_ID, "verify-app");
-        // 全局治理模式只有 off|baseline；enforced 是「规则级」阶段（见下方 WH001）
-        p.setProperty("whale.audit.governance.mode", "baseline");
-        applyEnforcedStage(p, mode);
-        if ("waiver".equals(mode)) {
-            // 豁免阶段同样要 WH001 enforced + 可阻断，才能证明「未命中台账的违规仍被拦」。
-            p.setProperty("whale.audit.shadow", "false");
-            p.setProperty("whale.audit.env", "dev");
-            p.setProperty("whale.audit.rule.WH001.governance", "enforced");
-            // dbType 显式钉死 mysql：处置点指纹用 ac.getDbType() 参数化，台账指纹用
-            // SqlFingerprintTool(mysql) 计算，两者同源才能字节级命中（四元组的 dbType 维）。
-            p.setProperty("whale.audit.dbtype", "mysql");
-            p.setProperty("whale.audit.appName", WAIVER_APP_NAME);
-            p.setProperty("whale.audit.exemptions.path", waiverLedgerPath);
-        }
-        // WH008 默认 OFF，这里显式打开以便验证该规则确实工作
-        p.setProperty("whale.audit.rule.WH008.level", "warn");
-        // 执行计划采集默认关闭，打开以验证 EXPLAIN 链路（H2 上会诚实落为 UNKNOWN）
-        p.setProperty("whale.audit.explain.enabled", "true");
-        return p;
-    }
-
-    /** PG 版审计配置：方言切 postgresql，数据源标识与 MySQL 模式区分。 */
-    private static Properties pgAuditProperties(String mode) {
-        Properties p = new Properties();
-        p.setProperty("whale.audit.env", "dev");
-        p.setProperty(WhaleAuditFilter.KEY_DATA_SOURCE_ID, DS_ID_PG);
-        p.setProperty("whale.audit.governance.mode", "baseline");
-        applyEnforcedStage(p, mode);
-        p.setProperty("whale.audit.rule.WH008.level", "warn");
-        p.setProperty("whale.audit.explain.enabled", "true");
-        // 方言：PG 一等公民（ADR-004 的有效方言在装配期由 dbType 定下）
-        p.setProperty("whale.audit.dbtype", "postgresql");
-        return p;
-    }
-
-    /**
-     * enforced 阶段的开关组合（三重条件缺一不可，见 {@code ViolationDisposer.disposeError}）：
-     * 1) shadow=false —— 出厂默认 true，会让一切阻断降级为只告警；
-     * 2) env != PROD —— prod 环境强制观测不阻断；
-     * 3) 规则治理阶段 = enforced。
-     */
-    private static void applyEnforcedStage(Properties p, String mode) {
-        if ("enforced".equals(mode)) {
-            p.setProperty("whale.audit.shadow", "false");
-            p.setProperty("whale.audit.env", "dev");
-            p.setProperty("whale.audit.rule.WH001.governance", "enforced");
-        }
-    }
-
-    private static void prepareSchema(DataSource ds) throws SQLException {
-        try (Connection c = ds.getConnection(); Statement st = c.createStatement()) {
-            st.execute("CREATE TABLE users (id BIGINT PRIMARY KEY, name VARCHAR(64), vip INT)");
-            st.execute("CREATE TABLE orders ("
-                    + "id BIGINT PRIMARY KEY, order_no VARCHAR(64), user_id BIGINT, "
-                    + "status INT, created_at TIMESTAMP)");
-            for (int i = 1; i <= 200; i++) {
-                st.execute("INSERT INTO users VALUES (" + i + ", 'user" + i + "', " + (i % 2) + ")");
-            }
-            for (int i = 1; i <= 500; i++) {
-                st.execute("INSERT INTO orders VALUES (" + i + ", 'NO" + i + "', " + (i % 200 + 1)
-                        + ", " + (i % 3) + ", TIMESTAMP '2026-01-0" + (i % 9 + 1) + " 10:00:00')");
-            }
-        }
-        out("  [表结构] users(200 行) / orders(500 行)");
-        out("");
-    }
-
     // -----------------------------------------------------------------
     // 阶段用例
     // -----------------------------------------------------------------
@@ -552,8 +437,8 @@ public final class VerifyMain {
         }
         boolean ok = missing.isEmpty() && unexpected.isEmpty();
         out("");
-        outf("  %-8s %-32s %s%n",
-                ok ? "[通过]" : "[失败!]",
+        outf(FMT_RESULT_ROW,
+                ok ? MARK_PASS : MARK_FAIL,
                 assertionName,
                 ok ? "已观测到 " + fired.size() + " 条规则：" + joinSorted(fired)
                    : "以下规则未被观测到（样本失效）：" + missing
@@ -636,8 +521,8 @@ public final class VerifyMain {
             return 1;
         });
 
-        assertWaivedFired("WH001");
-        assertExemptionHits("WH001");
+        assertWaivedFired(RULE_WH001);
+        assertExemptionHits(RULE_WH001);
     }
 
     /**
@@ -663,7 +548,7 @@ public final class VerifyMain {
         out("  已重复执行函数包裹查询 " + repeat + " 次");
         // 采集是异步旁路：主线程跑完时队列可能还没消费完，等它收敛再读 JMX
         awaitQuiescence();
-        dumpJmx();
+        JmxReport.dump();
         assertPlanCollection();
     }
 
@@ -760,7 +645,7 @@ public final class VerifyMain {
         out("  已重复执行函数包裹查询 " + executed + " 次"
                 + (executed < repeat ? "（目标 " + repeat + " 次，第 " + (executed + 1) + " 次异常中断）" : ""));
         awaitQuiescence();
-        dumpJmx();
+        JmxReport.dump();
         assertPgPlanCollection(probe);
     }
 
@@ -820,17 +705,18 @@ public final class VerifyMain {
      * @param probe 引擎能力探测结果
      */
     private static void assertPgPlanCollection(ExplainJsonProbe probe) {
-        long submitted = readAttr(DS_ID_PG, "Submitted");
-        long eligible = readAttr(DS_ID_PG, "Eligible");
-        long sampled = readAttr(DS_ID_PG, "Sampled");
-        long succeeded = readAttr(DS_ID_PG, "Succeeded");
-        long failed = readAttr(DS_ID_PG, "Failed");
-        long unsupported = readAttr(DS_ID_PG, "UnsupportedDialect");
+        long submitted = JmxReport.readAttr(VerifyConfig.DS_ID_PG, "Submitted");
+        long eligible = JmxReport.readAttr(VerifyConfig.DS_ID_PG, "Eligible");
+        long sampled = JmxReport.readAttr(VerifyConfig.DS_ID_PG, "Sampled");
+        long succeeded = JmxReport.readAttr(VerifyConfig.DS_ID_PG, "Succeeded");
+        long failed = JmxReport.readAttr(VerifyConfig.DS_ID_PG, "Failed");
+        long unsupported = JmxReport.readAttr(VerifyConfig.DS_ID_PG, "UnsupportedDialect");
         boolean ok = pgPlanOk(probe.capability, submitted, sampled, succeeded, failed, unsupported);
-        outf("  %-8s %-32s %s%n",
-                ok ? "[通过]" : "[失败!]",
+        outf(FMT_RESULT_ROW,
+                ok ? MARK_PASS : MARK_FAIL,
                 "pg.plan.pipeline",
-                pgPlanMessage(ok, probe, submitted, eligible, sampled, succeeded, failed, unsupported));
+                pgPlanMessage(ok, probe,
+                        new PgPlanCounts(submitted, eligible, sampled, succeeded, failed, unsupported)));
         AGGREGATOR.recordAssertion("pg.plan.pipeline", ok);
     }
 
@@ -866,16 +752,35 @@ public final class VerifyMain {
     /**
      * 采集链路断言的说明文字：通过时给实测值，不通过时给期望与实测的对照。
      */
-    private static String pgPlanMessage(boolean ok, ExplainJsonProbe probe, long submitted, long eligible,
-                                        long sampled, long succeeded, long failed, long unsupported) {
+    /** pg 采集链路的计数快照：把 7 个位置参数收成一个对象。 */
+    private static final class PgPlanCounts {
+        final long submitted;
+        final long eligible;
+        final long sampled;
+        final long succeeded;
+        final long failed;
+        final long unsupported;
+
+        PgPlanCounts(long submitted, long eligible, long sampled, long succeeded,
+                     long failed, long unsupported) {
+            this.submitted = submitted;
+            this.eligible = eligible;
+            this.sampled = sampled;
+            this.succeeded = succeeded;
+            this.failed = failed;
+            this.unsupported = unsupported;
+        }
+    }
+
+    private static String pgPlanMessage(boolean ok, ExplainJsonProbe probe, PgPlanCounts c) {
         if (ok) {
             if (probe.capability == ExplainJsonCapability.SUPPORTED) {
-                return "Submitted=" + submitted + ", Eligible=" + eligible
-                        + ", Sampled=" + sampled + ", Succeeded=" + succeeded
+                return "Submitted=" + c.submitted + FMT_ELIGIBLE + c.eligible
+                        + FMT_SAMPLED + c.sampled + FMT_SUCCEEDED + c.succeeded
                         + "（引擎支持 EXPLAIN (FORMAT JSON)，采集成功）";
             }
-            return "Submitted=" + submitted + ", Eligible=" + eligible
-                    + ", Sampled=" + sampled + ", Failed=" + failed
+            return "Submitted=" + c.submitted + FMT_ELIGIBLE + c.eligible
+                    + FMT_SAMPLED + c.sampled + ", Failed=" + c.failed
                     + "（本次环境不能执行 EXPLAIN (FORMAT JSON)：引擎不支持该语法，"
                     + "失败被诚实计数，业务 SQL 未受影响）";
         }
@@ -886,9 +791,9 @@ public final class VerifyMain {
         String expectation = probe.capability == ExplainJsonCapability.SUPPORTED
                 ? "Submitted>0 且 Sampled>0 且 Succeeded>0 且 UnsupportedDialect=0"
                 : "Submitted>0 且 Sampled>0 且 Failed>0 且 Succeeded=0 且 UnsupportedDialect=0";
-        return "期望 " + expectation + "，实际 Submitted=" + submitted + ", Eligible=" + eligible
-                + ", Sampled=" + sampled
-                + ", Succeeded=" + succeeded + ", Failed=" + failed + ", UnsupportedDialect=" + unsupported;
+        return "期望 " + expectation + "，实际 Submitted=" + c.submitted + FMT_ELIGIBLE + c.eligible
+                + FMT_SAMPLED + c.sampled
+                + FMT_SUCCEEDED + c.succeeded + ", Failed=" + c.failed + ", UnsupportedDialect=" + c.unsupported;
     }
 
     /**
@@ -904,24 +809,24 @@ public final class VerifyMain {
      * 而失效的表现就是 Sampled 恒为 0，日志上看不出任何异常。</p>
      */
     private static void assertPlanCollection() {
-        long submitted = readAttr("Submitted");
-        long eligible = readAttr("Eligible");
-        long sampled = readAttr("Sampled");
-        long succeeded = readAttr("Succeeded");
-        long rejected = readAttr("Failed") + readAttr("Dropped") + readAttr("RateLimited");
+        long submitted = JmxReport.readAttr("Submitted");
+        long eligible = JmxReport.readAttr("Eligible");
+        long sampled = JmxReport.readAttr("Sampled");
+        long succeeded = JmxReport.readAttr("Succeeded");
+        long rejected = JmxReport.readAttr("Failed") + JmxReport.readAttr("Dropped") + JmxReport.readAttr("RateLimited");
         boolean ok = sampled > 0 && succeeded > 0;
-        outf("  %-8s %-32s %s%n",
-                ok ? "[通过]" : "[失败!]",
+        outf(FMT_RESULT_ROW,
+                ok ? MARK_PASS : MARK_FAIL,
                 "执行计划采集链路",
-                ok ? "Submitted=" + submitted + ", Eligible=" + eligible
-                   + ", Sampled=" + sampled + ", Succeeded=" + succeeded
+                ok ? "Submitted=" + submitted + FMT_ELIGIBLE + eligible
+                   + FMT_SAMPLED + sampled + FMT_SUCCEEDED + succeeded
                    : "期望 Sampled>0 且 Succeeded>0，实际 Submitted=" + submitted
-                     + ", Eligible=" + eligible + ", Sampled=" + sampled
-                     + ", Succeeded=" + succeeded);
+                     + FMT_ELIGIBLE + eligible + FMT_SAMPLED + sampled
+                     + FMT_SUCCEEDED + succeeded);
         AGGREGATOR.recordAssertion("执行计划采集链路", ok);
         // 失败/丢弃/限流在正常路径上应为 0；非 0 说明采集在真实报错，需人工看日志
         if (rejected > 0) {
-            outf("  %-8s %-32s %s%n", "[注意]", "采集失败/丢弃/限流计数",
+            outf(FMT_RESULT_ROW, "[注意]", "采集失败/丢弃/限流计数",
                     "Failed+Dropped+RateLimited=" + rejected + "（正常路径应为 0，请查看上方日志）");
         }
     }
@@ -930,7 +835,7 @@ public final class VerifyMain {
     private static void awaitQuiescence() {
         long last = -1;
         for (int i = 0; i < 40; i++) {
-            long cur = readAttr("Succeeded");
+            long cur = JmxReport.readAttr("Succeeded");
             if (cur == last && cur > 0) {
                 return;
             }
@@ -944,83 +849,10 @@ public final class VerifyMain {
         }
     }
 
-    private static long readAttr(String attr) {
-        try {
-            MBeanServer srv = ManagementFactory.getPlatformMBeanServer();
-            Set<ObjectName> ns = srv.queryNames(new ObjectName("whale.audit:type=PlanMetrics,*"), null);
-            for (ObjectName n : ns) {
-                Object v = srv.getAttribute(n, attr);
-                if (v instanceof Number) {
-                    return ((Number) v).longValue();
-                }
-            }
-        } catch (Exception ignore) {
-            // 属性不存在或 MBean 未注册：返回 -1 让调用方继续轮询
-        }
-        return -1;
-    }
-
-    /** 按数据源标识读属性（PG 模式专用：避免读到其它数据源的同名 MBean）。 */
-    private static long readAttr(String dataSourceId, String attr) {
-        try {
-            MBeanServer srv = ManagementFactory.getPlatformMBeanServer();
-            ObjectName target = new ObjectName("whale.audit:type=PlanMetrics,ds="
-                    + ObjectName.quote(dataSourceId));
-            if (!srv.isRegistered(target)) {
-                return -1;
-            }
-            Object v = srv.getAttribute(target, attr);
-            if (v instanceof Number) {
-                return ((Number) v).longValue();
-            }
-        } catch (Exception ignore) {
-            // 属性不存在或 MBean 未注册：返回 -1
-        }
-        return -1;
-    }
-
-    private static void dumpJmx() {
-        out("");
-        out("  [JMX 指标]");
-        try {
-            MBeanServer srv = ManagementFactory.getPlatformMBeanServer();
-            ObjectName q = new ObjectName("whale.audit:type=PlanMetrics,*");
-            Set<ObjectName> names = srv.queryNames(q, null);
-            if (names.isEmpty()) {
-                out("    （未找到 PlanMetrics MBean）");
-                return;
-            }
-            out("    （漏斗口径：Submitted=提交入队的请求数；Eligible=同一指纹累计达到采样阈值、进入待采样队列的请求数；");
-            out("      Sampled=通过限流、真正下发给采集器的请求数；Succeeded=采集成功的请求数。");
-            out("      Submitted 与 Eligible 不可相减——两者之间是指纹阈值过滤与尚未处理的在途请求；");
-            out("      Eligible 与 Sampled 之间是限流；缓存命中记在 CacheHits，且不会执行 EXPLAIN。）");
-            for (ObjectName n : names) {
-                out("    " + n.getKeyPropertyListString());
-                for (String attr : new String[]{"Submitted", "Eligible", "Sampled", "Succeeded", "CacheHits", "CacheMisses",
-                        "Failed", "Dropped", "RateLimited", "UnsupportedDialect", "SqlUnavailable"}) {
-                    try {
-                        Object v = srv.getAttribute(n, attr);
-                        outf("      %-20s %s%n", attr, v);
-                    } catch (AttributeNotFoundException absent) {
-                        // 该 MBean 不含此属性：预期分支，跳过即可（各维度 MBean 属性集不同）
-                        continue;
-                    } catch (Exception e) {
-                        outf("      %-20s <读取失败: %s>%n", attr, e.getClass().getSimpleName());
-                    }
-                }
-            }
-        } catch (Exception e) {
-            out("    读取失败: " + e);
-        }
-    }
-
-    // -----------------------------------------------------------------
-    // 例外豁免（REQ-004）
-    // -----------------------------------------------------------------
-
     /**
-     * 运行时生成例外台账：指纹经 {@link SqlFingerprintTool#toLedgerScalar} 计算（与处置点
-     * parameterize 同源、字节级一致），只登记「无 WHERE UPDATE」一条，使未登记的 DELETE 仍被阻断。
+     * 生成例外台账（e2e 豁免验证）。
+     *
+     * <p>指纹与 {@code SqlFingerprintTool.toLedgerScalar} 同源、字节级一致），只登记「无 WHERE UPDATE」一条，使未登记的 DELETE 仍被阻断。
      * 写入临时文件并返回绝对路径，供 {@code whale.audit.exemptions.path} 指向。
      */
     private static String prepareWaiverLedger() throws IOException {
@@ -1047,8 +879,8 @@ public final class VerifyMain {
     private static void assertWaivedFired(String ruleId) {
         Set<String> waived = WaivedCapture.waivedRuleIds();
         boolean ok = waived.contains(ruleId);
-        outf("  %-8s %-32s %s%n",
-                ok ? "[通过]" : "[失败!]",
+        outf(FMT_RESULT_ROW,
+                ok ? MARK_PASS : MARK_FAIL,
                 "WAIVED 留痕可取证",
                 ok ? "已观测到豁免规则：" + joinSorted(waived)
                    : "未观测到 " + ruleId + " 的 WAIVED 留痕（豁免未生效或日志格式漂移）");
@@ -1059,8 +891,8 @@ public final class VerifyMain {
     private static void assertExemptionHits(String ruleId) {
         long hits = readCounter("ExemptionHits", ruleId);
         boolean ok = hits >= 1;
-        outf("  %-8s %-32s %s%n",
-                ok ? "[通过]" : "[失败!]",
+        outf(FMT_RESULT_ROW,
+                ok ? MARK_PASS : MARK_FAIL,
                 "ExemptionHits 指标增长",
                 ok ? ruleId + " 豁免命中计数=" + hits
                    : "期望 " + ruleId + " ExemptionHits>=1，实际=" + hits);
@@ -1073,8 +905,8 @@ public final class VerifyMain {
      */
     private static void assertWaivedNotCountedAsViolation(long before, long after) {
         boolean ok = after == before;
-        outf("  %-8s %-32s %s%n",
-                ok ? "[通过]" : "[失败!]",
+        outf(FMT_RESULT_ROW,
+                ok ? MARK_PASS : MARK_FAIL,
                 "豁免不计正常违规指标",
                 ok ? "WH001|ERROR 违规计数豁免前后一致（=" + before + "）"
                    : "豁免后违规计数从 " + before + " 增至 " + after + "（豁免污染了违规取证）");
@@ -1094,7 +926,7 @@ public final class VerifyMain {
             for (ObjectName n : ns) {
                 total += counterFrom(srv.getAttribute(n, attr), key);
             }
-        } catch (Exception ignore) {
+        } catch (Exception ignore) { // NOPMD AvoidCatchingGenericException,JMLEmptyCatchBlock 探测语义：缺失即返回已累计值，断言据此诚实失败
             // MBean 未注册 / 属性不存在：返回已累计值（断言据此诚实失败，而非静默通过）
         }
         return total;
@@ -1143,7 +975,7 @@ public final class VerifyMain {
                 AGGREGATOR.recordUnexpected(name);
             }
         }
-        outf("  %-8s %-32s %s%n", mark, name, detail);
+        outf(FMT_RESULT_ROW, mark, name, detail);
     }
 
     /**

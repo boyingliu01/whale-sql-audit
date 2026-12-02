@@ -23,9 +23,53 @@ import java.util.Map;
 final class NfrContractCommand {
 
     private static final String KEYS_TABLE = "nfr_contract_keys";
+    /** RETURN_GENERATED_KEYS 的插入条数。 */
+    private static final int KEY_INSERT_COUNT = 3;
     private static final String BATCH_TABLE = "nfr_contract_batch";
 
     private NfrContractCommand() {
+    }
+
+    /** 逐项对比 baseline 与 L2 的 JDBC 语义，输出 checks 数组。 */
+    private static NfrJson compareAll(Map<String, String> expected, Map<String, String> actual) {
+        NfrJson checks = new NfrJson().arrayStart();
+        for (Map.Entry<String, String> entry : expected.entrySet()) {
+            String observed = actual.get(entry.getKey());
+            checks.objectStart()
+                    .field("check", entry.getKey())
+                    .field("baseline", entry.getValue())
+                    .field("l2", observed)
+                    .field("same", entry.getValue().equals(observed))
+                    .endObject();
+        }
+        checks.endArray();
+        return checks;
+    }
+
+    /** 与 baseline 完全一致的检查项数。 */
+    private static int countMatched(Map<String, String> expected, Map<String, String> actual) {
+        int matched = 0;
+        for (Map.Entry<String, String> entry : expected.entrySet()) {
+            if (entry.getValue().equals(actual.get(entry.getKey()))) {
+                matched++;
+            }
+        }
+        return matched;
+    }
+
+    /** 契约一致性证据 JSON。 */
+    private static NfrJson buildContractJson(NfrOptions options, NfrDb l2, NfrJson checks,
+                                             int total, int matched) {
+        return new NfrJson().beginObject()
+                .field("kind", "jdbc-contract")
+                .raw("env", NfrEnv.fingerprint(options, l2.databaseVersion()).toString())
+                .raw("checks", checks.toString())
+                .objectStart("summary")
+                .field("total", total)
+                .field("matched", matched)
+                .field("parity", matched == total)
+                .endObject()
+                .endObject();
     }
 
     static int run(String[] args) throws Exception {
@@ -40,33 +84,9 @@ final class NfrContractCommand {
             l2 = NfrDb.open(options, NfrDb.Mode.L2);
             Map<String, String> actual = observe(l2);
 
-            int matched = 0;
-            NfrJson checks = new NfrJson().arrayStart();
-            for (Map.Entry<String, String> entry : expected.entrySet()) {
-                String observed = actual.get(entry.getKey());
-                boolean same = entry.getValue().equals(observed);
-                if (same) {
-                    matched++;
-                }
-                checks.objectStart()
-                        .field("check", entry.getKey())
-                        .field("baseline", entry.getValue())
-                        .field("l2", observed)
-                        .field("same", same)
-                        .endObject();
-            }
-            checks.endArray();
-
-            NfrJson json = new NfrJson().beginObject()
-                    .field("kind", "jdbc-contract")
-                    .raw("env", NfrEnv.fingerprint(options, l2.databaseVersion()).toString())
-                    .raw("checks", checks.toString())
-                    .objectStart("summary")
-                    .field("total", expected.size())
-                    .field("matched", matched)
-                    .field("parity", matched == expected.size())
-                    .endObject()
-                    .endObject();
+            NfrJson checks = compareAll(expected, actual);
+            int matched = countMatched(expected, actual);
+            NfrJson json = buildContractJson(options, l2, checks, expected.size(), matched);
             write(options, json.toString());
             NfrConsole.print(json.toString());
             return matched == expected.size() ? 0 : 2;
@@ -155,21 +175,28 @@ final class NfrContractCommand {
         }
     }
 
+    /** 读出一批语句返回的生成键条数。 */
+    private static int countGeneratedKeys(PreparedStatement ps) throws SQLException {
+        int n = 0;
+        try (ResultSet rs = ps.getGeneratedKeys()) {
+            while (rs.next()) {
+                rs.getLong(1);
+                n++;
+            }
+        }
+        return n;
+    }
+
     private static String generatedKeys(NfrDb db) throws SQLException {
         resetKeyTable(db);
         String sql = "INSERT INTO " + KEYS_TABLE + " (payload) VALUES (?)";
         int keys = 0;
         try (Connection c = db.dataSource().getConnection();
              PreparedStatement ps = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < KEY_INSERT_COUNT; i++) {
                 ps.setString(1, "k" + i);
                 ps.executeUpdate();
-                try (ResultSet rs = ps.getGeneratedKeys()) {
-                    while (rs.next()) {
-                        rs.getLong(1);
-                        keys++;
-                    }
-                }
+                keys += countGeneratedKeys(ps);
             }
         }
         return "generatedKeys=" + keys;

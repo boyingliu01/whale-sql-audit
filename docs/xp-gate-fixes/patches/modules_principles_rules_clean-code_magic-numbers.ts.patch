@@ -1,0 +1,14 @@
+--- magic-numbers.ts	(original npm package)
++++ magic-numbers.ts	(patched)
+@@ -58,6 +58,11 @@
+   // Read the ACTIVE config per invocation; a module-load snapshot was #457.
+   const settings = getActiveConfig().rules['clean-code']['magic-numbers'];
+   const magicNumbers = extractNumbers(adapter);
++  // 2026-12-02：支持按目录排除。有些模块的字面量是"场景参数"而不是"待命名的常量"
++  // （JMH 基准的迭代次数、端到端验证程序的造数规模），把它们提取成常量会让场景更难读。
++  // 不设默认值：只有项目显式声明 excludePaths 时才生效，不改变任何既有仓库的行为。
++  const excludedPaths = (settings as { excludePaths?: string[] }).excludePaths ?? [];
++  if (excludedPaths.some((dir) => file.split('\\').join('/').startsWith(dir))) return violations;
+   const excludedNumbers = settings.exclude ?? DEFAULT_EXCLUDED_NUMBERS;
+     const filteredNumbers = magicNumbers.filter(numObj => {
+       const numValue = numObj.value;

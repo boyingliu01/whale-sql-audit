@@ -1,0 +1,63 @@
+--- java.sh.bak.20261202-legacy-scope	2026-12-02 10:30:41.332903138 +0800
++++ java.sh	2026-12-02 12:28:08.077825755 +0800
+@@ -462,6 +462,14 @@
+ 
+   build_system=$(_detect_java_build)
+ 
++  # 本次提交涉及的 Java 文件（仓库相对路径），供无法按索引过滤的引擎使用。
++  local staged_files_list
++  staged_files_list=$(java_staged_files 2>/dev/null | tr '\n' ' ')
++  if [ -z "${staged_files_list// /}" ]; then
++    echo "⏭️  SKIPPED - Java static analysis (legacy): no staged .java files"
++    return 0
++  fi
++
+   if [ ! -d "$PLUGIN_DIR" ]; then
+     echo "⚠️  p3c-java plugin directory missing: $PLUGIN_DIR"
+   fi
+@@ -479,18 +487,39 @@
+   if command -v checkstyle &>/dev/null; then
+     lint_tools=$((lint_tools + 1))
+     rc=0
+-    checkstyle -c /google_checks.xml . >"$out_file" 2>&1 || rc=$?
+-    sed -n '1,20p' "$out_file"
+-    [ "$rc" -ne 0 ] && worst=1
++    # 同样收窄到暂存文件：全仓扫描会把与本次提交无关的历史违规算进来（G-12）。
++    # checkstyle 的退出码：0 通过，1 有违规，2 参数/运行错误。
++    # shellcheck disable=SC2086  # 暂存文件清单要按空白拆分
++    checkstyle -c /google_checks.xml $staged_files_list >"$out_file" 2>&1 || rc=$?
++    case "$rc" in
++      0) echo "     checkstyle: no violations in staged file(s)" ;;
++      1) echo "     checkstyle: violations found in staged file(s):"; sed -n '1,20p' "$out_file"; worst=1 ;;
++      *) echo "     ⚠️  checkstyle exited $rc — TOOL FAILURE, not a finding"; sed -n '1,10p' "$out_file"; worst=1 ;;
++    esac
+   fi
+ 
+   # PMD error detection (legacy fallback)
+   if command -v pmd &>/dev/null; then
+     lint_tools=$((lint_tools + 1))
+     rc=0
+-    pmd check -d . -R category/java/errorprone.xml >"$out_file" 2>&1 || rc=$?
+-    sed -n '1,20p' "$out_file"
+-    [ "$rc" -ne 0 ] && worst=1
++    # #75 / G-12：PMD 的退出码是「结论」不是「状态」——0 无违规，4 发现违规，
++    # 其它值才是工具故障。原实现把任何非 0 都当违规并把原始输出整段打到报告里，
++    # 同时范围是 `.`（全仓），于是与提交无关的历史违规会拦下每一次提交。
++    # shellcheck disable=SC2086  # 暂存文件清单要按空白拆分
++    pmd check -d $staged_files_list -R category/java/errorprone.xml --no-cache >"$out_file" 2>&1 || rc=$?
++    case "$rc" in
++      0) echo "     pmd: no violations in staged file(s)" ;;
++      4)
++        echo "     pmd: violations found in staged file(s):"
++        grep -E '^[^ ]+:[0-9]+:' "$out_file" | sed -n '1,20p'
++        worst=1
++        ;;
++      *)
++        echo "     ⚠️  pmd exited $rc — TOOL FAILURE, not a finding"
++        sed -n '1,10p' "$out_file"
++        worst=1
++        ;;
++    esac
+   fi
+   rm -f "$out_file"
+ 

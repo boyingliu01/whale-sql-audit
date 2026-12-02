@@ -119,6 +119,8 @@ public class ViolationReporter {
 
     /** 解析失败样例 SQL 截断长度（避免日志超长） */
     private static final int SAMPLE_SQL_MAX_LEN = 200;
+    /** 截断时追加的省略号长度（"..."）。 */
+    private static final int ELLIPSIS_LEN = 3;
 
     /**
      * 解析失败样本的最大扫描长度。
@@ -398,7 +400,7 @@ public class ViolationReporter {
      */
     static String sanitizeSample(String sql) {
         String scan = sql.length() > SAMPLE_SCAN_MAX ? sql.substring(0, SAMPLE_SCAN_MAX) : sql;
-        StringBuilder out = new StringBuilder(Math.min(scan.length(), SAMPLE_SQL_MAX_LEN + 3));
+        StringBuilder out = new StringBuilder(Math.min(scan.length(), SAMPLE_SQL_MAX_LEN + ELLIPSIS_LEN));
         int i = 0;
         while (i < scan.length() && out.length() <= SAMPLE_SQL_MAX_LEN) {
             i = appendSanitized(scan, i, out);

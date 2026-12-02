@@ -71,22 +71,8 @@ final class ConstantFold {
             char c = s.charAt(i);
             if (c == '"') {
                 sawQuoted = true;
-                i++;
-                boolean closed = false;
-                while (i < s.length()) {
-                    char d = s.charAt(i);
-                    if (d == '\\') {
-                        i += 2;
-                        continue;
-                    }
-                    if (d == '"') {
-                        closed = true;
-                        i++;
-                        break;
-                    }
-                    i++;
-                }
-                if (!closed) {
+                i = skipQuoted(s, i + 1);
+                if (i < 0) {
                     return false;
                 }
             } else if (c == '+' || Character.isWhitespace(c)) {
@@ -96,6 +82,28 @@ final class ConstantFold {
             }
         }
         return sawQuoted;
+    }
+
+    /**
+     * 从 {@code start} 起跳过一段字符串字面量内容，返回闭合引号之后的偏移。
+     *
+     * <p>未闭合时返回 -1（调用方判为不可归约），把「转义 / 闭合 / 推进」这层循环
+     * 从 isReducible 里移出来，主循环因此只保留三种字符分支。</p>
+     */
+    private static int skipQuoted(String s, int start) {
+        int i = start;
+        while (i < s.length()) {
+            char d = s.charAt(i);
+            if (d == '\\') {
+                i += 2;
+                continue;
+            }
+            if (d == '"') {
+                return i + 1;
+            }
+            i++;
+        }
+        return -1;
     }
 
     /** 字符串字面量拼接的归约值（调用方须先用 {@link #isReducible} 判定）。 */
