@@ -7,6 +7,8 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.6.0] - 2026-12-03
+
 ### 质量治理：xp-gate 门禁可信度修复与静态发现清零（无行为变更）
 
 - **门禁修复（可复现）**：新增 `docs/xp-gate-fixes/` 与 `scripts/apply-xp-gate-fixes.sh`，
