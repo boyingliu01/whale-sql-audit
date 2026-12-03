@@ -1949,3 +1949,7 @@
   rule: "SQL_INJECTION_JDBC"
   reason: "issue #64 的 executeExplain 同样只拼接 EXPLAIN 前缀，参数由 bindPlaceholders 绑定常量"
   reviewBy: "2027-12-03"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/BuildJdkRequirementTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 测试类须可实例化且非 final"
+  reviewBy: "2027-12-03"
