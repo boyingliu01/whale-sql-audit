@@ -7,7 +7,12 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
-### 技术债：建立项目级 PMD 规则集，core 主源码告警 277 → 0
+### 技术债：建立项目级 PMD 规则集，四个模块主源码告警全部清零
+
+- `whaleaudit-core` 277 → 0，`whaleaudit-demo` / `e2e-verify` / `whaleaudit-bench` → 0。
+- bestpractices 规则集**不整体引用**：一次性引入会给 Java 8 目标带来 45+ 条与本次
+  治理无关的告警（varargs、StandardCharsets 等），属另一批技术债；按需单条引用
+  `AvoidUsingJavaUtilDate`（压测台架必须用 JDBC 规定的 java.sql.Timestamp）。
 
 - 新增 `config/pmd/whaleaudit-ruleset.xml`：以 errorprone 为基线，排除 7 条与 Java 惯用法
   冲突的规则（字段+getter、fail-open 宽捕获、destroy 置空、字符级字面量判定等），
