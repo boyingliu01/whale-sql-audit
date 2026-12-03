@@ -128,4 +128,42 @@ class ReturningStripperTest {
         assertThat(ReturningStripper.stripTopLevelReturning(null)).isNull();
         assertThat(ReturningStripper.stripTopLevelReturning("")).isNull();
     }
+
+    // ------------------------------------------------------------------
+    // issue #29：反斜杠的转义语义取决于字面量前缀，而非全局假设
+    // ------------------------------------------------------------------
+
+    @Test
+    void plainLiteralWithTrailingBackslashIsNotEscapeInPg() {
+        // standard_conforming_strings=on（PG 9.1+ 默认）：'a\' 是值为 a\ 的字符串，
+        // 其后的 RETURNING 在顶层，必须被剥掉。此前被当成未闭合串，整句原样返回（漏剥）。
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "UPDATE t SET note = 'a\\' WHERE id = 1 RETURNING id"))
+                .isEqualTo("UPDATE t SET note = 'a\\' WHERE id = 1");
+    }
+
+    @Test
+    void escapeStringKeepsBackslashMeaning() {
+        // E'...' 里反斜杠确实转义：E'a\' RETURNING x' 是一个字符串，
+        // 其中的 RETURNING 不是关键字，不得剥离。
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "UPDATE t SET note = E'a\\' RETURNING x' WHERE id = 1"))
+                .isNull();
+    }
+
+    @Test
+    void escapedQuoteInsideEscapeStringStillTerminatesCorrectly() {
+        // E''' 是「一个单引号」，串在第二个 ' 处结束，顶层 RETURNING 应被剥掉。
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "UPDATE t SET note = E'\\'' WHERE id = 1 RETURNING id"))
+                .isEqualTo("UPDATE t SET note = E'\\'' WHERE id = 1");
+    }
+
+    @Test
+    void ePrefixedIdentifierIsNotEscapePrefix() {
+        // name'e' 是别名后接字面量，不是 E 串；其中的 \ 按普通字符处理。
+        assertThat(ReturningStripper.stripTopLevelReturning(
+                "UPDATE t AS name SET note = 'a\\' WHERE id = 1 RETURNING id"))
+                .isEqualTo("UPDATE t AS name SET note = 'a\\' WHERE id = 1");
+    }
 }

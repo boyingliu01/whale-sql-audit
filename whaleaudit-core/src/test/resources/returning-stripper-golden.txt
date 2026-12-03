@@ -80,7 +80,7 @@ IN  : UPDATE t SET note = E'a\' RETURNING x' WHERE id = 1
 OUT : <null>
 
 IN  : UPDATE t SET note = "a\" RETURNING x" WHERE id = 1
-OUT : <null>
+OUT : UPDATE t SET note = "a\"
 
 IN  : UPDATE t SET note = 'a\
 OUT : <null>

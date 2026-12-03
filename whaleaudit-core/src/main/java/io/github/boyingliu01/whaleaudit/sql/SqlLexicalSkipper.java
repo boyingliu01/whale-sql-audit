@@ -33,6 +33,31 @@ final class SqlLexicalSkipper {
      * @return 跳过后的下标；{@code -1} 表示当前位置不是这类片段，由调用方按结构字符处理
      */
     static int skipNonStructural(String sql, int i) {
+        return skipNonStructural(sql, i, EscapeMode.ANY);
+    }
+
+    /**
+     * 反斜杠在单引号字面量里的语义（issue #29）。
+     *
+     * <p>本来就是方言相关的：MySQL 默认反斜杠转义；PostgreSQL 自 9.1 起
+     * {@code standard_conforming_strings=on} 是默认值，普通字面量里的反斜杠是普通字符，
+     * 只有 {@code E'...'} 才转义。</p>
+     */
+    enum EscapeMode {
+        /** 两种都认：E 串与「反斜杠即转义」都按转义处理（对未知方言最保守，即旧行为）。 */
+        ANY,
+        /** PostgreSQL 语义：仅 {@code E'...'} 转义。 */
+        PG,
+        /** MySQL 语义：单引号串里的反斜杠一律转义。 */
+        MYSQL
+    }
+
+    /**
+     * 按指定反斜杠语义跳过不参与结构判定的片段。
+     *
+     * @param mode 反斜杠语义；{@link EscapeMode#ANY} 与旧行为一致
+     */
+    static int skipNonStructural(String sql, int i, EscapeMode mode) {
         char c = sql.charAt(i);
         if (isLineCommentStart(sql, i, c)) {
             return skipLineComment(sql, i);
@@ -41,7 +66,7 @@ final class SqlLexicalSkipper {
             return skipBlockComment(sql, i);
         }
         if (isQuoteChar(c)) {
-            return skipQuoted(sql, i, c);
+            return skipQuoted(sql, i, c, mode);
         }
         if (c == '$') {
             return skipDollarQuoted(sql, i);
@@ -158,11 +183,20 @@ final class SqlLexicalSkipper {
      * 若将来要按会话参数精确化，需要把方言（或该参数）传进扫描层。</p>
      */
     private static int skipQuoted(String sql, int start, char quote) {
+        return skipQuoted(sql, start, quote, EscapeMode.ANY);
+    }
+
+    private static int skipQuoted(String sql, int start, char quote, EscapeMode mode) {
+        // issue #29：反斜杠是否转义取决于**字面量前缀**，而不是全局假设。
+        //   E'...'  —— 反斜杠开启转义（PG 语法的显式声明，与会话参数无关）
+        //   '...'   —— standard_conforming_strings=on（PG 9.1+ 默认）时反斜杠是普通字符
+        // 只对 E 前缀按转义处理，普通字面量里的 \ 当普通字符，与 PG 默认语义一致。
+        boolean backslashEscapes = quote == '\'' && escapesBackslash(sql, start, mode);
         int i = start + 1;
         final int n = sql.length();
         while (i < n) {
             char c = sql.charAt(i);
-            if (c == '\\') {
+            if (backslashEscapes && c == '\\') {
                 i += 2; // 反斜杠转义：跳过被转义的字符（不自作字符串结束）
                 continue;
             }
@@ -176,6 +210,45 @@ final class SqlLexicalSkipper {
             i++;
         }
         return n;
+    }
+
+    /**
+     * 该单引号前面是否是 {@code E} / {@code e} 前缀（PG 的转义字符串）。
+     *
+     * <p>只认「紧邻的单字母 E」且它本身不是标识符的一部分：
+     * {@code name'E'} 这种写法在 PG 里是别名后接字面量，不是 E 串。
+     * 也排除 {@code U&amp;'...'}（Oracle 风格）——本项目不处理该前缀，走普通字面量语义。</p>
+     */
+    /**
+     * 该字面量里的反斜杠是否开启转义（issue #29）。
+     *
+     * <ul>
+     *   <li>{@link EscapeMode#PG}：仅 {@code E'...'} 转义（与 standard_conforming_strings=on 一致）</li>
+     *   <li>{@link EscapeMode#MYSQL}：单引号串一律转义</li>
+     *   <li>{@link EscapeMode#ANY}：都按转义（旧行为，对未知方言最保守）</li>
+     * </ul>
+     */
+    private static boolean escapesBackslash(String sql, int quoteIndex, EscapeMode mode) {
+        if (mode == EscapeMode.MYSQL || mode == EscapeMode.ANY) {
+            return true;
+        }
+        return isEscapeStringPrefix(sql, quoteIndex);
+    }
+
+    private static boolean isEscapeStringPrefix(String sql, int quoteIndex) {
+        int p = quoteIndex - 1;
+        if (p < 0) {
+            return false;
+        }
+        char e = sql.charAt(p);
+        if (e != 'E' && e != 'e') {
+            return false;
+        }
+        if (p == 0) {
+            return true;
+        }
+        char before = sql.charAt(p - 1);
+        return !Character.isLetterOrDigit(before) && before != '_' && before != '$';
     }
 
     /**
