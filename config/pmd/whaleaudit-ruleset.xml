@@ -88,9 +88,8 @@
       45+ 条与本次治理无关的告警（varargs、StandardCharsets、array-copy 等），
       属于另一批技术债，不属于 errorprone 基线。仅按需单条引用下面这条。
     -->
-    <rule ref="category/java/bestpractices.xml/AvoidUsingJavaUtilDate">
-        <!-- 压测台架必须用 JDBC 规定的 java.sql.Timestamp；见 CHANGELOG 2026-12-03。 -->
-    </rule>
+    <!-- 压测台架必须用 JDBC 规定的 java.sql.Timestamp；见 CHANGELOG 2026-12-03。 -->
+    <rule ref="category/java/bestpractices.xml/AvoidUsingJavaUtilDate"/>
 
     <!-- 仍启用的高价值规则（显式列出，便于读者确认它们没有被误排除） -->
     <rule ref="category/java/errorprone.xml/ReturnEmptyCollectionRatherThanNull"/>

@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#64 参数化 SQL 的采集失败不再污染熔断器
+
+- 新增 `FailureKind.PARAMETERIZED_UNSUPPORTED`：EXPLAIN 失败且原 SQL 含 `?` 占位符时，
+  归为「本形态不可测」而非「采集故障」，**不计入熔断连续失败**。
+- 判定放在**失败之后**而非之前：部分数据库（H2）能执行带 `?` 的 EXPLAIN，
+  提前拦截会把本来能采到的计划挡掉（e2e 实测回归，已修正）。
+- `isParameterized` 只认代码区的 `?`：字符串字面量、行注释、块注释、反引号标识符里的问号不算。
+- 影响：DAO 里占多数的参数化 SELECT 不再把熔断器推 open，字面量 SQL 的 WH009 不再被连带压制。
+  WH009 对参数化 SQL 的**真正可测**（绑定代表性参数）仍是后续评审项，涉及脱敏契约。
+
+
 ### 技术债：测试样板抽取（RuleSupportUnknownNodeTest 重复率 32.5% → 0）
 
 - 抽出 `unknownNodesInWhere` / `installUnknownCounter` / `queryBlockOf`，

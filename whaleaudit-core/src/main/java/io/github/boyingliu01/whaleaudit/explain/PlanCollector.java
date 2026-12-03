@@ -239,6 +239,96 @@ public final class PlanCollector {
      * {@link #collect(PlanRequest)} 的实际流程（拆出来是为了让外层兜底保持 3 行，
      * 同时让「哪些步骤共用一个 try」在代码上可见）。
      */
+    /**
+     * SQL 是否含 JDBC 占位符 {@code ?}（issue #64）。
+     *
+     * <p>只看<b>代码区</b>：字符串字面量、注释里的问号不是占位符，否则
+     * {@code WHERE note = 'why?'} 会被误判成参数化。判定与 {@code SqlLexicalSkipper}
+     * 的口径一致（引号与注释块整体跳过）。</p>
+     */
+    static boolean isParameterized(String sql) {
+        if (sql == null || sql.isEmpty()) {
+            return false;
+        }
+        LexState state = LexState.NORMAL;
+        for (int i = 0; i < sql.length(); i++) {
+            char c = sql.charAt(i);
+            char next = i + 1 < sql.length() ? sql.charAt(i + 1) : '\0';
+            LexState moved = state.next(c, next);
+            if (moved == LexState.PLACEHOLDER_FOUND) {
+                return true;
+            }
+            i += state.skipAfter(moved, c);
+            state = moved;
+        }
+        return false;
+    }
+
+
+    /** 占位符扫描的词法状态（小状态机：每种状态的转移各自一行，避免深嵌套）。 */
+    private enum LexState {
+        NORMAL, SINGLE, DOUBLE, BACKTICK, LINE_COMMENT, BLOCK_COMMENT, PLACEHOLDER_FOUND;
+
+        /** 每个状态下「什么字符让状态转移」的判定，各自一行，避免多分支同处。 */
+        LexState next(char c, char next) {
+            switch (this) {
+                case NORMAL:
+                    return fromNormal(c, next);
+                case SINGLE:
+                    return endsQuote(c, '\'');
+                case DOUBLE:
+                    return endsQuote(c, '"');
+                case BACKTICK:
+                    return endsQuote(c, '`');
+                case BLOCK_COMMENT:
+                    return endsBlockComment(c, next);
+                case LINE_COMMENT:
+                    return endsLine(c);
+                default:
+                    return PLACEHOLDER_FOUND;
+            }
+        }
+
+        private static LexState endsQuote(char c, char quote) {
+            return c == quote ? NORMAL : (quote == '\'' ? SINGLE : (quote == '"' ? DOUBLE : BACKTICK));
+        }
+
+        private static LexState endsBlockComment(char c, char next) {
+            return c == '*' && next == '/' ? NORMAL : BLOCK_COMMENT;
+        }
+
+        private static LexState endsLine(char c) {
+            return c == '\n' || c == '\r' ? NORMAL : LINE_COMMENT;
+        }
+
+        /** 当前状态处理该字符后，循环还应额外跳过几个字符（转义与注释开头的第二个字符）。 */
+        int skipAfter(LexState moved, char c) {
+            if ((this == SINGLE || this == DOUBLE) && c == '\\') {
+                return 1;
+            }
+            return moved == LINE_COMMENT || moved == BLOCK_COMMENT ? 1 : 0;
+        }
+
+        private static LexState fromNormal(char c, char next) {
+            if (c == '-' && next == '-') {
+                return LINE_COMMENT;
+            }
+            if (c == '/' && next == '*') {
+                return BLOCK_COMMENT;
+            }
+            if (c == '\'') {
+                return SINGLE;
+            }
+            if (c == '"') {
+                return DOUBLE;
+            }
+            if (c == '`') {
+                return BACKTICK;
+            }
+            return c == '?' ? PLACEHOLDER_FOUND : NORMAL;
+        }
+    }
+
     private void collectSafely(PlanRequest request) {
         if (!admission.admit(request, effectiveDialect)) {
             return;
@@ -314,7 +404,13 @@ public final class PlanCollector {
             }
         } catch (SQLException e) {
             diagnostics.logSqlFailure(e, effectiveDialect);
-            return CollectionOutcome.failed(classify(e, effectiveDialect), e, elapsedMillis(startNanos));
+            // issue #64：EXPLAIN 失败且原 SQL 含 ? 占位符时，归为「本形态不可测」而非「采集故障」。
+            // 判定放在失败之后而不是之前：部分数据库（如 H2）能执行带 ? 的 EXPLAIN，
+            // 提前拦截会把本来能采到的计划也挡掉（e2e 实测过）。
+            FailureKind kind = isParameterized(request.sql())
+                    ? FailureKind.PARAMETERIZED_UNSUPPORTED
+                    : classify(e, effectiveDialect);
+            return CollectionOutcome.failed(kind, e, elapsedMillis(startNanos));
         } finally {
             InternalSqlMarker.clear();
         }
@@ -461,7 +557,12 @@ public final class PlanCollector {
         // 已由 PlanMetricsTest.failedTotalEqualsSumOfKinds 兜住
         metrics.planFailed(kind, 1L);
         metrics.planCollectLatency(elapsedMillis);
-        circuitBreaker.recordFailure(cause);
+        // issue #64：参数化 SQL 的 EXPLAIN 失败是「本形态不可测」，不是「采集链路坏了」。
+        // 计入熔断会让 DAO 里占多数的参数化 SELECT 把熔断器推 open，
+        // 连带压制字面量 SQL 的采集 —— 那是本 issue 明确要求避免的连带污染。
+        if (kind != FailureKind.PARAMETERIZED_UNSUPPORTED) {
+            circuitBreaker.recordFailure(cause);
+        }
     }
 
     /**
@@ -575,7 +676,16 @@ public final class PlanCollector {
         /** 非 SQLException 的运行期异常或 Error（被兜底捕获）。 */
         UNEXPECTED,
         /** 方言不支持（不借连接、不计失败，单独分类便于运维区分「没开」与「开了但没用」）。 */
-        UNSUPPORTED_DIALECT
+        UNSUPPORTED_DIALECT,
+        /**
+         * SQL 含 {@code ?} 占位符，侧车 EXPLAIN 无法绑定参数（issue #64）。
+         *
+         * <p>这不是「采集失败」，而是「本形态不可测」：JDBC 的 EXPLAIN 前缀只能拼接，
+         * 参数化语句拼进 EXPLAIN 后必然 1064。把它与真正的失败分开，
+         * 否则 DAO 里占多数的参数化 SELECT 会持续污染熔断器，连带压制字面量 SQL 的采集。
+         * 同样不借连接、不计入熔断。</p>
+         */
+        PARAMETERIZED_UNSUPPORTED
     }
 
     /**
