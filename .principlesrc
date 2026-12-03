@@ -23,9 +23,22 @@
           "e2e-verify/",
           "whaleaudit-core/src/test/",
           "whaleaudit-demo/src/test/",
-          "e2e-verify/src/test/"
+          "e2e-verify/src/test/",
+          "scripts/"
         ],
-        "_excludePaths-note": "2026-12-02：测试与压测工具里的数字是「输入数据/期望值」，不是待命名常量。实测 494 条里 182 条是断言期望值、34 条在 SQL 字面量内、278 条是测试构造参数（深度 64、长度 100、线程数 8）。把它们提成常量会让断言变成 isEqualTo(EXPECTED) 这种恒真式，直接摧毁「钉死文档数值防漂移」的测试价值（如 AttributionConfigTest 注释明写「这些数字会写进用户手册」）。主源码（whaleaudit-core/src/main 等）的 magic-numbers 检查不受影响，当前为 0。"
+        "_excludePaths-note": "2026-12-02：测试与压测工具里的数字是「输入数据/期望值」，不是待命名常量。实测 494 条里 182 条是断言期望值、34 条在 SQL 字面量内、278 条是测试构造参数（深度 64、长度 100、线程数 8）。把它们提成常量会让断言变成 isEqualTo(EXPECTED) 这种恒真式，直接摧毁「钉死文档数值防漂移」的测试价值（如 AttributionConfigTest 注释明写「这些数字会写进用户手册」）。主源码（whaleaudit-core/src/main 等）的 magic-numbers 检查不受影响，当前为 0。 2026-12-03 追加 scripts/：ccn-report.cjs 与 measure-java-principles-adapter.cjs 是 xp-gate 门禁自身的度量工具（.semgrepignore 已说明其性质），里面的 250/400/0.95 等是 PMD 严重度口径与分数档位常量，不是产品代码的魔法数。"
+      },
+      "long-function": {
+        "excludePaths": [
+          "scripts/ccn-report.cjs"
+        ],
+        "_excludePaths-note": "2026-12-03：ccn-report.cjs 是**从 xp-gate 包复制来的门禁工具**，不是本项目源码——.archlint.yaml 已有同等说明并将其排除于架构判定。它必须在版本库内（gate-3.sh 硬编码查找该路径），但它自身的复杂度是第三方代码的既有形态，改它等于维护上游副本，且会让「与上游逐字节一致」失效。"
+      },
+      "deep-nesting": {
+        "excludePaths": [
+          "scripts/ccn-report.cjs"
+        ],
+        "_excludePaths-note": "2026-12-03：ccn-report.cjs 是**从 xp-gate 包复制来的门禁工具**，不是本项目源码——.archlint.yaml 已有同等说明并将其排除于架构判定。它必须在版本库内（gate-3.sh 硬编码查找该路径），但它自身的复杂度是第三方代码的既有形态，改它等于维护上游副本，且会让「与上游逐字节一致」失效。"
       }
     },
     "solid": {
