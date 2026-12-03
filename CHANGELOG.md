@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 构建体验：#35 构建 JDK 下限前置说明 + 机器守卫
+
+- `CONTRIBUTING.md` 新增 §1.1：给出可复制的版本自检命令，并解释
+  `Fatal error compiling: 无效的标记: --release` 的真实含义
+  （只提标记不提 JDK，极易被误判成代码问题）。
+- 新增 `BuildJdkRequirementTest`：守卫 `maven.compiler.release ≥ 8`
+  与「CONTRIBUTING 必须写明前置检查」，防止有人把 release 调低后无人察觉。
+- **不引入 `maven-enforcer-plugin`**：本仓日常 `mvn -o` 离线构建，
+  引入新插件会让所有离线构建在首次联网前失败——小摩擦换大摩擦。
+
+
 ## [0.8.8.0] - 2026-12-03
 
 ### 破坏性变更：#31 删除 `whale.audit.explain.dialect`，方言唯一来源是 `whale.audit.dbtype`

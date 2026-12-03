@@ -10,6 +10,31 @@
 | Maven | 3.8+ |
 | 依赖 | 运行时 Druid **≥1.2.28** + SLF4J；测试面含 JUnit 5 / AssertJ / Mockito / H2 |
 
+### 1.1 开工前先验一次 JDK 版本（30 秒，省掉一次误判）
+
+**构建 JDK 必须 ≥ 9**（`<maven.compiler.release>8</maven.compiler.release>` 要求
+`javac --release`，该参数自 JDK 9 起才提供）。跑一次：
+
+```bash
+java -version 2>&1 | head -1; mvn -v 2>&1 | grep -i "java version"
+```
+
+两行里的主版本号都要 ≥ 9。若 < 9，**先换 JDK 再继续**。
+
+**为什么这条要单独写**：用 JDK 8 构建时，失败点埋在编译器里，报错是
+
+```
+Fatal error compiling: 无效的标记: --release
+```
+
+它**只提标记、不提 JDK**，与「代码用了新语法」的错误长得几乎一样，
+极易被误判成代码问题而去翻最近的改动。看到这句话时，第一个要查的是 `java -version`。
+
+> 为什么不在构建里做前置检查：标准做法是 `maven-enforcer-plugin` 的
+> `requireJavaVersion`，但本仓库日常用 `mvn -o` 离线构建，引入该插件会让
+> **所有离线构建在首次联网拉取插件前直接失败**——用一个小摩擦换一个更大的摩擦。
+> 因此选择「文档前置 + 可复制命令」；CI 固定 JDK 21，不受此影响。
+
 ## 2. 构建与测试
 
 ```bash
