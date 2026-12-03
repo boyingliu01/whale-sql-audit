@@ -22,13 +22,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class WhaleAuditFilterLifecycleTest {
 
-    /** 各用例复用的实例：放在字段上避免为"捕获可变局部变量"而写匿名内部类 */
-    private WhaleAuditFilter filter;
+    /**
+     * 各用例的实例。每个用例都从一个**全新的未初始化 Filter** 开始，
+     * 因此直接在字段上初始化——这消解了「每个用例开头都写 new WhaleAuditFilter()」的重复，
+     * 同时保持了「构造即测」的前提（构造本身不分配资源）。
+     */
+    private WhaleAuditFilter filter = new WhaleAuditFilter();
 
     /** 未 init 直接 destroy：不应抛异常（Druid 关闭路径可能先 destroy 后 init 失败） */
     @Test
     void destroyWithoutInitDoesNotThrow() {
-        filter = new WhaleAuditFilter();
         filter.destroy();
         // 走到这里即通过
     }
@@ -36,7 +39,6 @@ class WhaleAuditFilterLifecycleTest {
     /** destroy 重复调用应幂等，第二次不抛异常 */
     @Test
     void destroyIsIdempotent() {
-        filter = new WhaleAuditFilter();
         filter.destroy();
         // 第二次调用若抛异常，本用例会直接失败
         filter.destroy();
@@ -46,7 +48,6 @@ class WhaleAuditFilterLifecycleTest {
     /** 未初始化时 getMetrics / getGovernanceController 返回 null 而非抛异常 */
     @Test
     void gettersOnUninitializedFilterReturnNull() {
-        filter = new WhaleAuditFilter();
         assertThat(filter.getMetrics()).isNull();
         assertThat(filter.getGovernanceController()).isNull();
     }
@@ -60,7 +61,6 @@ class WhaleAuditFilterLifecycleTest {
      */
     @Test
     void initWithNullDataSourceNeverThrows() {
-        filter = new WhaleAuditFilter();
         filter.init(null);
         // 无论 init 成功与否，销毁都必须安全
         filter.destroy();
@@ -75,7 +75,6 @@ class WhaleAuditFilterLifecycleTest {
      */
     @Test
     void afterDestroyFilterHoldsNoBlockingState() {
-        filter = new WhaleAuditFilter();
         filter.init(null);
         filter.destroy();
         assertThat(filter.getMetrics()).isNull();

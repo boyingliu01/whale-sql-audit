@@ -25,6 +25,47 @@ class RuleSupportUnknownNodeTest {
         RuleAuditHook.clearListener();
     }
 
+
+    /**
+     * 在 WHERE 表达式子树上定点遍历，返回被记为 unknown 的节点数。
+     *
+     * <p>定点遍历而非整句 walk：整句会触达表源等非表达式节点，超出本测试口径。
+     * 抽成方法是因为「解析 SQL → 取 WHERE → 遍历 → 计数」这四步在多个用例里逐字相同。</p>
+     */
+    private static int unknownNodesInWhere(String sql, com.alibaba.druid.DbType dbType) {
+        AtomicInteger count = installUnknownCounter();
+        com.alibaba.druid.sql.ast.SQLStatement st =
+                com.alibaba.druid.sql.SQLUtils.parseSingleStatement(sql, dbType);
+        com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
+                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
+                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+        RuleSupport.walkExpr(block.getWhere(), new RuleSupport.Walker());
+        return count.get();
+    }
+
+
+    /** 装一个统计 unknown 节点数的监听器，返回其计数器。 */
+    private static AtomicInteger installUnknownCounter() {
+        final AtomicInteger count = new AtomicInteger();
+        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
+            @Override
+            public void onUnknownNode(String nodeType) {
+                count.incrementAndGet();
+            }
+        });
+        return count;
+    }
+
+
+    /** 解析单条语句并取出其 SELECT 的查询块（等价于原来的三行强转样板）。 */
+    private static com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock queryBlockOf(
+            String sql, com.alibaba.druid.DbType dbType) {
+        com.alibaba.druid.sql.ast.SQLStatement st =
+                com.alibaba.druid.sql.SQLUtils.parseSingleStatement(sql, dbType);
+        return (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
+                ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+    }
+
     @Test
     @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void unknownContainerExprIsReported() {
@@ -48,13 +89,7 @@ class RuleSupportUnknownNodeTest {
     @Test
     @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void knownLeafExprIsNotReported() {
-        final AtomicInteger count = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                count.incrementAndGet();
-            }
-        });
+        AtomicInteger count = installUnknownCounter();
 
         RuleSupport.walkExpr(new SQLIntegerExpr(1), new RuleSupport.Walker());
         RuleSupport.walkExpr(new SQLIdentifierExpr("col"), new RuleSupport.Walker());
@@ -92,44 +127,14 @@ class RuleSupportUnknownNodeTest {
     void pgBooleanExprIsKnownLeaf() {
         // M3：PG WHERE a = TRUE 的 SQLBooleanExpr 不再计 unknown（G4 信号污染）。
         // 定点遍历 WHERE 表达式子树（整句 walk 会触达表源等非表达式节点，超出本测试口径）。
-        final AtomicInteger count = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                count.incrementAndGet();
-            }
-        });
-
-        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
-                .parseSingleStatement("SELECT * FROM t WHERE a = TRUE", com.alibaba.druid.DbType.postgresql);
-        com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
-                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
-                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
-        RuleSupport.walkExpr(block.getWhere(), new RuleSupport.Walker());
-
-        assertThat(count.get()).isZero();
+        assertThat(unknownNodesInWhere("SELECT * FROM t WHERE a = TRUE", com.alibaba.druid.DbType.postgresql)).isZero();
     }
 
     @Test
     @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void oracleOuterExprIsKnownLeaf() {
         // M3：Oracle (+) 的 OracleOuterExpr 不再计 unknown（定点遍历 WHERE 表达式子树）
-        final AtomicInteger count = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                count.incrementAndGet();
-            }
-        });
-
-        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
-                .parseSingleStatement("SELECT * FROM t WHERE e.col(+) IS NOT NULL", com.alibaba.druid.DbType.oracle);
-        com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
-                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
-                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
-        RuleSupport.walkExpr(block.getWhere(), new RuleSupport.Walker());
-
-        assertThat(count.get()).isZero();
+        assertThat(unknownNodesInWhere("SELECT * FROM t WHERE e.col(+) IS NOT NULL", com.alibaba.druid.DbType.oracle)).isZero();
     }
 
     // ---------- sprint-20261010-19 / issue #4：表源叶子降噪 + INTERVAL 下钻 ----------
@@ -139,19 +144,10 @@ class RuleSupportUnknownNodeTest {
     void simpleExprTableSourceIsNotReported() {
         // issue #4 R1.1：FROM t / FROM db.t（SQLIdentifierExpr/SQLPropertyExpr）
         // 是已知叶表源，不再计 unknown（纯指标降噪，onTableSource 行为不变）
-        final AtomicInteger count = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                count.incrementAndGet();
-            }
-        });
+        AtomicInteger count = installUnknownCounter();
 
-        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
-                .parseSingleStatement("SELECT * FROM t", com.alibaba.druid.DbType.mysql);
         com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
-                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
-                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+                queryBlockOf("SELECT * FROM t", com.alibaba.druid.DbType.mysql);
 
         final List<com.alibaba.druid.sql.ast.statement.SQLTableSource> seen =
                 new ArrayList<com.alibaba.druid.sql.ast.statement.SQLTableSource>();
@@ -171,19 +167,10 @@ class RuleSupportUnknownNodeTest {
     @SuppressFBWarnings(value = "SIC_INNER_SHOULD_BE_STATIC_ANON", justification = "匿名类捕获外部实例状态，改静态会破坏封装")
     void qualifiedExprTableSourceIsNotReported() {
         // FROM db.t：SQLPropertyExpr 形态同样不计 unknown
-        final AtomicInteger count = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                count.incrementAndGet();
-            }
-        });
+        AtomicInteger count = installUnknownCounter();
 
-        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
-                .parseSingleStatement("SELECT * FROM db.t WHERE x = 1", com.alibaba.druid.DbType.mysql);
         com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
-                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
-                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+                queryBlockOf("SELECT * FROM db.t WHERE x = 1", com.alibaba.druid.DbType.mysql);
         RuleSupport.walkTableSource(block.getFrom(), new RuleSupport.Walker());
 
         assertThat(count.get()).as("FROM db.t 不应计 unknown").isZero();
@@ -216,20 +203,10 @@ class RuleSupportUnknownNodeTest {
         // 值子表达式经 walkExpr 下钻，且 ExprContext 原样透传。
         // 经真实语句驱动：walkQueryNode 对 WHERE 子树以 WHERE 上下文进入，
         // INTERVAL 内部的值子表达式应继承 WHERE（而非 OTHER）
-        final AtomicInteger unknownCount = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                unknownCount.incrementAndGet();
-            }
-        });
+        AtomicInteger unknownCount = installUnknownCounter();
 
-        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
-                .parseSingleStatement("SELECT * FROM t WHERE created_at > NOW() - INTERVAL 7 DAY",
-                        com.alibaba.druid.DbType.mysql);
         com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
-                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
-                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+                queryBlockOf("SELECT * FROM t WHERE created_at > NOW() - INTERVAL 7 DAY", com.alibaba.druid.DbType.mysql);
 
         final List<com.alibaba.druid.sql.ast.SQLExpr> visited =
                 new ArrayList<com.alibaba.druid.sql.ast.SQLExpr>();
@@ -324,13 +301,7 @@ class RuleSupportUnknownNodeTest {
         // AC-6：OracleSelectQueryBlock extends SQLSelectQueryBlock（javap @ 1.2.25 实证）。
         // oracle 方言解析产出方言查询块，注册表 isInstance 语义必须命中 SQLSelectQueryBlock
         // 处置（onQueryBlock 触达 + unknown=0），不得因 getClass() 精确匹配掉出分发。
-        final AtomicInteger unknownCount = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                unknownCount.incrementAndGet();
-            }
-        });
+        AtomicInteger unknownCount = installUnknownCounter();
 
         com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
                 .parseSingleStatement("SELECT * FROM t WHERE x = 1", com.alibaba.druid.DbType.oracle);
@@ -357,19 +328,10 @@ class RuleSupportUnknownNodeTest {
         // AC-6：OracleSelectTableReference extends SQLExprTableSource（javap @ 1.2.25 实证）。
         // FROM t（oracle 解析）产出方言表源，谓词条目（SQLExprTableSource + 标识符谓词）
         // 必须经 isInstance 命中叶表源处置：onTableSource 触达 + unknown=0。
-        final AtomicInteger unknownCount = new AtomicInteger();
-        RuleAuditHook.setListener(new RuleAuditHook.Listener() {
-            @Override
-            public void onUnknownNode(String nodeType) {
-                unknownCount.incrementAndGet();
-            }
-        });
+        AtomicInteger unknownCount = installUnknownCounter();
 
-        com.alibaba.druid.sql.ast.SQLStatement st = com.alibaba.druid.sql.SQLUtils
-                .parseSingleStatement("SELECT * FROM t WHERE x = 1", com.alibaba.druid.DbType.oracle);
         com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock block =
-                (com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock)
-                        ((com.alibaba.druid.sql.ast.statement.SQLSelectStatement) st).getSelect().getQuery();
+                queryBlockOf("SELECT * FROM t WHERE x = 1", com.alibaba.druid.DbType.oracle);
         assertThat(block.getFrom())
                 .isInstanceOf(com.alibaba.druid.sql.dialect.oracle.ast.stmt.OracleSelectTableReference.class);
 

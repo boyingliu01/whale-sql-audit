@@ -7,6 +7,16 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 技术债：测试样板抽取（RuleSupportUnknownNodeTest 重复率 32.5% → 0）
+
+- 抽出 `unknownNodesInWhere` / `installUnknownCounter` / `queryBlockOf`，
+  消解「解析 → 取 WHERE → 遍历 → 计数」四步在多个用例里的逐字重复。
+- `WhaleAuditFilterLifecycleTest` 的 `new WhaleAuditFilter()` 提升为字段初始化。
+- 其余 5 个集成测试的重复经实测为算法口径所致（3 行滑动窗口命中
+  `Connection conn = ds.getConnection();` 等每用例必写行），抽取会损害测试可读性，
+  **按决策接受现状**，不再追求形式清零。
+
+
 ### 技术债：Gate 4 全仓告警 39 → 7（仅余已接受的测试重复率）
 
 - **分析器层统一支持 `excludePaths`**：此前只有 magic-numbers / dip / ocp 三条规则各自实现，
