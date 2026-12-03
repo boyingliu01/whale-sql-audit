@@ -26,6 +26,11 @@ jobs:
           cache: maven
 
       - name: Build and verify
+        # WHALEAUDIT_GATE_ENV 是门禁证据判定的「被测环境」标识（GateEvidence.gateEnv 在
+        # 缺失时 fail-closed 判红）。CI 也必须显式声明，否则 1838 例里会有 1 例红在
+        # 「没告诉我们这是哪个环境」上，而不是红在被测行为上。
+        env:
+          WHALEAUDIT_GATE_ENV: ci
         run: mvn -B -ntp clean verify
 
       - name: Upload test reports on failure
