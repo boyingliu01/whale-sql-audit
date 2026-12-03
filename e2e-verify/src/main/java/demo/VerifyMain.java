@@ -4,7 +4,6 @@ import com.alibaba.druid.DbType;
 import com.alibaba.druid.pool.DruidDataSource;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool;
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,10 +13,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import javax.management.MBeanServer;
 import javax.management.ObjectName;
-import javax.management.openmbean.CompositeData;
-import javax.management.openmbean.TabularData;
 import javax.sql.DataSource;
 
 /**
@@ -508,12 +504,12 @@ public final class VerifyMain {
         out("  （预期：命中台账的 WH001 UPDATE 豁免放行；未命中的 WH001 DELETE 仍被阻断）");
         out("");
 
-        long violationsBefore = readCounter("ViolationCounts", "WH001|ERROR");
+        long violationsBefore = JmxReport.readCounter("ViolationCounts", "WH001|ERROR");
         run("WH001 无 WHERE UPDATE（命中台账 → 豁免放行）", Expect.ALLOW, () -> {
             dao.resetAllOrderStatus();
             return 1;
         });
-        long violationsAfter = readCounter("ViolationCounts", "WH001|ERROR");
+        long violationsAfter = JmxReport.readCounter("ViolationCounts", "WH001|ERROR");
         assertWaivedNotCountedAsViolation(violationsBefore, violationsAfter);
 
         run("WH001 无 WHERE DELETE（未命中台账 → 仍阻断）", Expect.BLOCK, () -> {
@@ -889,7 +885,7 @@ public final class VerifyMain {
 
     /** 断言 ExemptionHits 指标对指定规则增长（>=1），证明豁免命中被独立计量（不计正常违规）。 */
     private static void assertExemptionHits(String ruleId) {
-        long hits = readCounter("ExemptionHits", ruleId);
+        long hits = JmxReport.readCounter("ExemptionHits", ruleId);
         boolean ok = hits >= 1;
         outf(FMT_RESULT_ROW,
                 ok ? MARK_PASS : MARK_FAIL,
@@ -918,32 +914,8 @@ public final class VerifyMain {
      * 各阶段数据源关闭时注销其 MBean，正常只余当前阶段一个；求和对残留 MBean 也稳健
      * （豁免计数仅豁免阶段产生，违规计数差值检查对常量残留不敏感）。
      */
-    private static long readCounter(String attr, String key) {
-        long total = 0;
-        try {
-            MBeanServer srv = ManagementFactory.getPlatformMBeanServer();
-            Set<ObjectName> ns = srv.queryNames(new ObjectName("whale.audit:type=Metrics,*"), null);
-            for (ObjectName n : ns) {
-                total += counterFrom(srv.getAttribute(n, attr), key);
-            }
-        } catch (Exception ignore) { // NOPMD AvoidCatchingGenericException,JMLEmptyCatchBlock 探测语义：缺失即返回已累计值，断言据此诚实失败
-            // MBean 未注册 / 属性不存在：返回已累计值（断言据此诚实失败，而非静默通过）
-        }
-        return total;
-    }
 
     /** 从单个 MXBean Map 属性（TabularData）提取键值；非 TabularData / 无此键 / 非数值一律计 0。 */
-    private static long counterFrom(Object attrValue, String key) {
-        if (!(attrValue instanceof TabularData)) {
-            return 0;
-        }
-        CompositeData row = ((TabularData) attrValue).get(new Object[]{key});
-        if (row == null) {
-            return 0;
-        }
-        Object cell = row.get("value");
-        return cell instanceof Number ? ((Number) cell).longValue() : 0;
-    }
 
     // -----------------------------------------------------------------
     // 执行与输出

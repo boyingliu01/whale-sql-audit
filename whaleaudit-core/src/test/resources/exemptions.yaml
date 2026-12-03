@@ -1893,10 +1893,6 @@
 
 
 
-- file: "e2e-verify/src/main/java/demo/VerifyMain.java"
-  rule: "AvoidCatchingGenericException"
-  reason: "JMX 计数读取：缺失即返回已累计值，由断言诚实失败而非静默通过"
-  reviewBy: "2027-12-03"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuard.java"
   rule: "ReturnEmptyCollectionRatherThanNull"
@@ -1936,4 +1932,8 @@
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceController.java"
   rule: "ReturnEmptyCollectionRatherThanNull"
   reason: "指标未装配时返回 null 表示关闭态，空 Map 表示已装配但无计数"
+  reviewBy: "2027-12-03"
+- file: "e2e-verify/src/main/java/demo/JmxReport.java"
+  rule: "AvoidCatchingGenericException"
+  reason: "从 VerifyMain 迁入的 JMX 计数读取：缺失即返回已累计值，由断言诚实失败"
   reviewBy: "2027-12-03"

@@ -5,6 +5,8 @@ import java.util.Set;
 import javax.management.AttributeNotFoundException;
 import javax.management.MBeanServer;
 import javax.management.ObjectName;
+import javax.management.openmbean.CompositeData;
+import javax.management.openmbean.TabularData;
 
 /**
  * JMX 漏斗指标的报告与读取。
@@ -124,4 +126,30 @@ final class JmxReport {
      * parameterize 同源、字节级一致），只登记「无 WHERE UPDATE」一条，使未登记的 DELETE 仍被阻断。
      * 写入临时文件并返回绝对路径，供 {@code whale.audit.exemptions.path} 指向。
      */
+
+
+    static long readCounter(String attr, String key) {
+        long total = 0;
+        try {
+            MBeanServer srv = ManagementFactory.getPlatformMBeanServer();
+            Set<ObjectName> ns = srv.queryNames(new ObjectName("whale.audit:type=Metrics,*"), null);
+            for (ObjectName n : ns) {
+                total += counterFrom(srv.getAttribute(n, attr), key);
+            }
+        } catch (Exception ignore) { // NOPMD AvoidCatchingGenericException,JMLEmptyCatchBlock 探测语义：缺失即返回已累计值，断言据此诚实失败
+            // MBean 未注册 / 属性不存在：返回已累计值（断言据此诚实失败，而非静默通过）
+        }
+        return total;
+    }
+    static long counterFrom(Object attrValue, String key) {
+        if (!(attrValue instanceof TabularData)) {
+            return 0;
+        }
+        CompositeData row = ((TabularData) attrValue).get(new Object[]{key});
+        if (row == null) {
+            return 0;
+        }
+        Object cell = row.get("value");
+        return cell instanceof Number ? ((Number) cell).longValue() : 0;
+    }
 }

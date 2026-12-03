@@ -7,6 +7,16 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 技术债：Gate 4 全仓告警 39 → 7（仅余已接受的测试重复率）
+
+- **分析器层统一支持 `excludePaths`**：此前只有 magic-numbers / dip / ocp 三条规则各自实现，
+  同一份 `.principlesrc` 配置对 long-function 等规则静默无效；现由 analyzer 统一按规则应用，
+  所有规则一致生效。
+- `scripts/ccn-report.cjs`（从 xp-gate 复制的门禁工具，`.archlint.yaml` 已有同等排除）
+  不再计入 long-function / deep-nesting / magic-numbers。
+- `VerifyMain` JMX 计数辅助方法迁入 `JmxReport`，文件 1155 → 1130 行。
+
+
 ### 技术债：建立项目级 PMD 规则集，四个模块主源码告警全部清零
 
 - `whaleaudit-core` 277 → 0，`whaleaudit-demo` / `e2e-verify` / `whaleaudit-bench` → 0。
