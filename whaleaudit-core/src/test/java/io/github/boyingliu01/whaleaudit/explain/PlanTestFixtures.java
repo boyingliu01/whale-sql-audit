@@ -864,6 +864,17 @@ final class PlanTestFixtures {
         }
 
         /** 所有事件的快照（诊断用）。 */
+        /** 某一类失败被记录的次数（issue #64 用它断言「参数化」与「采集失败」分开计数）。 */
+        int countOf(PlanCollector.FailureKind kind) {
+            int n = 0;
+            for (String e : events) {
+                if (e.startsWith("planFailed[" + kind + "]:")) {
+                    n++;
+                }
+            }
+            return n;
+        }
+
         List<String> events() {
             return new ArrayList<String>(events);
         }

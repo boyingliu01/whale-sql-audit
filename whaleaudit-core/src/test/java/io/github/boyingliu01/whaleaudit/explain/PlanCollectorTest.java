@@ -117,6 +117,58 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     // ==================================================================
 
     @Test
+    @DisplayName("issue #64：参数化 SQL 的 EXPLAIN 失败归为「本形态不可测」，不计入熔断")
+    void parameterizedSqlFailureDoesNotTripBreaker() {
+        // 让 EXPLAIN 抛 SQLException 1064（真实 MySQL 对含 ? 的语句正是这个错误）
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider().explainFails(1064);
+        PlanCollector collector = collector(provider);
+
+        collector.collect(PlanTestFixtures.selectRequest("SELECT * FROM t_order WHERE user_id = ?"));
+
+        // 单独计一类：不与 COLLECT_ERROR 混在一起
+        assertThat(metrics.countOf(PlanCollector.FailureKind.PARAMETERIZED_UNSUPPORTED)).isEqualTo(1);
+        assertThat(metrics.countOf(PlanCollector.FailureKind.COLLECT_ERROR)).isZero();
+        // 不计入熔断连续失败：否则参数化 SELECT 会把熔断器推 open，连带压制字面量 SQL
+        assertThat(breaker.allowRequest()).as("熔断器必须仍为关闭态").isTrue();
+    }
+
+    @Test
+    @DisplayName("issue #64：参数化 SQL 若 EXPLAIN 成功（如 H2），必须正常写入缓存而不是被提前拦截")
+    void parameterizedSqlSucceedsWhenDatabaseSupportsIt() {
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
+        PlanCollector collector = collector(provider);
+
+        collector.collect(PlanTestFixtures.selectRequest("SELECT * FROM t_order WHERE user_id = ?"));
+
+        assertThat(metrics.countOf(PlanCollector.FailureKind.PARAMETERIZED_UNSUPPORTED)).isZero();
+        assertThat(provider.borrowCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("issue #64：字面量 SQL 仍走原采集路径（参数化判定不误伤）")
+    void literalSqlStillCollected() {
+        PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
+        PlanCollector collector = collector(provider);
+
+        collector.collect(PlanTestFixtures.selectRequest(SELECT_SQL));
+
+        assertThat(provider.borrowCount()).isEqualTo(1);
+        assertThat(metrics.countOf(PlanCollector.FailureKind.PARAMETERIZED_UNSUPPORTED)).isZero();
+    }
+
+    @Test
+    @DisplayName("issue #64：问号只认代码区——字符串/注释里的 ? 不算占位符")
+    void placeholderDetectionIgnoresLiteralsAndComments() {
+        assertThat(PlanCollector.isParameterized("SELECT * FROM t WHERE user_id = ?")).isTrue();
+        assertThat(PlanCollector.isParameterized("SELECT * FROM t WHERE a = ? AND b = ?")).isTrue();
+        assertThat(PlanCollector.isParameterized("SELECT * FROM t WHERE note = 'why?'")).isFalse();
+        assertThat(PlanCollector.isParameterized("SELECT * FROM t -- is it ok?")).isFalse();
+        assertThat(PlanCollector.isParameterized("SELECT * FROM t /* why? */ WHERE a = 1")).isFalse();
+        assertThat(PlanCollector.isParameterized("SELECT `a?b` FROM t")).isFalse();
+        assertThat(PlanCollector.isParameterized(null)).isFalse();
+    }
+
+    @Test
     @DisplayName("★ EXPLAIN 执行期间 InternalSqlMarker 为 true，结束后为 false（防递归 + finally 清理）")
     void explainRunsUnderInternalMarkerAndClearsIt() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
