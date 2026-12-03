@@ -74,6 +74,8 @@ public final class PlanCollectionCircuitBreaker {
     private final NanoClock clock;
     private final long initialBackoffNanos;
     private final long maxBackoffNanos;
+    /** 连续失败阈值（issue #65：可由 ExplainConfig 覆盖，默认沿用 FAILURE_THRESHOLD）。 */
+    private final int failureThreshold;
 
     /** 当前状态（由实例锁保护；volatile 只为了让 {@link #state()} 无锁读）。 */
     private volatile State state = State.CLOSED;
@@ -121,7 +123,14 @@ public final class PlanCollectionCircuitBreaker {
     @SuppressFBWarnings(value = "CT_CONSTRUCTOR_THROW",
             justification = "构造期 fail-fast 校验，属设计意图：退避参数非法必须当场失败，"
                     + "否则熔断退化成「每请求一次无效连接」的噪音源")
-    public PlanCollectionCircuitBreaker(NanoClock clock, long initialBackoffMillis, long maxBackoffMillis) {
+    /**
+     * 全参构造器（issue #65）：阈值与退避都可注入。
+     *
+     * @param failureThreshold 连续失败多少次进入 OPEN；非正数时回落默认值，
+     *                         避免「0 次失败即熔断」这种配置笔误把采集全关掉
+     */
+    public PlanCollectionCircuitBreaker(NanoClock clock, long initialBackoffMillis,
+                                        long maxBackoffMillis, int failureThreshold) {
         if (clock == null) {
             throw new IllegalArgumentException("clock 不得为 null");
         }
@@ -131,10 +140,15 @@ public final class PlanCollectionCircuitBreaker {
             throw new IllegalArgumentException("maxBackoffMillis(" + maxBackoffMillis
                     + ") 不得小于 initialBackoffMillis(" + initialBackoffMillis + ")");
         }
+        this.failureThreshold = failureThreshold > 0 ? failureThreshold : FAILURE_THRESHOLD;
         this.clock = clock;
         this.initialBackoffNanos = TimeUnit.MILLISECONDS.toNanos(initialBackoffMillis);
         this.maxBackoffNanos = TimeUnit.MILLISECONDS.toNanos(maxBackoffMillis);
         this.currentBackoffNanos = this.initialBackoffNanos;
+    }
+
+    public PlanCollectionCircuitBreaker(NanoClock clock, long initialBackoffMillis, long maxBackoffMillis) {
+        this(clock, initialBackoffMillis, maxBackoffMillis, FAILURE_THRESHOLD);
     }
 
     private static void requirePositive(long value, String name) {
@@ -246,7 +260,7 @@ public final class PlanCollectionCircuitBreaker {
             return;
         }
         consecutiveFailures++;
-        if (consecutiveFailures < FAILURE_THRESHOLD) {
+        if (consecutiveFailures < failureThreshold) {
             return;
         }
         currentBackoffNanos = state == State.OPEN ? currentBackoffNanos : initialBackoffNanos;
@@ -266,7 +280,7 @@ public final class PlanCollectionCircuitBreaker {
             return;
         }
         LOG.warn("whaleAudit 计划采集已熔断（连续 {} 次采集失败），{}s 后重试：{}", // NOPMD GuardLogStatement 已在本方法开头判过 LOG.isWarnEnabled()（第 265 行），此处无需重复守卫
-                FAILURE_THRESHOLD, TimeUnit.NANOSECONDS.toSeconds(currentBackoffNanos), reasonOf(cause));
+                failureThreshold, TimeUnit.NANOSECONDS.toSeconds(currentBackoffNanos), reasonOf(cause));
     }
 
     /**

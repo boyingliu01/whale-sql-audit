@@ -38,11 +38,7 @@ public final class PlanCollectorFactory {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlanCollectorFactory.class);
 
-    /** 熔断初始退避（30s，设计 §3.3.1）。 */
-    static final long CIRCUIT_INITIAL_BACKOFF_MILLIS = 30_000L;
 
-    /** 熔断退避上限（5min，设计 §3.3.1）。 */
-    static final long CIRCUIT_MAX_BACKOFF_MILLIS = 300_000L;
 
     private PlanCollectorFactory() {
     }
@@ -117,9 +113,12 @@ public final class PlanCollectorFactory {
         ExplainConnectionProvider provider = new DataSourceConnectionProvider((DataSource) dataSource, config);
         PlanCache cache = new PlanCache(config, clock);
         NegativePlanMemory memory = new NegativePlanMemory(config, clock);
-        // 退避参数沿用设计 §3.3.1：初始 30s、上限 5min（不在 ExplainConfig 暴露，避免配置面过大）
+        // issue #65：阈值与退避改为从 ExplainConfig 读取（默认值仍为设计 §3.3.1 的 5 / 30s / 5min）。
+        // 此前三者都是编译期常量，生产装配无从调整；真实项目里「混合负载下熔断过早打开」
+        // 只能靠改代码解决。
         PlanCollectionCircuitBreaker breaker = new PlanCollectionCircuitBreaker(
-                clock, CIRCUIT_INITIAL_BACKOFF_MILLIS, CIRCUIT_MAX_BACKOFF_MILLIS);
+                clock, config.getCircuitInitialBackoffMillis(), config.getCircuitMaxBackoffMillis(),
+                config.getCircuitFailureThreshold());
         PlanCollector collector = new PlanCollector(config, provider, parserFor(effectiveDialect),
                 cache, memory, breaker, clock, metrics, effectiveDialect);
 

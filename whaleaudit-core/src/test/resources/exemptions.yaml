@@ -1937,3 +1937,7 @@
   rule: "AvoidCatchingGenericException"
   reason: "从 VerifyMain 迁入的 JMX 计数读取：缺失即返回已累计值，由断言诚实失败"
   reviewBy: "2027-12-03"
+- file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainConfigCircuitTest.java"
+  rule: "UseUtilityClass"
+  reason: "JUnit 测试类须可实例化且非 final"
+  reviewBy: "2027-12-03"

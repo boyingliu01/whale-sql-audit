@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#65 熔断阈值与退避可配置（此前为编译期常量）
+
+- `ExplainConfig` 新增三项配置：`circuit-failure-threshold`（默认 5）、
+  `circuit-initial-backoff-millis`（默认 30000）、`circuit-max-backoff-millis`（默认 300000）。
+- `PlanCollectionCircuitBreaker` 新增可注入阈值的构造器；非正阈值**回落默认**，
+  避免「0 次失败即熔断」的配置笔误把采集全关掉。
+- `PlanCollectorFactory` 改为从配置读取，并删除两个无引用的硬编码常量。
+- 默认值与设计 §3.3.1 完全一致，**升级不改变既有行为**。
+- #65 的另一半（熔断被参数化 EXPLAIN 污染）已由 #64 的改动解决。
+
+
 ### 修复：#64 参数化 SQL 的采集失败不再污染熔断器
 
 - 新增 `FailureKind.PARAMETERIZED_UNSUPPORTED`：EXPLAIN 失败且原 SQL 含 `?` 占位符时，
