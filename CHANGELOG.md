@@ -7,6 +7,8 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.8.0] - 2026-12-03
+
 ### 破坏性变更：#31 删除 `whale.audit.explain.dialect`，方言唯一来源是 `whale.audit.dbtype`
 
 - **删除** `whale.audit.explain.dialect`（连同 `ExplainConfig.KEY_DIALECT` /
