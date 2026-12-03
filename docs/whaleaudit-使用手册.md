@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.8.6.0（质量治理版）· 更新日期：2026-12-03
+> 版本：0.8.7.0（参数化计划采集版）· 更新日期：2026-12-03
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.8.6/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.8.7/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.8.6.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.8.7.jar` 上传到内部制品库/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.8.6</version>
+    <version>0.8.7</version>
 </dependency>
 ```
 
@@ -70,7 +70,7 @@ mvn install -DskipTests
 #   场景 7 = PostgreSQL 方言端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.8.6），而 VERSION 是四段式（0.8.6.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.8.7），而 VERSION 是四段式（0.8.7.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 7 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -1084,7 +1084,7 @@ fail-closed by construction）。schema 外任何结构都抛异常带 1-based �
 # 主类 io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool
 # classpath 需含 whaleaudit-core + Druid + commons-lang3 + slf4j-api。
 # 最省事：用 e2e-verify 的 fat jar（已含全部依赖）：
-java -cp e2e-verify/target/whaleaudit-e2e-verify-0.8.6-jar-with-dependencies.jar \
+java -cp e2e-verify/target/whaleaudit-e2e-verify-0.8.7-jar-with-dependencies.jar \
   io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool \
   mysql "UPDATE orders SET status = 0"
 # 输出（含外层双引号，可直接粘贴台账 fingerprint 字段）：

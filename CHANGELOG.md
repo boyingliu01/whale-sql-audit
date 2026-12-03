@@ -7,6 +7,8 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.7.0] - 2026-12-03
+
 ### 修复：#64 参数化 SQL 真正可采集（方向 2）+ 文档同步
 
 - 检测到语句含 `?` 时，改用 `PreparedStatement` 执行 `EXPLAIN <sql>`，
