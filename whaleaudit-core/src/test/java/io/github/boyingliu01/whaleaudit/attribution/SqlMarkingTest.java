@@ -511,6 +511,7 @@ class SqlMarkingTest {
         int alreadyMarked;
         int highEntropyRejected;
         int invalidText;
+        int unparsable;
         final List<Throwable> errors = new ArrayList<Throwable>();
 
         @Override
@@ -534,6 +535,11 @@ class SqlMarkingTest {
         }
 
         @Override
+        public void onUnparsable() {
+            unparsable++;
+        }
+
+        @Override
         public void onAlreadyMarked() {
             alreadyMarked++;
         }
@@ -552,5 +558,33 @@ class SqlMarkingTest {
         public void onError(Throwable t) {
             errors.add(t);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // issue #28：解析失败不再冒充 NON_SELECT
+    // ------------------------------------------------------------------
+
+    @Test
+    void unparsableSqlIsCountedSeparatelyFromNonSelect() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = enabledMarking(metrics);
+        // 语法残缺：Druid 解析不了；旧实现会落到 NON_SELECT（一切正常的计数）
+        marking.apply("SELECT FROM WHERE (", DAO, DbType.mysql);
+
+        assertThat(metrics.unparsable).as("解析失败必须单独计数").isEqualTo(1);
+        assertThat(metrics.skippedNonSelect).as("不得冒充 NON_SELECT").isZero();
+        assertThat(metrics.invalidText).as("也不得并进 invalidText").isZero();
+        assertThat(metrics.errors).as("fail-open：不得记错误").isEmpty();
+    }
+
+    @Test
+    void genuineNonSelectStillCountedAsNonSelect() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = enabledMarking(metrics);
+        // 合法 DDL：能解析，只是不是 SELECT —— 这才该进 NON_SELECT
+        marking.apply("CREATE TABLE t (id INT)", DAO, DbType.mysql);
+
+        assertThat(metrics.skippedNonSelect).as("合法非 SELECT 仍计 NON_SELECT").isEqualTo(1);
+        assertThat(metrics.unparsable).isZero();
     }
 }

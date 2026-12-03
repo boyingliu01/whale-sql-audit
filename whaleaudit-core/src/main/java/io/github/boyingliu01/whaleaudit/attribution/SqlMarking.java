@@ -244,13 +244,17 @@ public final class SqlMarking {
 
     /** 第三段：语句类型是否允许染色 */
     private SkipReason statementSkipReason(String sql, DbType dbType) {
+        // issue #28：**先判可解析性**，再判是否 SELECT。
+        // 原来的顺序让「解析失败」冒充「这是 DML/DDL，本来就不该染」——前者是异常信号，
+        // 后者是一切正常，混在同一个计数器里等于让运维看不到「有多少条因为解析不了而漏染」。
+        if (!isParsable(sql, dbType)) {
+            return SkipReason.UNPARSABLE;
+        }
         if (!allowNonSelect) {
             return isSelect(sql, dbType) ? null : SkipReason.NON_SELECT;
         }
-        // 允许 DML 染色时仍然要求「能解析」：解析失败的 SQL 我们无法判断它是什么语句，
-        // 在它后面拼注释风险最高（可能落在字符串字面量或未闭合的结构里）。
-        // 宁可不染色 —— 染色失败只是少一条归因线索，改坏 SQL 则是生产事故。
-        return isParsable(sql, dbType) ? null : SkipReason.UNPARSABLE;
+        // 允许 DML 染色：能解析（上面已确认）即说明语句边界清楚，可以安全追加注释。
+        return null;
     }
 
     /** 把跳过原因记到对应的指标计数器上 */
@@ -271,8 +275,13 @@ public final class SqlMarking {
             case NON_SELECT:
                 metrics.onSkippedNonSelect();
                 break;
+            case UNPARSABLE:
+                // issue #28：解析失败独立计数，不再并进 invalidText
+                // （「归因文本不合法」与「SQL 解析不了」是两回事）。
+                metrics.onUnparsable();
+                break;
             default:
-                // INVALID_TEXT 与 UNPARSABLE 同为「文本/结构不可用」
+                // INVALID_TEXT：归因文本缺失或含非法字符
                 metrics.onInvalidText();
                 break;
         }

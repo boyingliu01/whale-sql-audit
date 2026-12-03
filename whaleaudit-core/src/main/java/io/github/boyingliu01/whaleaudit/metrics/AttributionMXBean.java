@@ -46,6 +46,15 @@ public interface AttributionMXBean {
     /** 因非 SELECT 而跳过次数（DML 默认不染，属正常现象）。 */
     long getSkippedNonSelectCount();
 
+    /**
+     * 因 SQL 无法被当前方言解析而跳过染色的次数（issue #28）。
+     *
+     * <p>与 {@link #getSkippedNonSelectCount()} 分开：后者是「本来就不该染」（正常），
+     * 本项是「不知道这是什么语句」——<b>非 0 时应排查</b>（方言不支持、语法新特性、SQL 本身有问题）。
+     * 染色本身的 fail-open 行为不变：解析不了就不染，SQL 原样执行。</p>
+     */
+    long getSkippedUnparsableCount();
+
     /** 因 SQL 已带染色注释而跳过次数（幂等保护）。 */
     long getAlreadyMarkedCount();
 

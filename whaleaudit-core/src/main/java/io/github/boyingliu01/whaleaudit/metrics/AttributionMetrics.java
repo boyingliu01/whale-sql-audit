@@ -50,6 +50,9 @@ public final class AttributionMetrics implements AttributionMetricsSink, Marking
     private final AtomicLong skippedDisabledCount = new AtomicLong();
     private final AtomicLong skippedDialectCount = new AtomicLong();
     private final AtomicLong skippedNonSelectCount = new AtomicLong();
+
+    /** issue #28：解析失败导致跳过染色的次数（与 NON_SELECT 分开）。 */
+    private final AtomicLong skippedUnparsableCount = new AtomicLong();
     private final AtomicLong alreadyMarkedCount = new AtomicLong();
     private final AtomicLong highEntropyRejectedCount = new AtomicLong();
     private final AtomicLong invalidTextCount = new AtomicLong();
@@ -243,6 +246,17 @@ public final class AttributionMetrics implements AttributionMetricsSink, Marking
         return skippedNonSelectCount.get();
     }
 
+    /** issue #28：解析失败单独计数，不并进 NON_SELECT / invalidText。 */
+    @Override
+    public void onUnparsable() {
+        skippedUnparsableCount.incrementAndGet();
+    }
+
+    @Override
+    public long getSkippedUnparsableCount() {
+        return skippedUnparsableCount.get();
+    }
+
     /** 因已染色（幂等）而跳过次数 */
     public long getAlreadyMarkedCount() {
         return alreadyMarkedCount.get();
@@ -268,6 +282,7 @@ public final class AttributionMetrics implements AttributionMetricsSink, Marking
                 + ", skippedDisabled=" + skippedDisabledCount.get()
                 + ", skippedDialect=" + skippedDialectCount.get()
                 + ", skippedNonSelect=" + skippedNonSelectCount.get()
+                + ", skippedUnparsable=" + skippedUnparsableCount.get()
                 + ", alreadyMarked=" + alreadyMarkedCount.get()
                 + ", highEntropyRejected=" + highEntropyRejectedCount.get()
                 + ", invalidText=" + invalidTextCount.get()

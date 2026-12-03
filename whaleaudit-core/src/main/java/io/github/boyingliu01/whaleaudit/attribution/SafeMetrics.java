@@ -114,6 +114,21 @@ final class SafeMetrics implements AttributionMetricsSink, MarkingMetricsSink {
         }
     }
 
+    /**
+     * issue #28：解析失败计数。
+     *
+     * <p>必须显式转发——本类是所有指标调用的唯一出入口，
+     * 漏一个方法就意味着一类事件被静默丢弃（该方法的默认实现在接口上是空的）。</p>
+     */
+    @Override
+    public void onUnparsable() {
+        try {
+            markDelegate.onUnparsable();
+        } catch (Throwable ignored) { // NOPMD AvoidCatchingThrowable 指标是纯旁路，其失败绝不能影响主流程
+            // 有意吞掉
+        }
+    }
+
     @Override
     public void onAlreadyMarked() {
         try {
