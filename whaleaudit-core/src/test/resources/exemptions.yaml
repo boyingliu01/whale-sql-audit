@@ -1945,3 +1945,7 @@
   rule: "AvoidCatchingThrowable"
   reason: "指标是纯旁路，其失败绝不能影响主流程（issue #28 新增的 onUnparsable 转发沿用同一约定）"
   reviewBy: "2027-12-03"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
+  rule: "SQL_INJECTION_JDBC"
+  reason: "issue #64 的 executeExplain 同样只拼接 EXPLAIN 前缀，参数由 bindPlaceholders 绑定常量"
+  reviewBy: "2027-12-03"

@@ -7,6 +7,26 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#64 参数化 SQL 真正可采集（方向 2）+ 文档同步
+
+- 检测到语句含 `?` 时，改用 `PreparedStatement` 执行 `EXPLAIN <sql>`，
+  把每个占位符**绑定为固定占位值**（整数 `1`）。此前直接拼接，MySQL/PG 必然 1064。
+- **不违反脱敏契约**：绑的是固定常量而非业务参数；业务参数从不进入 EXPLAIN，
+  证据仍只存 `sqlDigest`。计划形态由语句结构/索引/统计决定，绑常量不失真。
+- 不含占位符的语句仍走原 `createStatement()` 路径，行为逐字节不变。
+- 绑定后**仍然**失败的归 `PARAMETERIZED_UNSUPPORTED`，不计入熔断连续失败。
+- 新增 `LexCursor`：`isParameterized` 与 `countPlaceholders` 共用同一词法口径。
+- **修复词法缺陷**：块注释进入时多跳一个字符，导致 `*/` 永远配不上、
+  其后文本被当注释吞掉（本轮实测发现并修正）。
+
+### 文档
+
+- 使用手册新增 §8.7.1「参数化 SQL 如何采集」，说明占位绑定与脱敏边界。
+- 使用手册指标表新增 `SkippedUnparsableCount`（#28），排查表同步。
+- README「诚实的边界」更新反斜杠口径（#29 已按方言精确化，残留边界改为
+  `standard_conforming_strings=off` / `NO_BACKSLASH_ESCAPES` 的显式配置场景）。
+
+
 ### 修复：#28 解析失败不再冒充 NON_SELECT，新增独立 JMX 指标
 
 按 issue 的**方案 B**（新增独立计数器）：

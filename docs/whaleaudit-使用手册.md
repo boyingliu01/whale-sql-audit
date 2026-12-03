@@ -588,7 +588,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | 分组 | 属性 |
 |---|---|
 | 流量 | `Submitted`（提交）`Dropped`（队列满丢弃）`Eligible`（达阈值）`Sampled`（实际执行） |
-| 结果 | `Succeeded` `Failed` `FailedByKind`（按失败类型细分） |
+| 结果 | `Succeeded` `Failed` `FailedByKind`（按失败类型细分，含 `PARAMETERIZED_UNSUPPORTED`） |
 | 缓存 | `CacheHits` `CacheMisses` |
 | 保护 | `CircuitOpen`（熔断次数）`RateLimited`（限流跳过） |
 | 跳过原因 | `UnsupportedDialect`（方言不可采集）`NonSelectSkipped`（非 SELECT）`SqlUnavailable`（拿不到 SQL 摘要）`MultiStatementSkipped`（PG 多语句，不提交采集） |
@@ -663,6 +663,24 @@ whaleAudit violation | ruleId=WH006 | level=INFO | fingerprint="..." | dbType=my
    兜底），并把连接标记为 **read-only**。端到端用例已验证 `activeCount` 归零。
 6. **失败一律不影响业务**：采集是 fail-open 的 —— 任何异常都只计数、
    降级为"无证据"，绝不让业务 SQL 因此报错或变慢。
+
+### 8.7.1 参数化 SQL 如何采集（0.8.7.0 起）
+
+业务 DAO 里的 SQL 大多带 `?` 占位符。MySQL / PostgreSQL 的 `EXPLAIN` **不接受**
+未绑定的占位符，所以老版本对这类 SQL 必然采集失败。
+
+现在的做法：检测到语句含 `?` 时，改用 `PreparedStatement` 执行
+`EXPLAIN <sql>`，并把每个占位符**绑定为固定占位值**（整数 `1`）。
+
+**这是否违反「证据不含字面量」的脱敏契约？不违反。** 绑的是固定常量，不是业务真实参数：
+业务参数从未进入 `EXPLAIN`，也不进入任何证据（证据只存 `sqlDigest`，即 `sha256` 摘要）。
+绑定常量只影响「谓词是否恒定」，而计划形态由语句结构、索引与统计决定——
+
+> 若绑定后**仍然**采集失败（驱动不支持、语句本身有问题），该次采集归入
+> `FailedByKind=PARAMETERIZED_UNSUPPORTED`，**不计入熔断连续失败**。
+> 这条设计的理由：真实项目里参数化 SELECT 占多数，如果它们能推 open 熔断器，
+> 就会连带压制本来能成功的字面量 SQL 的 WH009 采集。
+> 该计数**非 0 时值得排查**：说明这批 SQL 的计划分析仍是盲区。
 
 ### 8.8 失败排查
 
@@ -863,6 +881,7 @@ SELECT SQL_TEXT FROM performance_schema.events_statements_current;
 | `AlreadyMarkedCount` | 已染色跳过 | 幂等保护生效 |
 | `HighEntropyRejectedCount` | 高熵值拒绝 | **非 0 需处理**：有人把每请求变化的值塞进了归因 |
 | `InvalidTextCount` | 归因不可用跳过 | 可能是 `skipPackages` 需要调整 |
+| `SkippedUnparsableCount` | SQL 无法被当前方言解析而跳过染色 | **非 0 时应排查**：方言不支持、语法新特性或 SQL 本身有问题（与 `SkippedNonSelectCount` 的「正常」语义不同） |
 | `ErrorCount` | 内部异常（已 fail-open） | 应恒为 **0** |
 
 ### 9.7 排查
@@ -872,7 +891,7 @@ SELECT SQL_TEXT FROM performance_schema.events_statements_current;
 | 日志里没有 `attribution` 字段 | `attribution.enabled=false`，或归因初始化失败 | 看启动日志「归因已启用/未启用」；`UnknownCount` 是否在涨 |
 | `attribution` 指向 Spring/MyBatis 内部帧 | 业务调用栈太深，超过了 `maxStackDepth` | 调大 `maxStackDepth`（如 128） |
 | `attribution="unknown"` 或恒为 UNKNOWN | 栈里全是框架帧（可能是异步线程池发起的 SQL） | 检查是否在 `@Async` / 线程池里调 DAO；异步场景栈里没有业务帧是正常局限 |
-| 染色开了但 SQL 里没注释 | ① 不是 SELECT（`dml=false`）② 方言不在白名单 ③ SQL 解析失败 | 看 `SkippedNonSelectCount` / `SkippedDialectCount` / `InvalidTextCount` |
+| 染色开了但 SQL 里没注释 | ① 不是 SELECT（`dml=false`）② 方言不在白名单 ③ SQL 解析失败 | 看 `SkippedNonSelectCount` / `SkippedDialectCount` / `SkippedUnparsableCount` |
 | `HighEntropyRejectedCount` 增长 | 归因文本含 UUID / 长数字串 | 检查是否有包装层在方法名里拼了 traceId |
 | 开启染色后某些中间件报错 | 中间件不认 `/* */` 注释（少见） | 立即 `marking.enabled=false`，只保留归因 |
 
