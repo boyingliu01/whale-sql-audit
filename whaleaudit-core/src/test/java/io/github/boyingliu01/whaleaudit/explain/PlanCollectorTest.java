@@ -133,8 +133,8 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     }
 
     @Test
-    @DisplayName("issue #64：参数化 SQL 若 EXPLAIN 成功（如 H2），必须正常写入缓存而不是被提前拦截")
-    void parameterizedSqlSucceedsWhenDatabaseSupportsIt() {
+    @DisplayName("issue #64 方向2：参数化 SQL 通过 PreparedStatement 绑定占位值后成功采集")
+    void parameterizedSqlIsCollectedByBindingPlaceholders() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
         PlanCollector collector = collector(provider);
 
@@ -142,6 +142,18 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
 
         assertThat(metrics.countOf(PlanCollector.FailureKind.PARAMETERIZED_UNSUPPORTED)).isZero();
         assertThat(provider.borrowCount()).isEqualTo(1);
+        // 走的是 PreparedStatement：执行的 SQL 仍然是 EXPLAIN 前缀 + 原 SQL（占位符原样保留，
+        // 绑定发生在参数层，不进入 SQL 文本 —— 这是脱敏契约的前提）。
+        assertThat(provider.executedSql()).anyMatch(sql -> sql.contains("user_id = ?"));
+    }
+
+    @Test
+    @DisplayName("issue #64：占位符个数按代码区统计（字符串/注释里的 ? 不计数）")
+    void placeholderCountIgnoresLiteralsAndComments() {
+        assertThat(PlanCollector.countPlaceholders("SELECT * FROM t WHERE a = ? AND b = ?")).isEqualTo(2);
+        assertThat(PlanCollector.countPlaceholders("SELECT * FROM t WHERE s = 'why?'")).isZero();
+        assertThat(PlanCollector.countPlaceholders("SELECT 1 -- a?b")).isZero();
+        assertThat(PlanCollector.countPlaceholders("SELECT 1 /* a?b */ WHERE x = ?")).isEqualTo(1);
     }
 
     @Test

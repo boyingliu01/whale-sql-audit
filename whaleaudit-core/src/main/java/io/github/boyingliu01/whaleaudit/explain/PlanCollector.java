@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -88,6 +89,9 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 public final class PlanCollector {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlanCollector.class);
+
+    /** 参数化 SQL 的 EXPLAIN 占位绑定值（issue #64：固定常量，不是业务参数）。 */
+    private static final int PLACEHOLDER_BIND = 1;
 
     /** EXPLAIN 前缀（MySQL / MariaDB 表格式）。 */
     static final String EXPLAIN_PREFIX = EffectiveDialect.EXPLAIN_PREFIX_MYSQL;
@@ -250,16 +254,11 @@ public final class PlanCollector {
         if (sql == null || sql.isEmpty()) {
             return false;
         }
-        LexState state = LexState.NORMAL;
-        for (int i = 0; i < sql.length(); i++) {
-            char c = sql.charAt(i);
-            char next = i + 1 < sql.length() ? sql.charAt(i + 1) : '\0';
-            LexState moved = state.next(c, next);
-            if (moved == LexState.PLACEHOLDER_FOUND) {
+        LexCursor cursor = new LexCursor(sql);
+        while (cursor.hasNext()) {
+            if (cursor.advance() == LexState.PLACEHOLDER_FOUND) {
                 return true;
             }
-            i += state.skipAfter(moved, c);
-            state = moved;
         }
         return false;
     }
@@ -302,11 +301,25 @@ public final class PlanCollector {
         }
 
         /** 当前状态处理该字符后，循环还应额外跳过几个字符（转义与注释开头的第二个字符）。 */
+        /**
+         * 本步之后还应额外跳过几个字符。
+         *
+         * <p>三种情况：引号内的反斜杠要跳过被转义字符；进入行注释要跳过第二个 {@code -}；
+         * 进入块注释要跳过第二个字符（{@code *}）。</p>
+         *
+         * <p><b>块注释的 {@code *} 不能跳过</b>：{@code /*} 之后那个字符若不是 {@code *}，
+         * 跳过它没有影响；若是（即开头就是空注释 {@code /**} 或立即闭合），跳过后
+         * {@code *}{@code /} 的检测就会错位、永远配不上 {@code *}{@code /}，
+         * 于是把整段后续文本都当成注释内容——这正是 issue #64 修复中实测到的偏差。</p>
+         */
         int skipAfter(LexState moved, char c) {
             if ((this == SINGLE || this == DOUBLE) && c == '\\') {
                 return 1;
             }
-            return moved == LINE_COMMENT || moved == BLOCK_COMMENT ? 1 : 0;
+            if (moved == LINE_COMMENT) {
+                return 1;
+            }
+            return 0;
         }
 
         private static LexState fromNormal(char c, char next) {
@@ -395,24 +408,146 @@ public final class PlanCollector {
         try {
             // try-with-resources：Statement/ResultSet 的关闭由编译器保证（含异常路径），
             // 比手工 finally 更难写错；关闭顺序也由语言规范保证为「后开先关」
-            try (Statement statement = connection.createStatement()) {
-                applyQueryTimeout(statement);
-                try (ResultSet rs = statement.executeQuery(effectiveDialect.explainPrefix() + request.sql())) {
-                    PlanResult plan = readPlan(rs);
-                    return CollectionOutcome.succeeded(plan, planKey, request, elapsedMillis(startNanos));
-                }
+            try (ResultSet rs = executeExplain(connection, request.sql())) {
+                PlanResult plan = readPlan(rs);
+                return CollectionOutcome.succeeded(plan, planKey, request, elapsedMillis(startNanos));
             }
         } catch (SQLException e) {
             diagnostics.logSqlFailure(e, effectiveDialect);
-            // issue #64：EXPLAIN 失败且原 SQL 含 ? 占位符时，归为「本形态不可测」而非「采集故障」。
-            // 判定放在失败之后而不是之前：部分数据库（如 H2）能执行带 ? 的 EXPLAIN，
-            // 提前拦截会把本来能采到的计划也挡掉（e2e 实测过）。
+            // issue #64：参数化 SQL 现在会用 PreparedStatement 绑定占位值后重试（见 executeExplain）。
+            // 若绑定后**仍然**失败，说明这条语句在该方言/驱动上确实采不到计划，
+            // 归为「本形态不可测」而非「采集故障」——它不该计入熔断连续失败，
+            // 否则 DAO 里占多数的参数化 SELECT 会把熔断器推 open，连带压制字面量 SQL。
             FailureKind kind = isParameterized(request.sql())
                     ? FailureKind.PARAMETERIZED_UNSUPPORTED
                     : classify(e, effectiveDialect);
             return CollectionOutcome.failed(kind, e, elapsedMillis(startNanos));
         } finally {
             InternalSqlMarker.clear();
+        }
+    }
+
+    /**
+     * 执行 {@code EXPLAIN + sql}，参数化语句走 PreparedStatement 绑定<b>占位值</b>（issue #64）。
+     *
+     * <h3>为什么要绑定而不是拼字符串</h3>
+     * <p>MySQL / PostgreSQL 的 EXPLAIN 都<b>不接受</b>未绑定的 {@code ?}：
+     * 直接拼接必然返回语法错误（MySQL 1064），采集永远失败。用
+     * {@code PreparedStatement} 把 EXPLAIN 与语句一起准备，再把 {@code ?} 绑成常量占位值，
+     * 数据库就能正常给出计划。</p>
+     *
+     * <h3>为什么这<b>不</b>违反脱敏契约</h3>
+     * <p>契约要求「证据不含原始 SQL 与字面量」。这里绑定的是<b>固定占位值</b>
+     * （{@link #PLACEHOLDER_BIND}），不是业务真实参数——业务参数从未进入 EXPLAIN，
+     * 也不进入任何证据（证据只存 {@code sqlDigest}）。占位值只影响「谓词是否恒定」，
+     * 而计划形态由语句结构、索引与统计决定，绑定常量与绑定真实值得到的是同一类访问路径。</p>
+     *
+     * <h3>兼容性</h3>
+     * <p>不含占位符的语句仍走原 {@code createStatement()} 路径——行为逐字节不变，
+     * 既有方言适配（如 PG 的 {@code EXPLAIN (FORMAT JSON)} 前缀）不受影响。</p>
+     *
+     * @param connection 已借到的连接
+     * @param sql        业务 SQL（可含 {@code ?}）
+     * @return EXPLAIN 的结果集；调用方负责关闭
+     */
+    @SuppressFBWarnings(value = "SQL_INJECTION_JDBC",
+            justification = "EXPLAIN 前缀只能拼接：JDBC 协议不支持把 EXPLAIN 作为参数化查询的参数；"
+                    + "被 EXPLAIN 的 SQL 是已经过审计的业务语句本身（仅 SELECT），"
+                    + "参数化语句的 ? 由 bindPlaceholders 绑定常量，本处不引入新的注入面")
+    private ResultSet executeExplain(Connection connection, String sql) throws SQLException {
+        String explainSql = effectiveDialect.explainPrefix() + sql;
+        if (!isParameterized(sql)) {
+            return explainWithStatement(connection, explainSql);
+        }
+        return explainWithPrepared(connection, sql, explainSql);
+    }
+
+    /** 无占位符：沿用原 {@code createStatement()} 路径，行为与 0.8.6 逐字节一致。 */
+    private ResultSet explainWithStatement(Connection connection, String explainSql)
+            throws SQLException {
+        Statement statement = connection.createStatement();
+        try {
+            applyQueryTimeout(statement);
+            return statement.executeQuery(explainSql);
+        } catch (SQLException e) {
+            closeQuietly(statement);
+            throw e;
+        }
+    }
+
+    /** 含占位符：{@code PreparedStatement} + 占位值绑定（见 {@link #executeExplain} 的脱敏说明）。 */
+    private ResultSet explainWithPrepared(Connection connection, String sql, String explainSql)
+            throws SQLException {
+        PreparedStatement statement = connection.prepareStatement(explainSql);
+        try {
+            applyQueryTimeout(statement);
+            bindPlaceholders(statement, countPlaceholders(sql));
+            return statement.executeQuery();
+        } catch (SQLException e) {
+            closeQuietly(statement);
+            throw e;
+        }
+    }
+
+    /**
+     * 把每个 {@code ?} 绑成固定占位值。
+     *
+     * <p>绑 {@code 1}（整数）而不是字符串：整数对数值列、字符串列都能被数据库隐式转换，
+     * 且在「索引列 = 常量」这类最常见谓词上得到与真实值一致的访问路径。
+     * 绑 {@code NULL} 会走完全不同的计划（IS NULL 分支），那才是失真的选择。</p>
+     */
+    private static void bindPlaceholders(PreparedStatement statement, int count) throws SQLException {
+        for (int i = 1; i <= count; i++) {
+            statement.setInt(i, PLACEHOLDER_BIND);
+        }
+    }
+
+    /** 统计代码区的 {@code ?} 个数（与 isParameterized 同一词法口径）。 */
+    static int countPlaceholders(String sql) {
+        if (sql == null || sql.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        LexCursor cursor = new LexCursor(sql);
+        while (cursor.hasNext()) {
+            if (cursor.advance() == LexState.PLACEHOLDER_FOUND) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 词法游标：把「读一个字符 → 转移状态 → 跳过被消费的后续字符」封装起来，
+     * 让 isParameterized 与 countPlaceholders 共用同一套词法口径（两者若各写一遍，
+     * 迟早会在某个边界上给出不同答案）。
+     */
+    private static final class LexCursor {
+        private final String sql;
+        private int i;
+        private LexState state = LexState.NORMAL;
+
+        LexCursor(String sql) {
+            this.sql = sql;
+        }
+
+        boolean hasNext() {
+            return i < sql.length();
+        }
+
+        /** 读当前位置并返回转移后的状态（{@code PLACEHOLDER_FOUND} 表示命中一个占位符）。 */
+        LexState advance() {
+            char c = sql.charAt(i);
+            char next = i + 1 < sql.length() ? sql.charAt(i + 1) : '\0';
+            LexState moved = state.next(c, next);
+            int skip = state.skipAfter(moved, c);
+            if (moved == LexState.PLACEHOLDER_FOUND) {
+                state = LexState.NORMAL;
+            } else {
+                state = moved;
+            }
+            i += 1 + skip;
+            return moved;
         }
     }
 

@@ -491,7 +491,12 @@ final class PlanTestFixtures {
                 return doClose();
             }
             if ("createStatement".equals(name)) {
-                return statementProxy();
+                return statementProxy(null);
+            }
+            if ("prepareStatement".equals(name)) {
+                // issue #64：参数化 SQL 的 EXPLAIN 走 PreparedStatement；
+                // 记录 SQL 供无参 executeQuery() 复用，错误注入逻辑与 Statement 完全一致。
+                return statementProxy((String) args[0]);
             }
             return objectMethod(proxy, name, args);
         }
@@ -523,12 +528,18 @@ final class PlanTestFixtures {
             throw new UnsupportedOperationException("假 Connection 不支持方法: " + name);
         }
 
-        private Statement statementProxy() {
-            return (Statement) Proxy.newProxyInstance(
+        private Statement statementProxy(String preparedSql) {
+            StatementHandler handler = new StatementHandler(rows, statements, executedSql,
+                    markedAtExec, queryTimeouts, options);
+            if (preparedSql == null) {
+                return (Statement) Proxy.newProxyInstance(
+                        PlanTestFixtures.class.getClassLoader(),
+                        new Class<?>[] {Statement.class}, handler);
+            }
+            handler.preparedSql(preparedSql);
+            return (java.sql.PreparedStatement) Proxy.newProxyInstance(
                     PlanTestFixtures.class.getClassLoader(),
-                    new Class<?>[] {Statement.class},
-                    new StatementHandler(rows, statements, executedSql, markedAtExec,
-                            queryTimeouts, options));
+                    new Class<?>[] {java.sql.PreparedStatement.class}, handler);
         }
     }
 
@@ -541,7 +552,13 @@ final class PlanTestFixtures {
         private final List<Boolean> markedAtExec;
         private final List<Integer> queryTimeouts;
         private final FakeConnectionOptions options;
+        private String preparedSql;
         private boolean closed;
+
+        /** 记录 prepareStatement(sql) 传入的 SQL，供无参 executeQuery() 使用。 */
+        void preparedSql(String sql) {
+            this.preparedSql = sql;
+        }
 
         StatementHandler(List<Map<String, String>> rows, List<FakeStatement> statements,
                          List<String> executedSql, List<Boolean> markedAtExec,
@@ -562,8 +579,15 @@ final class PlanTestFixtures {
                 return null;
             }
             if ("executeQuery".equals(name)) {
-                executeQuery((String) args[0]);
+                // issue #64：PreparedStatement 的无参 executeQuery() 不带 SQL，
+                // 用 prepareStatement 时记下的 SQL。
+                executeQuery(args == null || args.length == 0 ? preparedSql : (String) args[0]);
                 return resultSetProxy(rows);
+            }
+            if ("setInt".equals(name) || "setString".equals(name) || "setLong".equals(name)
+                    || "setObject".equals(name) || "setNull".equals(name)) {
+                // 参数绑定：本假实现只关心「有没有调过」，值本身不影响计划形态断言
+                return null;
             }
             if ("setQueryTimeout".equals(name)) {
                 // ADR-005：采集器只在配置了正数超时时才调它；记录下来供断言「设了/没设」

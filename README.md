@@ -153,14 +153,14 @@ druid.validation-query=SELECT 1
   与 **PG 的 `WITH x AS (DELETE ... RETURNING id) SELECT ...`**（Druid 解析失败，
   fail-open 放行））明确列在 README 下方，并给出观测信号。
 - 「零告警」**不等于**「SQL 完全合规」——盲区部分的 SQL 没有被检查过。
-- **反斜杠的词法口径按「反斜杠开启转义」处理**，且该口径不随会话参数切换：
-  - PG 侧：普通字面量 `'...'` 里 `\` 是否是转义，取决于会话参数
-    `standard_conforming_strings`（PG 9.1 起默认 `on`，即 `\` 只是普通字符）；
-    本工具的词法扫描一律按「`\` 是转义」处理，只对 `E'...'` 与 PG 的默认值一致。
-  - MySQL 侧：默认 sql_mode 下 `\` 是转义；若业务库开了 `NO_BACKSLASH_ESCAPES`，
-    则 `\` 只是普通字符。
-  - 命中该边界时的表现是**漏检而非误报**：含这类字面量的语句可能解析失败并
-    fail-open 放行，该 SQL 没被检查，但不会因此拦住业务 SQL。
+- **反斜杠的词法口径按方言区分**（0.8.7.0 起，issue #29）：
+  - PG 侧：**只有 `E'...'` 开启反斜杠转义**；普通字面量 `'...'` 与双引号标识符里的
+    `\` 是普通字符，与 `standard_conforming_strings=on`（PG 9.1+ 默认）一致。
+    RETURNING 剥离路径因此能正确处理 `'a\'` 这类字面量（此前会漏剥、进而 fail-open）。
+  - MySQL 侧：默认 sql_mode 下 `\` 是转义，按旧口径处理（行为未变）。
+  - **仍有边界**：若业务库显式设置了 `standard_conforming_strings=off`（PG）或
+    开启了 `NO_BACKSLASH_ESCAPES`（MySQL），本工具的词法口径与该会话不一致。
+    该参数是会话级的、工具无从得知；命中时表现为**漏检而非误报**。
 
 > 一个审计工具最危险的状态，是让使用者误以为它什么都看得到。
 > 所以本项目把「没检查到什么」也做成了一等公民指标。
