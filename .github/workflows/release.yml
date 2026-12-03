@@ -33,6 +33,8 @@ jobs:
           fi
 
       - name: Build and verify
+        env:
+          WHALEAUDIT_GATE_ENV: release
         run: mvn -B -ntp verify
 
       - name: Collect artifacts
