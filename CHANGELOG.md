@@ -7,6 +7,20 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#29 PG 普通字面量的反斜杠不再被当作转义（消除 fail-open 漏检）
+
+- `SqlLexicalSkipper` 新增 `EscapeMode`（`PG` / `MYSQL` / `ANY`）与带 mode 的重载。
+  PG 语义下**仅 `E'...'` 开启反斜杠转义**，普通字面量与双引号标识符里的 `\` 是普通字符
+  （与 `standard_conforming_strings=on` 默认一致）。
+- `ReturningStripper` 改用 `EscapeMode.PG`：该类只服务 PG 恢复路径
+  （`SqlParser` 仅在 `dbType==postgresql` 时调用），方言因此是确定的，不需要把会话参数
+  传进来——这正是 issue 关闭条件 (a) 要求的精确化。
+- **行为变更**（预期内）：`UPDATE t SET note = 'a\' WHERE id = 1 RETURNING id`
+  此前漏剥（整句进不了重试解析），现在能正确剥离顶层 RETURNING。
+  金样同步更新，差异仅 1 行且方向正确。
+- MySQL 路径不受影响：未传 mode 的调用仍走 `ANY`（旧行为）。
+
+
 ### 修复：#65 熔断阈值与退避可配置（此前为编译期常量）
 
 - `ExplainConfig` 新增三项配置：`circuit-failure-threshold`（默认 5）、

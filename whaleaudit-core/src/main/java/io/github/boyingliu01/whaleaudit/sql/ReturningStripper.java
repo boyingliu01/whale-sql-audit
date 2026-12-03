@@ -46,7 +46,10 @@ public final class ReturningStripper {
         Scan scan = new Scan(sql);
         while (scan.i < scan.n) {
             // 先整体跳过不参与结构判定的片段（注释/引号串/美元引用）
-            int skipped = SqlLexicalSkipper.skipNonStructural(sql, scan.i);
+            // issue #29：本类只服务于 PG 的恢复路径（SqlParser 仅在 dbType==postgresql 时调用），
+            // 因此按 PG 语义处理反斜杠：仅 E'...' 转义，普通字面量里的 \ 是普通字符。
+            int skipped = SqlLexicalSkipper.skipNonStructural(
+                    sql, scan.i, SqlLexicalSkipper.EscapeMode.PG);
             if (skipped >= 0) {
                 scan.i = skipped;
                 continue;
