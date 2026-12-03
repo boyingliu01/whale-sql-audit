@@ -462,7 +462,6 @@ class ExplainPlanParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
 
             assertThat(cfg.isEnabled()).isFalse();
             assertThat(cfg.isCorroborate()).isFalse();
-            assertThat(cfg.getDialect()).isEqualTo("mysql");
             assertThat(cfg.getSampleThreshold()).isEqualTo(10);
             assertThat(cfg.getRateLimitPerSecond()).isEqualTo(10);
             assertThat(cfg.getQueueSize()).isEqualTo(1024);
@@ -497,7 +496,6 @@ class ExplainPlanParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
             Properties props = new Properties();
             props.setProperty("whale.audit.explain.enabled", "true");
             props.setProperty("whale.audit.explain.corroborate", "true");
-            props.setProperty("whale.audit.explain.dialect", "mariadb");
             props.setProperty("whale.audit.explain.sample-threshold", "3");
             props.setProperty("whale.audit.explain.rate-limit", "5");
             props.setProperty("whale.audit.explain.queue-size", "64");
@@ -510,7 +508,6 @@ class ExplainPlanParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
 
             assertThat(cfg.isEnabled()).isTrue();
             assertThat(cfg.isCorroborate()).isTrue();
-            assertThat(cfg.getDialect()).isEqualTo("mariadb");
             assertThat(cfg.getSampleThreshold()).isEqualTo(3);
             assertThat(cfg.getRateLimitPerSecond()).isEqualTo(5);
             assertThat(cfg.getQueueSize()).isEqualTo(64);
@@ -563,18 +560,6 @@ class ExplainPlanParserTest { // NOPMD UseUtilityClass JUnit 测试类须可实�
             assertThat(cfg.getCacheTtlSeconds()).isEqualTo(300L);
             assertThat(cfg.getNegativeMemoryTtlSeconds()).isEqualTo(1800L);
             assertThat(cfg.getMaxTrackedFingerprints()).isEqualTo(10000);
-        }
-
-        @Test
-        @DisplayName("dialect 规范化：trim + 小写；空白方言回落 mysql")
-        void dialectIsNormalized() {
-            Properties props = new Properties();
-            props.setProperty("whale.audit.explain.dialect", "  MySQL ");
-            assertThat(ExplainConfig.fromProperties(props).getDialect()).isEqualTo("mysql");
-
-            Properties blank = new Properties();
-            blank.setProperty("whale.audit.explain.dialect", "   ");
-            assertThat(ExplainConfig.fromProperties(blank).getDialect()).isEqualTo("mysql");
         }
 
         @Test

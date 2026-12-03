@@ -119,9 +119,10 @@ druid.validation-query=SELECT 1
   `$$...$$` dollar-quote 指纹归一化、SQL 染色锚点，逐形态解析矩阵固化，Druid 形状变了会显式变红）；
   **执行计划侧自 M2 起也支持**——采集 `EXPLAIN (FORMAT JSON)`、内置 JSON 解析（fail-open）、
   PG 的 `Seq Scan` → 全表扫描（WH009）、`Index Scan`/`Index Only Scan`/`Bitmap Index Scan`
-  → WH006 佐证降级。方言**按 `whale.audit.dbtype` 自动推导**，未显式配置 `explain.dialect`
-  时不需要多配一行；显式配置与 `dbtype` 冲突会计 `DialectMismatch`（与「方言不可采集」的
-  `UnsupportedDialect` 是两回事）。**真实 PG 14.24 上的 P0 九项实测记录见
+  → WH006 佐证降级。**方言只有一个配置来源：`whale.audit.dbtype`**（issue #31 起
+  `whale.audit.explain.dialect` 已删除，配了也无效）。旧版本允许两个键分别配置，
+  不一致时会造出「规则层按 MySQL 解析、计划层按 PG 采集」的混合状态——消除重复配置即消除该状态。
+  若实际库与 `dbtype` 不符，`ProbeMismatchCount` 会增长（配置值与真实库产品的运行时比对）。**真实 PG 14.24 上的 P0 九项实测记录见
   [验证清单-真实PG](docs/验证清单-真实PG-2026-10-31.md)**。PG 13–16 声明支持：
   跨大版本矩阵已于 2026-11-02 在 PG 13.23 / 14.24 / 15.19 / 16.15 上实测，
   四版本的观测一致（同一清单 §2.2）。
@@ -531,7 +532,7 @@ try {
 | `whale.audit.config.path`（系统属性） | — | 外部配置文件路径（热加载来源） |
 | `whale.audit.explain.enabled` | `false` | **执行计划采集总开关**（0.4 新增）；`false` 时零线程/零连接/零 I/O |
 | `whale.audit.explain.corroborate` | `false` | **WH006 计划佐证降级开关**（0.4 新增）；`true` 才把确认误报的 WH006 降为 INFO |
-| `whale.audit.explain.dialect` | `mysql` | 计划的方言标识（小写）；支持 `mysql` / `postgresql`。**未显式配置时按 `whale.audit.dbtype` 自动推导**（M2 起）；显式值与 `dbtype` 冲突时计 `DialectMismatch` |
+| ~~`whale.audit.explain.dialect`~~ | — | **已删除**（issue #31）。方言唯一来源是 `whale.audit.dbtype`；本键即使存在也被忽略 |
 | `whale.audit.explain.query-timeout-seconds` | `0` | `EXPLAIN` 查询超时秒数（`0`=驱动默认，不调用 `setQueryTimeout`）；有效范围 1..86400，非法值回落 0 并计 `QueryTimeoutInvalid` |
 | `whale.audit.explain.sample-threshold` | `10` | 同 SQL 模板观测多少次后开始采样计划 |
 | `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多 `EXPLAIN` 次数 |
@@ -559,7 +560,7 @@ MXBean：`io.github.boyingliu01.whaleaudit.metrics.AuditMetricsMXBean`（三段�
 
 **执行计划指标（0.4 新增，仅 `explain.enabled=true` 时注册）**：
 ObjectName：`whale.audit:type=PlanMetrics,ds=<dataSourceId>`，MXBean
-`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（26 个只读属性）。
+`io.github.boyingliu01.whaleaudit.explain.PlanMetricsMXBean`（25 个只读属性）。
 重点关注 `Enabled`（是否真的启用）、`Failed`（应恒为 0）、`Downgraded`（降级护栏）、
 `P95CollectLatencyMillis`（采集耗时）。完整清单与排查见使用手册 §8.5 / §8.8。
 

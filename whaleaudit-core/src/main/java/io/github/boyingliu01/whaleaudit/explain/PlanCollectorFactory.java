@@ -106,11 +106,10 @@ public final class PlanCollectorFactory {
         metrics.startSummaryLog();
 
         EffectiveDialect effectiveDialect = EffectiveDialect.resolve(config, dbType);
-        reportDialectMismatch(effectiveDialect, metrics);
         reportInvalidQueryTimeout(config, metrics);
 
         NanoClock clock = new SystemNanoClock();
-        ExplainConnectionProvider provider = new DataSourceConnectionProvider((DataSource) dataSource, config);
+        ExplainConnectionProvider provider = new DataSourceConnectionProvider((DataSource) dataSource, config, effectiveDialect.effective());
         PlanCache cache = new PlanCache(config, clock);
         NegativePlanMemory memory = new NegativePlanMemory(config, clock);
         // issue #65：阈值与退避改为从 ExplainConfig 读取（默认值仍为设计 §3.3.1 的 5 / 30s / 5min）。
@@ -163,17 +162,6 @@ public final class PlanCollectorFactory {
      * @param dialect 有效方言
      * @param metrics 指标
      */
-    private static void reportDialectMismatch(EffectiveDialect dialect, PlanMetrics metrics) {
-        if (!dialect.isMismatch()) {
-            return;
-        }
-        metrics.planDialectMismatch(1L);
-        if (LOG.isWarnEnabled()) {
-            LOG.warn("whaleAudit 计划采集方言配置冲突：显式 {} 与数据源 dbType {} 不一致，"
-                    + "已按显式配置采集（若与实际不符请修正配置）",
-                    dialect.explicitDialect(), dialect.dbTypeKind());
-        }
-    }
 
     /**
      * 报告「查询超时配置非法」（ADR-005）。
@@ -260,10 +248,13 @@ public final class PlanCollectorFactory {
 
         private final DataSource dataSource;
         private final ExplainConfig config;
+        /** 已解析的有效方言名（issue #31：方言唯一来源是 whale.audit.dbtype）。 */
+        private final String dialectName;
 
-        DataSourceConnectionProvider(DataSource dataSource, ExplainConfig config) {
+        DataSourceConnectionProvider(DataSource dataSource, ExplainConfig config, String dialectName) {
             this.dataSource = dataSource;
             this.config = config;
+            this.dialectName = dialectName;
         }
 
         @Override
@@ -290,7 +281,7 @@ public final class PlanCollectorFactory {
 
         @Override
         public String toString() {
-            return "DataSourceConnectionProvider(dialect=" + config.getDialect() + ")";
+            return "DataSourceConnectionProvider(dialect=" + dialectName + ")";
         }
     }
 }

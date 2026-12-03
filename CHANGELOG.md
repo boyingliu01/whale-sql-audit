@@ -7,6 +7,21 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 破坏性变更：#31 删除 `whale.audit.explain.dialect`，方言唯一来源是 `whale.audit.dbtype`
+
+- **删除** `whale.audit.explain.dialect`（连同 `ExplainConfig.KEY_DIALECT` /
+  `getDialect()` / `isDialectExplicit()` / `Builder.dialect()`）。
+  它与 `whale.audit.dbtype` 表达同一件事，两个键不一致时会造出
+  **规则层按 MySQL 解析、计划层按 PG 采集**的混合状态——这正是 issue #31。
+  消除重复配置即消除该状态。
+- **删除** JMX 属性 `DialectMismatch`（及 sink 方法 `planDialectMismatch`）：
+  冲突状态不再可达。**检测能力未丢失**——`ProbeMismatchCount` 已在运行时比对
+  「配置的 `dbType` 与真实库产品」，统一到这一机制上比两个键互相冲突更准确。
+- **残留键被忽略**：既有接入方若还留着 `explain.dialect`，它不再影响有效方言，
+  也不会告警。升级后应用照常启动，但该键的语义**变为无效**。
+- 迁移：PG 接入方确认配置里有 `whale.audit.dbtype=postgresql` 即可，无需其它改动。
+
+
 ## [0.8.7.0] - 2026-12-03
 
 ### 修复：#64 参数化 SQL 真正可采集（方向 2）+ 文档同步

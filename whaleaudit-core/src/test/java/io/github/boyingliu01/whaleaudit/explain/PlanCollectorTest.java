@@ -340,8 +340,9 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("★ dialect=oracle：不采集、不借连接、计 planUnsupportedDialect、仅一次 WARN")
     void unsupportedDialectIsNotCollected() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
-        ExplainConfig oracleConfig = ExplainConfig.builder().dialect("oracle").build();
-        PlanCollector collector = buildCollector(provider, oracleConfig);
+        // issue #31：方言唯一来源是 dbtype；oracle 由 DbType 表达。
+        PlanCollector collector = buildCollector(provider, ExplainConfig.builder().build(),
+                com.alibaba.druid.DbType.oracle);
 
         // 三条不同 SQL：方言判定发生在缓存查询<b>之前</b>，三条都该被计为「方言不支持」。
         // 若方言判定被挪到缓存之后，只数一次会掩盖问题；用不同 SQL 保证各自都走到判定点。
@@ -353,16 +354,16 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         assertThat(metrics.deltaOf("planUnsupportedDialect")).isEqualTo(3L);
         assertThat(warnCount(logAppender)).isEqualTo(1L);
         assertThat(collector.isUnsupportedDialectWarned()).isTrue();
-        assertThat(logAppender.list.get(0).getFormattedMessage()).contains("oracle");
+        // issue #31：方言只来自 dbtype，oracle 被归为 other（本项目不认识的库）
+        assertThat(logAppender.list.get(0).getFormattedMessage()).contains("other");
     }
 
     @Test
     @DisplayName("★ dialect=postgresql：一等公民，正常采集（不再判为不支持）")
     void postgresqlDialectIsCollected() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
-        ExplainConfig pgConfig = ExplainConfig.builder().dialect("postgresql").build();
-
-        buildCollector(provider, pgConfig).collect(PlanTestFixtures.selectRequest(SELECT_SQL));
+        buildCollector(provider, ExplainConfig.builder().build(),
+                com.alibaba.druid.DbType.postgresql).collect(PlanTestFixtures.selectRequest(SELECT_SQL));
 
         assertThat(provider.borrowCount()).as("PG 是支持方言，应真的去采集").isEqualTo(1);
         assertThat(metrics.deltaOf("planUnsupportedDialect")).isZero();
@@ -373,9 +374,8 @@ class PlanCollectorTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("mariadb 是 mysql 的同义方言（EXPLAIN 表格式同源），正常采集")
     void mariadbIsTreatedAsMysql() {
         PlanTestFixtures.FakeProvider provider = PlanTestFixtures.provider();
-        ExplainConfig maria = ExplainConfig.builder().dialect("MariaDB").build();
-
-        buildCollector(provider, maria).collect(PlanTestFixtures.selectRequest(SELECT_SQL));
+        buildCollector(provider, ExplainConfig.builder().build(),
+                com.alibaba.druid.DbType.mariadb).collect(PlanTestFixtures.selectRequest(SELECT_SQL));
 
         assertThat(provider.borrowCount()).isEqualTo(1);
         assertThat(metrics.deltaOf("planUnsupportedDialect")).isZero();

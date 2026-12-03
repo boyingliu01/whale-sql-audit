@@ -834,11 +834,6 @@ final class PlanTestFixtures {
         }
 
         @Override
-        public void planDialectMismatch(long delta) {
-            events.add("planDialectMismatch:" + delta);
-        }
-
-        @Override
         public void planQueryTimeoutInvalid(long delta) {
             events.add("planQueryTimeoutInvalid:" + delta);
         }
