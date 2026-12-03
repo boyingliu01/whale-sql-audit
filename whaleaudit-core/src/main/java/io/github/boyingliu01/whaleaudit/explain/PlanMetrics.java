@@ -195,11 +195,6 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     }
 
     @Override
-    public void planDialectMismatch(long delta) {
-        sink.planDialectMismatch(delta);
-    }
-
-    @Override
     public void planQueryTimeoutInvalid(long delta) {
         sink.planQueryTimeoutInvalid(delta);
     }
@@ -344,14 +339,12 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
         if (LOG.isInfoEnabled()) {
             LOG.info("whaleAudit planMetrics[ds={}] enabled={}, submitted={}, dropped={}, eligible={}, sampled={}, "
                             + "ok={}, fail={}{}, cacheHit={}/miss={}, circuitOpen={}, rateLimited={}, "
-                            + "unsupportedDialect={}, dialectMismatch={}, nonSelect={}, multiStatement={}, "
                             + "sqlUnavailable={}, queryTimeoutInvalid={}, timeoutGuardrailDisabled={}, "
                             + "fpEvicted={}, fpDiscarded={}, "
                             + "latency(n={}, last={}ms, avg={}ms, p95={}ms)",
                     dataSourceId, enabled, funnel.submitted(), funnel.dropped(), funnel.eligible(), sampledCount,
                     funnel.succeeded(), funnel.failed(), funnel.failedByKindSnapshot(), cache.cacheHits(), cache.cacheMisses(),
                     diagnostics.circuitOpen(), diagnostics.rateLimited(), diagnostics.unsupportedDialect(),
-                    diagnostics.dialectMismatch(), diagnostics.nonSelectSkipped(), diagnostics.multiStatementSkipped(),
                     diagnostics.sqlUnavailable(), diagnostics.queryTimeoutInvalid(),
                     diagnostics.queryTimeoutGuardrailDisabled(),
                     cache.fingerprintTableEvicted(), cache.fingerprintCountsDiscarded(),
@@ -461,11 +454,6 @@ public class PlanMetrics implements PlanMetricsSink, PlanMetricsMXBean {
     @Override
     public long getSqlUnavailable() {
         return diagnostics.sqlUnavailable();
-    }
-
-    @Override
-    public long getDialectMismatch() {
-        return diagnostics.dialectMismatch();
     }
 
     @Override

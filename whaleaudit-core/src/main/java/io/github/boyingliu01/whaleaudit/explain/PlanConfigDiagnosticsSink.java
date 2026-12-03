@@ -17,7 +17,6 @@ public interface PlanConfigDiagnosticsSink {
      * 「这个方言本项目采不了」，这个说「运维把方言配错了」。分开计数，
      * 运维才能分别采取「换个库 / 改配置」两种行动。</p>
      */
-    void planDialectMismatch(long delta);
 
     /**
      * 查询超时配置非法的次数（ADR-005）。

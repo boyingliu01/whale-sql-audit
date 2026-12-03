@@ -113,9 +113,6 @@ class ExplainH2PgIntegrationTest { // NOPMD UseUtilityClass JUnit 测试类须�
         assertThat(metrics.getUnsupportedDialect())
                 .as("postgresql 是受支持方言，绝不能计入 unsupportedDialect")
                 .isZero();
-        assertThat(metrics.getDialectMismatch())
-                .as("未显式配置方言 → 没有冲突，不计 mismatch")
-                .isZero();
     }
 
     @Test
@@ -205,7 +202,7 @@ class ExplainH2PgIntegrationTest { // NOPMD UseUtilityClass JUnit 测试类须�
         // 同一套配置、同一个库，只把有效方言换成 mysql（前缀随之变成 "EXPLAIN "）
         EffectiveDialect mysql = EffectiveDialect.resolve(config, DbType.mysql);
         PlanCollector collector = new PlanCollector(config,
-                new PlanCollectorFactory.DataSourceConnectionProvider(ds, config),
+                new PlanCollectorFactory.DataSourceConnectionProvider(ds, config, "mysql"),
                 new ExplainPlanParser(), new PlanCache(config, new SystemNanoClock()),
                 new NegativePlanMemory(config, new SystemNanoClock()),
                 new PlanCollectionCircuitBreaker(new SystemNanoClock(), 30_000L, 300_000L),
@@ -285,7 +282,7 @@ class ExplainH2PgIntegrationTest { // NOPMD UseUtilityClass JUnit 测试类须�
     private static PlanCollector pgCollector(DruidDataSource ds, ExplainConfig config, PlanMetrics metrics) {
         NanoClock clock = new SystemNanoClock();
         return new PlanCollector(config,
-                new PlanCollectorFactory.DataSourceConnectionProvider(ds, config),
+                new PlanCollectorFactory.DataSourceConnectionProvider(ds, config, "mysql"),
                 new PostgresExplainPlanParser(),
                 new PlanCache(config, clock),
                 new NegativePlanMemory(config, clock),

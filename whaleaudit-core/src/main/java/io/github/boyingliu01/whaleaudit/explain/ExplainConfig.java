@@ -29,7 +29,6 @@ public final class ExplainConfig {
 
     public static final String KEY_ENABLED = PREFIX + "enabled";
     public static final String KEY_CORROBORATE = PREFIX + "corroborate";
-    public static final String KEY_DIALECT = PREFIX + "dialect";
     public static final String KEY_SAMPLE_THRESHOLD = PREFIX + "sample-threshold";
     public static final String KEY_RATE_LIMIT = PREFIX + "rate-limit";
     public static final String KEY_QUEUE_SIZE = PREFIX + "queue-size";
@@ -72,8 +71,6 @@ public final class ExplainConfig {
 
     private final boolean enabled;
     private final boolean corroborate;
-    private final String dialect;
-    private final boolean dialectExplicit;
     private final int sampleThreshold;
     private final int rateLimitPerSecond;
     private final int queueSize;
@@ -102,8 +99,6 @@ public final class ExplainConfig {
     private ExplainConfig(Values v) {
         this.enabled = v.enabled;
         this.corroborate = v.corroborate;
-        this.dialect = v.dialect;
-        this.dialectExplicit = v.dialectExplicit;
         this.sampleThreshold = v.sampleThreshold;
         this.rateLimitPerSecond = v.rateLimitPerSecond;
         this.queueSize = v.queueSize;
@@ -139,7 +134,6 @@ public final class ExplainConfig {
         }
         b.enabled(ExplainConfigValues.readBoolean(props, KEY_ENABLED, false));
         b.corroborate(ExplainConfigValues.readBoolean(props, KEY_CORROBORATE, false));
-        applyDialect(b, props);
         b.sampleThreshold(ExplainConfigValues.readPositiveInt(props, KEY_SAMPLE_THRESHOLD, DEFAULT_SAMPLE_THRESHOLD));
         b.rateLimitPerSecond(ExplainConfigValues.readPositiveInt(props, KEY_RATE_LIMIT, DEFAULT_RATE_LIMIT_PER_SECOND));
         b.queueSize(ExplainConfigValues.readPositiveInt(props, KEY_QUEUE_SIZE, DEFAULT_QUEUE_SIZE));
@@ -161,36 +155,6 @@ public final class ExplainConfig {
         return b.build();
     }
 
-    /**
-     * 应用方言配置（ADR-004）。
-     *
-     * <p>方言「显式与否」必须与「显式值」分开记录：{@link #getDialect()} 在未配置时
-     * 也返回 {@code mysql}，若不留标志，「运维没写」与「运维明确写了 mysql」便无法区分
-     * —— 前者应跟随 {@code AuditConfig.dbType}（真正的库是什么就采什么），后者才是
-     * 运维的明确意图。装配期解析有效方言时必须知道这个区别，否则 PG 部署会被
-     * 默认值拖回 MySQL。</p>
-     *
-     * <p>未配置时<b>不调用</b> {@link Builder#dialect(String)}：调用即视为显式，
-     * 那会把「没写」误记成「写了 mysql」。</p>
-     *
-     * <p><b>为什么这里用 {@code raw()} 而超时项用 {@code lookupIgnoreCase}</b>：
-     * 两者的「空白」含义不同，刻意不对称。方言留空白（{@code explain.dialect=   }）
-     * 视为<b>没写</b>，随 {@code AuditConfig.dbType} 走——运维手滑多打了空格不该
-     * 把库判成「不支持」；而超时键留空白视为<b>非法</b>（计数 + 告警），因为该键一旦
-     * 出现就说明运维想设置超时，写了空白是配置错误，必须让运维看见。
-     * 键名大小写不敏感与 trim 两项语义两者一致（{@code raw()} 正是
-     * {@code lookupIgnoreCase} + trim + 空白归 null）。</p>
-     *
-     * @param b     目标 Builder
-     * @param props 配置源（此处必非 null）
-     */
-    private static void applyDialect(Builder b, Properties props) {
-        String rawDialect = ExplainConfigValues.raw(props, KEY_DIALECT);
-        if (rawDialect != null) {
-            b.dialect(rawDialect);
-        }
-    }
-
     /** 总开关；默认 false（AC-1：关闭时与 v0.3.4 行为完全一致）。 */
     public boolean isEnabled() {
         return enabled;
@@ -199,25 +163,6 @@ public final class ExplainConfig {
     /** 是否用计划佐证 WH006（默认 false，§5.1.2-1 要求显式开启）。 */
     public boolean isCorroborate() {
         return corroborate;
-    }
-
-    /** 采集方言，已规范化小写；默认 {@code mysql}。仅接受 mysql（mariadb 同义）由采集侧判定。 */
-    public String getDialect() {
-        return dialect;
-    }
-
-    /**
-     * 方言是否被<b>显式</b>配置过（ADR-004）。
-     *
-     * <p>为什么需要这个标志：{@link #getDialect()} 在未配置时也返回 {@code mysql}，
-     * 于是「运维没写」与「运维明确写了 mysql」变得无法区分。前者应跟随
-     * {@code AuditConfig.dbType}（真正的库是什么就采什么），后者才是运维的明确意图。
-     * 装配期解析有效方言时必须知道这个区别，否则 PG 部署会被默认值拖回 MySQL。</p>
-     *
-     * @return true=显式配置过方言
-     */
-    public boolean isDialectExplicit() {
-        return dialectExplicit;
     }
 
     /**
@@ -312,7 +257,6 @@ public final class ExplainConfig {
     @Override
     public String toString() {
         return "ExplainConfig{enabled=" + enabled + ", corroborate=" + corroborate
-                + ", dialect='" + dialect + "', dialectExplicit=" + dialectExplicit
                 + ", sampleThreshold=" + sampleThreshold
                 + ", rateLimitPerSecond=" + rateLimitPerSecond + ", queueSize=" + queueSize
                 + ", cacheTtlSeconds=" + cacheTtlSeconds + ", cacheMaxEntries=" + cacheMaxEntries
@@ -333,8 +277,6 @@ public final class ExplainConfig {
 
         private boolean enabled;
         private boolean corroborate;
-        private String dialect = DEFAULT_DIALECT;
-        private boolean dialectExplicit;
         private int sampleThreshold = DEFAULT_SAMPLE_THRESHOLD;
         private int rateLimitPerSecond = DEFAULT_RATE_LIMIT_PER_SECOND;
         private int queueSize = DEFAULT_QUEUE_SIZE;
@@ -361,31 +303,6 @@ public final class ExplainConfig {
             return this;
         }
 
-        /**
-         * 设置方言；<b>显式调用即视为「运维明确指定」</b>（{@code dialectExplicit=true}）。
-         *
-         * <p>null/空白视为默认 mysql，避免 null 传播到采集侧的方言判定。
-         * 注意空白串<b>不</b>算显式配置：那是「写了但没写对」，与「没写」同义。</p>
-         *
-         * <p><b>没有覆盖链</b>：本 Builder 不提供「清除方言」的方法，
-         * 因此 {@code dialectExplicit} 一旦置 true 就保持 true，
-         * {@code dialect("pg").dialect("  ")} 会<b>保留</b>先前写入的 pg
-         * （空白串直接返回，不做任何修改），而不是把它清回 mysql。
-         * 这与「显式调用即视为运维明确指定」的语义一致：
-         * 只有「压根没调用过 dialect(...)」才是不显式。</p>
-         *
-         * @param dialect 方言名
-         * @return 本 Builder
-         */
-        public Builder dialect(String dialect) {
-            String normalized = dialect == null ? "" : dialect.trim();
-            if (normalized.isEmpty()) {
-                return this;
-            }
-            this.dialect = normalized.toLowerCase(Locale.ROOT);
-            this.dialectExplicit = true;
-            return this;
-        }
 
         public Builder sampleThreshold(int sampleThreshold) {
             this.sampleThreshold = sampleThreshold;
@@ -478,9 +395,7 @@ public final class ExplainConfig {
 
         private final boolean enabled;
         private final boolean corroborate;
-        private final String dialect;
-        private final boolean dialectExplicit;
-        private final int sampleThreshold;
+                private final int sampleThreshold;
         private final int rateLimitPerSecond;
         private final int queueSize;
         private final long cacheTtlSeconds;
@@ -496,8 +411,6 @@ public final class ExplainConfig {
         private Values(Builder b) {
             this.enabled = b.enabled;
             this.corroborate = b.corroborate;
-            this.dialect = b.dialect;
-            this.dialectExplicit = b.dialectExplicit;
             this.sampleThreshold = b.sampleThreshold;
             this.rateLimitPerSecond = b.rateLimitPerSecond;
             this.queueSize = b.queueSize;

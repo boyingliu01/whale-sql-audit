@@ -36,7 +36,6 @@ public interface PlanSkipMXBean {
     long getSqlUnavailable();
 
     /** 显式方言与 {@code dbtype} 冲突的次数（配置问题，每实例 × 数据源一次）。 */
-    long getDialectMismatch();
 
     /** 查询超时配置非法的次数（配置问题，每实例一次）。 */
     long getQueryTimeoutInvalid();

@@ -142,11 +142,6 @@ final class PlanMetricsSinkAdapter implements PlanMetricsSink {
     }
 
     @Override
-    public void planDialectMismatch(long delta) {
-        diagnostics.addDialectMismatch(delta);
-    }
-
-    @Override
     public void planQueryTimeoutInvalid(long delta) {
         diagnostics.addQueryTimeoutInvalid(delta);
     }

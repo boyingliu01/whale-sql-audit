@@ -93,15 +93,12 @@ final class EffectiveDialect {
      * @return 有效方言，永不为 null
      */
     static EffectiveDialect resolve(ExplainConfig config, DbType dbType) {
+        // issue #31：方言只有一个来源——whale.audit.dbtype。
+        // 旧的 whale.audit.explain.dialect 已删除：它与 dbtype 表达同一件事，
+        // 两个键不一致时会造出「规则层按 MySQL 解析、计划层按 PG 采集」的混合状态，
+        // 而这个状态的唯一成因就是重复配置。消除重复即消除该状态。
         String kind = normalizeDbType(dbType);
-        String explicit = config.isDialectExplicit() ? normalizeDialect(config.getDialect()) : "";
-        if (explicit.isEmpty()) {
-            return new EffectiveDialect(kind, kind, "", false);
-        }
-        // dbType 为「其他」时不判定冲突：它本来就是「本项目不认识这个库」，
-        // 与「运维写错了方言」是两回事，混在一起会让运维查错方向。
-        boolean conflict = !OTHER.equals(kind) && !explicit.equals(kind);
-        return new EffectiveDialect(explicit, kind, explicit, conflict);
+        return new EffectiveDialect(kind, kind, "", false);
     }
 
     /**

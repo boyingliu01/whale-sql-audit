@@ -151,9 +151,17 @@ class MetricsDocConsistencyTest {
             "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain";
     private static final String README_RELATIVE = "README.md";
 
-    /** M2 新增的三个 JMX 只读属性名。 */
+    /**
+     * M2 新增的 JMX 只读属性名。
+     *
+     * <p>{@code DialectMismatch} 已于 issue #31 移除：它判定的是
+     * {@code whale.audit.explain.dialect} 与 {@code whale.audit.dbtype} 是否冲突，
+     * 而方言后来收敛为单键（{@code dbtype}），冲突状态不再可达。
+     * 「配置的 dbType 与真实库不一致」由 {@code ProbeMismatchCount} 覆盖。
+     * 这是<b>有意删除</b>，不是改名或遗漏。</p>
+     */
     private static final String[] M2_NEW_ATTRIBUTES = {
-            "DialectMismatch", "MultiStatementSkipped", "QueryTimeoutInvalid"};
+            "MultiStatementSkipped", "QueryTimeoutInvalid"};
 
     /** M2 之前（0.6.1.0 基线）已有的 22 个 JMX 属性：只许保留，不许改名/删除。 */
     private static final String[] PRE_EXISTING_ATTRIBUTES = {
@@ -165,9 +173,9 @@ class MetricsDocConsistencyTest {
             "CollectLatencyCount", "LastCollectLatencyMillis", "AverageCollectLatencyMillis",
             "P95CollectLatencyMillis", "Downgraded", "RuleViolations"};
 
-    /** M2 新增的三个 sink 入口（指标写入侧的方法名）。 */
+    /** M2 新增的 sink 入口（指标写入侧的方法名）；{@code planDialectMismatch} 随 #31 一并移除。 */
     private static final String[] M2_SINK_METHODS = {
-            "planDialectMismatch", "planMultiStatementSkipped", "planQueryTimeoutInvalid"};
+            "planMultiStatementSkipped", "planQueryTimeoutInvalid"};
 
     /**
      * MXBean 只读属性：同一行内 {@code getXxx();} 形式的声明。

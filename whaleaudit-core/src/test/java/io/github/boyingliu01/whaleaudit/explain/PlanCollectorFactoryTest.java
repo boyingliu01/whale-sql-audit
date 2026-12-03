@@ -180,7 +180,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         FakeDataSource dataSource = new FakeDataSource();
         PlanCollectorFactory.DataSourceConnectionProvider provider =
                 new PlanCollectorFactory.DataSourceConnectionProvider(
-                        dataSource, ExplainConfig.builder().enabled(true).build());
+                        dataSource, ExplainConfig.builder().enabled(true).build(), "mysql");
 
         // try-with-resources：关闭责任在调用方（与 PlanCollector 的实现一致），
         // provider 只负责借出，不登记「待归还」清单
@@ -198,7 +198,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         dataSource.borrowFailure = new SQLException("池耗尽", "08001", 0);
         PlanCollectorFactory.DataSourceConnectionProvider provider =
                 new PlanCollectorFactory.DataSourceConnectionProvider(
-                        dataSource, ExplainConfig.builder().enabled(true).build());
+                        dataSource, ExplainConfig.builder().enabled(true).build(), "mysql");
 
         assertThatCode(provider::borrow)
                 .isInstanceOf(SQLException.class)
@@ -212,7 +212,7 @@ class PlanCollectorFactoryTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         dataSource.lastConnection = new FakeConnection(true);
         PlanCollectorFactory.DataSourceConnectionProvider provider =
                 new PlanCollectorFactory.DataSourceConnectionProvider(
-                        dataSource, ExplainConfig.builder().enabled(true).build());
+                        dataSource, ExplainConfig.builder().enabled(true).build(), "mysql");
 
         assertThat(provider.borrow()).isNotNull();
     }

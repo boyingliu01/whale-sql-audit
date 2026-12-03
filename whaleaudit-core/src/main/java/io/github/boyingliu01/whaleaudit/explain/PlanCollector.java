@@ -785,9 +785,9 @@ public final class PlanCollector {
         return diagnostics.isPermissionWarned();
     }
 
-    /** 小写化的方言名（诊断用，不含任何凭据）。 */
+    /** 小写化的方言名（诊断用，不含任何凭据）。方言唯一来源是 whale.audit.dbtype。 */
     String dialectName() {
-        String dialect = config.getDialect();
+        String dialect = effectiveDialect.effective();
         return dialect == null ? "null" : dialect.toLowerCase(Locale.ROOT);
     }
 
