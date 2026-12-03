@@ -83,6 +83,21 @@ class CloseReadConcurrencyTest { // NOPMD UseUtilityClass JUnit 测试类须可�
     private static final String PROBE_LINE = "close-read-probe";
 
     /**
+     * 等待子进程首行的超时（秒），可用系统属性覆盖（issue #38）。
+     *
+     * <p>值的是「子进程 JVM 冷启动 + 首行输出」这段时间。低配 / 高负载的 CI 容器里
+     * 冷启动超过默认值是可能的；此时用例会失败，但失败原因与被测行为
+     * （关闭时的读取竞态）完全无关——是环境噪声。</p>
+     *
+     * <p>与 {@link MySqlReportBaseline#TIMEOUT_PROPERTY} 同一套路：
+     * 默认值不变，受限环境可调高。</p>
+     */
+    static final String FIRST_LINE_TIMEOUT_PROPERTY = "whaleaudit.e2e.close-read.first-line.seconds";
+
+    /** 等待子进程首行的默认超时（秒）。 */
+    private static final int DEFAULT_FIRST_LINE_TIMEOUT_SECONDS = 30;
+
+    /**
      * 关流永不返回时，调用方仍必须立即返回。
      *
      * <p>这是本类最核心的一条：一旦关流被挪回调用线程（或调用方开始等关流线程），
@@ -226,8 +241,10 @@ class CloseReadConcurrencyTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         reader.start();
 
         try {
-            assertThat(firstLineRead.await(30, TimeUnit.SECONDS))
-                    .as("子进程必须先写出一行，否则观测到的不是「读取线程阻塞在 read 上」这个状态")
+            int firstLineTimeoutSeconds = firstLineTimeoutSeconds();
+            boolean firstLineArrived = firstLineRead.await(firstLineTimeoutSeconds, TimeUnit.SECONDS);
+            assertThat(firstLineArrived)
+                    .as("%s", firstLineTimeoutMessage(firstLineTimeoutSeconds, process))
                     .isTrue();
             assertThat(bytesRead.get())
                     .as("读取线程必须真的读到了数据，否则「阻塞在 read 上」这个前提不成立")
@@ -385,6 +402,129 @@ class CloseReadConcurrencyTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                 Thread.currentThread().interrupt();
                 throw new IOException("关流等待被中断", e);
             }
+        }
+    }
+
+    /**
+     * 读取首行超时（秒）：系统属性可覆盖，默认 {@value #DEFAULT_FIRST_LINE_TIMEOUT_SECONDS}。
+     *
+     * @return 正整数秒数
+     */
+    private static int firstLineTimeoutSeconds() {
+        String raw = System.getProperty(FIRST_LINE_TIMEOUT_PROPERTY);
+        if (raw == null || raw.trim().isEmpty()) {
+            return DEFAULT_FIRST_LINE_TIMEOUT_SECONDS;
+        }
+        int seconds;
+        try {
+            seconds = Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            // 不让它裸奔成 NumberFormatException：裸栈不会告诉使用者是哪个属性写错了
+            throw new IllegalStateException(FIRST_LINE_TIMEOUT_PROPERTY + " 必须是正整数，实际 " + raw, e);
+        }
+        if (seconds <= 0) {
+            throw new IllegalStateException(FIRST_LINE_TIMEOUT_PROPERTY + " 必须为正整数，实际 " + raw);
+        }
+        return seconds;
+    }
+
+    /**
+     * 首行超时的断言消息：<b>区分「环境慢」与「被测行为不成立」</b>（issue #38 方案 2）。
+     *
+     * <p>只看「等不到首行」无法判断是子进程没起来还是被测契约坏了。这里把子进程的
+     * 存活状态与退出码一并写出，并显式给出「先怀疑环境」的判据与调高办法。</p>
+     *
+     * <p>刻意<b>不</b>把子进程 stderr 贴进来：本测试的观测对象是字节流读取契约，
+     * 子进程 stderr 可能含环境路径等信息，且它对本用例的判据没有贡献。</p>
+     *
+     * @param timeoutSeconds 本次使用的超时秒数
+     * @param process        子进程
+     * @return 断言消息
+     */
+    static String firstLineTimeoutMessage(int timeoutSeconds, Process process) {
+        String alive;
+        String exit;
+        try {
+            alive = String.valueOf(process.isAlive());
+        } catch (RuntimeException e) {
+            alive = "unknown(" + e.getClass().getSimpleName() + ")";
+        }
+        try {
+            exit = process.isAlive() ? "n/a" : String.valueOf(process.exitValue());
+        } catch (RuntimeException e) {
+            exit = "unknown(" + e.getClass().getSimpleName() + ")";
+        }
+        return "子进程在 " + timeoutSeconds + " 秒内未写出首行（alive=" + alive + ", exitCode=" + exit + "）。\n"
+                + "  · 若 alive=true：子进程还活着但没产出——优先怀疑环境慢（低配/高负载 CI、冷缓存、"
+                + "首次运行无编译缓存、杀毒/索引服务抢占 IO），而非被测行为不成立。\n"
+                + "  · 若 alive=false：子进程已退出，exitCode 非 0 说明探针自身没跑起来。\n"
+                + "  · 调高办法：-D" + FIRST_LINE_TIMEOUT_PROPERTY + "=<秒数>（默认 "
+                + DEFAULT_FIRST_LINE_TIMEOUT_SECONDS + "）。\n"
+                + "  · 本用例测的是「关闭时读取线程不会拖住调用方」，与首行何时到达无关；"
+                + "首行只是把观测窗口对齐到确定状态的前置条件。";
+    }
+
+    // ------------------------------------------------------------------
+    // issue #38：首行超时可配置 + 失败可归因
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("issue #38：首行超时默认 30s，系统属性可调高")
+    void firstLineTimeoutIsConfigurable() {
+        String saved = System.getProperty(FIRST_LINE_TIMEOUT_PROPERTY);
+        try {
+            System.clearProperty(FIRST_LINE_TIMEOUT_PROPERTY);
+            assertThat(firstLineTimeoutSeconds()).isEqualTo(DEFAULT_FIRST_LINE_TIMEOUT_SECONDS);
+
+            System.setProperty(FIRST_LINE_TIMEOUT_PROPERTY, "120");
+            assertThat(firstLineTimeoutSeconds()).as("受限 CI 可调高").isEqualTo(120);
+        } finally {
+            if (saved == null) {
+                System.clearProperty(FIRST_LINE_TIMEOUT_PROPERTY);
+            } else {
+                System.setProperty(FIRST_LINE_TIMEOUT_PROPERTY, saved);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("issue #38：非法超时值给出指名属性的错误，而不是裸 NumberFormatException")
+    void invalidFirstLineTimeoutNamesTheProperty() {
+        String saved = System.getProperty(FIRST_LINE_TIMEOUT_PROPERTY);
+        try {
+            System.setProperty(FIRST_LINE_TIMEOUT_PROPERTY, "abc");
+            assertThatThrownBy(CloseReadConcurrencyTest::firstLineTimeoutSeconds)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(FIRST_LINE_TIMEOUT_PROPERTY);
+
+            System.setProperty(FIRST_LINE_TIMEOUT_PROPERTY, "0");
+            assertThatThrownBy(CloseReadConcurrencyTest::firstLineTimeoutSeconds)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining(FIRST_LINE_TIMEOUT_PROPERTY);
+        } finally {
+            if (saved == null) {
+                System.clearProperty(FIRST_LINE_TIMEOUT_PROPERTY);
+            } else {
+                System.setProperty(FIRST_LINE_TIMEOUT_PROPERTY, saved);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("issue #38：超时消息能区分「环境慢」与「被测行为不成立」")
+    void timeoutMessageDistinguishesEnvironmentFromBehaviour() throws IOException {
+        Process alive = new ProcessBuilder(
+                Paths.get(System.getProperty("java.home"), "bin", "java").toString(), "-version").start();
+        try {
+            String message = firstLineTimeoutMessage(7, alive);
+            // 必须交代三件事：本次用的超时、子进程状态、以及「先怀疑环境」的判据与调高办法
+            assertThat(message).contains("7 秒");
+            assertThat(message).contains("alive=");
+            assertThat(message).contains("exitCode=");
+            assertThat(message).contains("优先怀疑环境慢");
+            assertThat(message).contains(FIRST_LINE_TIMEOUT_PROPERTY);
+        } finally {
+            alive.destroyForcibly();
         }
     }
 }
