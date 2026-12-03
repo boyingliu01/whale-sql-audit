@@ -40,6 +40,12 @@ public final class ExplainConfig {
 
     /** EXPLAIN 查询超时秒数（ADR-005）：0 = 驱动默认；1..86400。 */
     public static final String KEY_QUERY_TIMEOUT_SECONDS = PREFIX + "query-timeout-seconds";
+    /** 熔断：连续失败多少次进入 OPEN（issue #65）。 */
+    public static final String KEY_CIRCUIT_FAILURE_THRESHOLD = PREFIX + "circuit-failure-threshold";
+    /** 熔断：首次退避毫秒数（issue #65）。 */
+    public static final String KEY_CIRCUIT_INITIAL_BACKOFF_MILLIS = PREFIX + "circuit-initial-backoff-millis";
+    /** 熔断：退避上限毫秒数（issue #65）。 */
+    public static final String KEY_CIRCUIT_MAX_BACKOFF_MILLIS = PREFIX + "circuit-max-backoff-millis";
 
     /** WH009 全表扫描告警的行数阈值（REQ-004）。 */
     public static final String KEY_RULE_FULL_SCAN_ROWS_THRESHOLD = PREFIX + "rule.full-scan-rows-threshold";
@@ -56,6 +62,14 @@ public final class ExplainConfig {
     /** WH009 全表扫描告警行数阈值默认值（保守：小表全扫不告警）。 */
     public static final long DEFAULT_FULL_SCAN_ROWS_THRESHOLD = 10_000L;
 
+    /** 熔断默认值：与原编译期常量一致（设计 §3.3.1），改默认可覆盖但须同 PR 说明。 */
+    public static final int DEFAULT_CIRCUIT_FAILURE_THRESHOLD =
+            PlanCollectionCircuitBreaker.FAILURE_THRESHOLD;
+    public static final long DEFAULT_CIRCUIT_INITIAL_BACKOFF_MILLIS =
+            PlanCollectionCircuitBreaker.DEFAULT_INITIAL_BACKOFF_MILLIS;
+    public static final long DEFAULT_CIRCUIT_MAX_BACKOFF_MILLIS =
+            PlanCollectionCircuitBreaker.DEFAULT_MAX_BACKOFF_MILLIS;
+
     private final boolean enabled;
     private final boolean corroborate;
     private final String dialect;
@@ -71,6 +85,12 @@ public final class ExplainConfig {
     private final long fullScanRowsThreshold;
     /** EXPLAIN 查询超时（值 + 是否非法，ADR-005）。 */
     private final ExplainConfigValues.QueryTimeout queryTimeout;
+    /** 熔断：连续失败阈值（issue #65）。 */
+    private final int circuitFailureThreshold;
+    /** 熔断：首次退避毫秒。 */
+    private final long circuitInitialBackoffMillis;
+    /** 熔断：退避上限毫秒。 */
+    private final long circuitMaxBackoffMillis;
 
     /**
      * 从 Builder 快照构造（唯一构造入口）。
@@ -93,6 +113,9 @@ public final class ExplainConfig {
         this.maxTrackedFingerprints = v.maxTrackedFingerprints;
         this.fullScanRowsThreshold = v.fullScanRowsThreshold;
         this.queryTimeout = v.queryTimeout;
+        this.circuitFailureThreshold = v.circuitFailureThreshold;
+        this.circuitInitialBackoffMillis = v.circuitInitialBackoffMillis;
+        this.circuitMaxBackoffMillis = v.circuitMaxBackoffMillis;
     }
 
     public static Builder builder() {
@@ -129,6 +152,12 @@ public final class ExplainConfig {
         b.fullScanRowsThreshold(ExplainConfigValues.readPositiveLong(props, KEY_RULE_FULL_SCAN_ROWS_THRESHOLD,
                 DEFAULT_FULL_SCAN_ROWS_THRESHOLD));
         b.queryTimeout(ExplainConfigValues.readQueryTimeoutSeconds(props, KEY_QUERY_TIMEOUT_SECONDS));
+        b.circuitFailureThreshold(ExplainConfigValues.readPositiveInt(props, KEY_CIRCUIT_FAILURE_THRESHOLD,
+                DEFAULT_CIRCUIT_FAILURE_THRESHOLD));
+        b.circuitInitialBackoffMillis(ExplainConfigValues.readPositiveLong(props,
+                KEY_CIRCUIT_INITIAL_BACKOFF_MILLIS, DEFAULT_CIRCUIT_INITIAL_BACKOFF_MILLIS));
+        b.circuitMaxBackoffMillis(ExplainConfigValues.readPositiveLong(props,
+                KEY_CIRCUIT_MAX_BACKOFF_MILLIS, DEFAULT_CIRCUIT_MAX_BACKOFF_MILLIS));
         return b.build();
     }
 
@@ -254,6 +283,21 @@ public final class ExplainConfig {
     }
 
     /** WH009 全表扫描告警的行数阈值（默认 10000）。 */
+    /** 熔断连续失败阈值（issue #65：此前为编译期常量，无覆盖路径）。 */
+    public int getCircuitFailureThreshold() {
+        return circuitFailureThreshold;
+    }
+
+    /** 熔断首次退避毫秒。 */
+    public long getCircuitInitialBackoffMillis() {
+        return circuitInitialBackoffMillis;
+    }
+
+    /** 熔断退避上限毫秒。 */
+    public long getCircuitMaxBackoffMillis() {
+        return circuitMaxBackoffMillis;
+    }
+
     public long getFullScanRowsThreshold() {
         return fullScanRowsThreshold;
     }
@@ -300,6 +344,9 @@ public final class ExplainConfig {
         private int maxTrackedFingerprints = DEFAULT_MAX_TRACKED_FINGERPRINTS;
         private long fullScanRowsThreshold = DEFAULT_FULL_SCAN_ROWS_THRESHOLD;
         private ExplainConfigValues.QueryTimeout queryTimeout = ExplainConfigValues.QueryTimeout.valid(0);
+        private int circuitFailureThreshold = DEFAULT_CIRCUIT_FAILURE_THRESHOLD;
+        private long circuitInitialBackoffMillis = DEFAULT_CIRCUIT_INITIAL_BACKOFF_MILLIS;
+        private long circuitMaxBackoffMillis = DEFAULT_CIRCUIT_MAX_BACKOFF_MILLIS;
 
         private Builder() {
         }
@@ -390,6 +437,24 @@ public final class ExplainConfig {
          * @param queryTimeout 超时设置；null 视为「合法值 0（驱动默认）」
          * @return 本 Builder
          */
+        /** 熔断：连续失败阈值（issue #65）。 */
+        public Builder circuitFailureThreshold(int value) {
+            this.circuitFailureThreshold = value;
+            return this;
+        }
+
+        /** 熔断：首次退避毫秒（issue #65）。 */
+        public Builder circuitInitialBackoffMillis(long value) {
+            this.circuitInitialBackoffMillis = value;
+            return this;
+        }
+
+        /** 熔断：退避上限毫秒（issue #65）。 */
+        public Builder circuitMaxBackoffMillis(long value) {
+            this.circuitMaxBackoffMillis = value;
+            return this;
+        }
+
         public Builder queryTimeout(ExplainConfigValues.QueryTimeout queryTimeout) {
             this.queryTimeout = queryTimeout == null
                     ? ExplainConfigValues.QueryTimeout.valid(0) : queryTimeout;
@@ -424,6 +489,9 @@ public final class ExplainConfig {
         private final int maxTrackedFingerprints;
         private final long fullScanRowsThreshold;
         private final ExplainConfigValues.QueryTimeout queryTimeout;
+        private final int circuitFailureThreshold;
+        private final long circuitInitialBackoffMillis;
+        private final long circuitMaxBackoffMillis;
 
         private Values(Builder b) {
             this.enabled = b.enabled;
@@ -439,6 +507,9 @@ public final class ExplainConfig {
             this.maxTrackedFingerprints = b.maxTrackedFingerprints;
             this.fullScanRowsThreshold = b.fullScanRowsThreshold;
             this.queryTimeout = b.queryTimeout;
+            this.circuitFailureThreshold = b.circuitFailureThreshold;
+            this.circuitInitialBackoffMillis = b.circuitInitialBackoffMillis;
+            this.circuitMaxBackoffMillis = b.circuitMaxBackoffMillis;
         }
     }
 }

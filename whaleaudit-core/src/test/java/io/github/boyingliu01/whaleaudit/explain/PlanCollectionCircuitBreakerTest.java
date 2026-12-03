@@ -54,6 +54,32 @@ class PlanCollectionCircuitBreakerTest { // NOPMD UseUtilityClass JUnit 测试�
     }
 
     // ------------------------------------------------------------------
+    // issue #65：阈值可配置
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("issue #65：阈值可由构造器注入（2 次失败即 OPEN，而非默认 5 次）")
+    void thresholdIsConfigurable() {
+        PlanCollectionCircuitBreaker breaker =
+                new PlanCollectionCircuitBreaker(new PlanTestFixtures.FakeNanoClock(), INITIAL_MS, MAX_MS, 2);
+        failTimes(breaker, 1);
+        assertThat(breaker.state()).as("1 次失败不该熔断").isEqualTo(PlanCollectionCircuitBreaker.State.CLOSED);
+        failTimes(breaker, 1);
+        assertThat(breaker.state()).as("达到注入阈值即 OPEN").isEqualTo(PlanCollectionCircuitBreaker.State.OPEN);
+    }
+
+    @Test
+    @DisplayName("issue #65：非正阈值回落默认值（配置笔误不得把采集全关掉）")
+    void nonPositiveThresholdFallsBackToDefault() {
+        PlanCollectionCircuitBreaker breaker =
+                new PlanCollectionCircuitBreaker(new PlanTestFixtures.FakeNanoClock(), INITIAL_MS, MAX_MS, 0);
+        failTimes(breaker, PlanCollectionCircuitBreaker.FAILURE_THRESHOLD - 1);
+        assertThat(breaker.state()).isEqualTo(PlanCollectionCircuitBreaker.State.CLOSED);
+        failTimes(breaker, 1);
+        assertThat(breaker.state()).isEqualTo(PlanCollectionCircuitBreaker.State.OPEN);
+    }
+
+    // ------------------------------------------------------------------
     // 基本状态与阈值
     // ------------------------------------------------------------------
 
