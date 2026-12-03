@@ -146,7 +146,7 @@ final class PlanAdmission {
             // 解析失败 = 无法判定语句类型。保守方向是「不采集」：对 DML 发 EXPLAIN 只会换来 1142。
             // 不在这里单独计数：「SQL 无法解析」的正确归口是 filter 层的 parseFail，
             // 该 SQL 根本走不到采集；这里只让它落入 planNonSelectSkipped 的合并口径。
-            return null;
+            return null; // NOPMD ReturnEmptyCollectionRatherThanNull null=无法判定语句类型，而非"没有语句"
         }
     }
 

@@ -1898,3 +1898,42 @@
   reason: "JMX 计数读取：缺失即返回已累计值，由断言诚实失败而非静默通过"
   reviewBy: "2027-12-03"
 
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuard.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "版本解析失败返回 null 表示无法解析，空数组则表示解析出零段版本，两者语义必须区分"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuard.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "版本解析失败返回 null 表示无法解析，空数组则表示解析出零段版本，两者语义必须区分"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuard.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "版本解析失败返回 null 表示无法解析，空数组则表示解析出零段版本，两者语义必须区分"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuard.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "版本解析失败返回 null 表示无法解析，空数组则表示解析出零段版本，两者语义必须区分"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "方言列表未配置时返回 null 表示未配置，空列表表示显式配置为空"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanAdmission.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "语句类型无法判定时返回 null 表示无法判定，与没有语句不同"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluator.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "元数据缺失时返回 null 表示不知道，与没有表不同"
+  reviewBy: "2027-12-03"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceController.java"
+  rule: "ReturnEmptyCollectionRatherThanNull"
+  reason: "指标未装配时返回 null 表示关闭态，空 Map 表示已装配但无计数"
+  reviewBy: "2027-12-03"

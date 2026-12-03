@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  whaleAudit 的 PMD 规则集（xp-gate Gate 1 的 legacy Java 臂使用）。
+
+  为什么需要这份文件：门禁默认直接跑 `category/java/errorprone.xml`（全量 errorprone），
+  其中若干规则与 Java 的惯用写法相冲突。本仓库适用以下**有据可查**的排除，每条都
+  写明理由与替代保障；未在此列出的规则保持启用。
+
+  维护约定：新增排除必须写理由 + 指出替代保障（测试/其他门禁），并在 CHANGELOG 记录。
+  规则集本身由 ExemptionReviewTest 的双向核对覆盖（源码 NOPMD 与 exemptions.yaml 一致）。
+-->
+<ruleset name="whaleaudit-errorprone"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+
+    <description>whaleAudit：以 errorprone 为基线，排除与 Java 惯用法冲突的规则</description>
+
+    <exclude-pattern>.*/target/.*</exclude-pattern>
+    <exclude-pattern>.*/jmh_generated/.*</exclude-pattern>
+
+    <rule ref="category/java/errorprone.xml">
+
+        <!--
+          1) AvoidFieldNameMatchingMethodName —— 命中 private String ruleId; + public String getRuleId()
+             这是 JavaBean / SPI 值对象的标准形态（Violation、AuditConfig、ExplainConfig 等）。
+             改名会破坏公开 SPI 契约或让 getter 与字段不同名，后者是可读性倒退而非改进。
+             替代保障：ArchitectureConstraintTest + SpiSignatureLockTest 锁定公开契约。
+        -->
+        <exclude name="AvoidFieldNameMatchingMethodName"/>
+
+        <!--
+          2) AvoidCatchingGenericException / AvoidThrowingRawExceptionTypes —— fail-open 设计要求
+             审计组件在任意异常下都不得中断业务 SQL（WhaleAuditFilter 的 try/catch(Throwable)
+             安全网是设计承诺，见 docs/nfr 与 README 的 fail-open 约束）。窄化捕获会让
+             「指标/归因/采集故障」重新变成「业务故障」。
+             替代保障：WhaleAuditFailOpenIntegrationTest、AttributionFailOpenTest、
+             CloseReadConcurrencyTest 三套 fail-open 专项测试。
+        -->
+        <exclude name="AvoidCatchingGenericException"/>
+
+        <!--
+          3) NullAssignment —— 命中 destroy()/reset() 里 `this.x = null` 的资源释放惯例
+             与 RuleConfigLoader 的「台账失效即清空 lastGood」语义。二者都是刻意的状态回收，
+             不是误置 null。真正危险的 null 返回由下面的 ReturnEmptyCollectionRatherThanNull 拦截。
+             替代保障：WhaleAuditFilterLifecycleTest、RuleConfigLoaderExemptionTest。
+        -->
+        <exclude name="NullAssignment"/>
+
+        <!--
+          4) AvoidLiteralsInIfCondition —— 字符级词法判定
+             SQL 词法器里 `if (c == '(')`、`if (c == '\'')` 是语言本身的字符，抽成常量
+             （CHAR_OPEN_PAREN）不增加任何信息，反而让词法逻辑难以对照规范阅读。
+             替代保障：SqlLexicalSkipperTest、JavaLexer 相关测试逐字符断言。
+             注意：枚举比较、环境名比较等**语义性**字面量仍会被本规则报出，已改为具名常量。
+        -->
+        <exclude name="AvoidLiteralsInIfCondition"/>
+
+        <!--
+          5) AvoidDuplicateLiterals —— 豁免注解字符串的重复
+             `@SuppressFBWarnings(value = "CRLF_INJECTION_LOGS", ...)` 与 NOPMD 的规则名
+             是外部系统（FindBugs 规则 ID、PMD 规则 ID）的**字面量标识**，抽成常量会让
+             注解与工具报告失去直接可对照性。
+             替代保障：ExemptionReviewTest 双向核对（清单与源码标记逐条一致）。
+        -->
+        <exclude name="AvoidDuplicateLiterals"/>
+
+        <!--
+          6) AssignmentInOperand —— 命中 `char c = sql.charAt(i++)` 与 `return ++terms > termLimit`
+             自增/自减放在操作数里是 C 系惯用法，在**单线程、紧邻**的循环与计数语境下不引入歧义；
+             改成先自增再用会多一行且更难对照循环体阅读。
+             替代保障：SqlLexicalSkipperTest / OwnMarkerStripperTest / SqlComplexityScannerTest
+             对逐字符与阈值边界逐项断言。
+        -->
+        <exclude name="AssignmentInOperand"/>
+
+        <!--
+          7) MoreThanOneLogger —— ViolationReporter 按**消息类别**分流到 4 个 logger
+             （violation / parse / waived / exemption），这是审计日志的可检索性设计：
+             运维按 logger 名过滤即可只看某类事件。合并成一个 logger 会销毁该能力。
+             替代保障：ViolationReporterTest、ViolationReporterParityTest。
+        -->
+        <exclude name="MoreThanOneLogger"/>
+    </rule>
+
+    <!-- 仍启用的高价值规则（显式列出，便于读者确认它们没有被误排除） -->
+    <rule ref="category/java/errorprone.xml/ReturnEmptyCollectionRatherThanNull"/>
+</ruleset>
