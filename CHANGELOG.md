@@ -7,6 +7,16 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试鲁棒性：#38 首行等待超时可配置 + 失败可归因
+
+- `CloseReadConcurrencyTest` 的 30s 硬等待改为系统属性可覆盖
+  （`whaleaudit.e2e.close-read.first-line.seconds`，**默认值不变**），
+  与 `MySqlReportBaseline` 的超时覆盖同一套路。
+- 超时断言消息现在会输出子进程 `alive` / `exitCode`，并给出**「先怀疑环境慢」**的判据
+  与调高办法——低配/高负载 CI 容器里冷启动超时是环境噪声，不是被测行为不成立。
+- 新增 3 例单测：默认值与覆盖、非法值指名属性、消息能否区分两种失败。
+
+
 ### 构建体验：#35 构建 JDK 下限前置说明 + 机器守卫
 
 - `CONTRIBUTING.md` 新增 §1.1：给出可复制的版本自检命令，并解释
