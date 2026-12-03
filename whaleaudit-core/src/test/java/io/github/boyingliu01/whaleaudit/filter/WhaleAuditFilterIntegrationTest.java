@@ -169,17 +169,14 @@ class WhaleAuditFilterIntegrationTest {
     @Test
     void druidVersionWarningIsEmittedOnceOnReload() throws Exception {
         Harness h = harness("ver-warn", null, "whale.audit.rule.WH001.level=error");
-        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
+        WatchLog log = watch(WhaleAuditFilter.class);
         try {
             setDruidVersion(h.filter, "1.2.25");
             h.filter.reload();
             h.filter.reload();
-            assertThat(versionWarns(appender)).isEqualTo(1);
+            assertThat(versionWarns(log.appender)).isEqualTo(1);
         } finally {
-            logger.detachAppender(appender);
+            log.detach();
         }
     }
 
@@ -187,16 +184,13 @@ class WhaleAuditFilterIntegrationTest {
     void druidVersionWarningIsSilentWhenAuditDisabled() throws Exception {
         Harness h = harness("ver-off", null,
                 "whale.audit.enabled=false", "whale.audit.rule.WH001.level=error");
-        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
+        WatchLog log = watch(WhaleAuditFilter.class);
         try {
             setDruidVersion(h.filter, "1.2.25");
             h.filter.reload();
-            assertThat(versionWarns(appender)).isZero();
+            assertThat(versionWarns(log.appender)).isZero();
         } finally {
-            logger.detachAppender(appender);
+            log.detach();
         }
     }
 
@@ -205,23 +199,20 @@ class WhaleAuditFilterIntegrationTest {
     void druidVersionWarningAppearsWhenReloadEnablesAudit() throws Exception {
         Harness h = harness("ver-enable", null,
                 "whale.audit.enabled=false", "whale.audit.rule.WH001.level=error");
-        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
+        WatchLog log = watch(WhaleAuditFilter.class);
         try {
             setDruidVersion(h.filter, "1.2.25");
             h.filter.reload();
-            assertThat(versionWarns(appender)).as("关闭态不告警").isZero();
+            assertThat(versionWarns(log.appender)).as("关闭态不告警").isZero();
 
             writeConfig(h.configFile, "whale.audit.enabled=true", "whale.audit.rule.WH001.level=error");
             h.filter.reload();
-            assertThat(versionWarns(appender)).as("热加载打开审计后补打").isEqualTo(1);
+            assertThat(versionWarns(log.appender)).as("热加载打开审计后补打").isEqualTo(1);
 
             h.filter.reload();
-            assertThat(versionWarns(appender)).as("后续热加载不重复").isEqualTo(1);
+            assertThat(versionWarns(log.appender)).as("后续热加载不重复").isEqualTo(1);
         } finally {
-            logger.detachAppender(appender);
+            log.detach();
         }
     }
 
@@ -260,17 +251,14 @@ class WhaleAuditFilterIntegrationTest {
         ds.setInitialSize(1);
         ds.getProxyFilters().add(filter);
 
-        Logger logger = (Logger) LoggerFactory.getLogger(WhaleAuditFilter.class);
-        ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
+        WatchLog log = watch(WhaleAuditFilter.class);
         try {
             ds.init();
-            assertThat(versionWarns(appender)).isEqualTo(1);
+            assertThat(versionWarns(log.appender)).isEqualTo(1);
             filter.reload();
-            assertThat(versionWarns(appender)).as("热重载不重复告警").isEqualTo(1);
+            assertThat(versionWarns(log.appender)).as("热重载不重复告警").isEqualTo(1);
         } finally {
-            logger.detachAppender(appender);
+            log.detach();
         }
     }
 
@@ -968,6 +956,27 @@ class WhaleAuditFilterIntegrationTest {
                     latencies.add(System.nanoTime() - begin);
                 }
             }
+        }
+    }
+
+    /** 临时挂一个 logback appender 观察 WhaleAuditFilter 的输出。 */
+    private static WatchLog watch(Class<?> owner) {
+        return new WatchLog((Logger) LoggerFactory.getLogger(owner));
+    }
+
+    /** 已挂上 ListAppender 的 logger 观察器（用完调用 detach）。 */
+    static final class WatchLog {
+        private final Logger logger;
+        final ListAppender<ILoggingEvent> appender = new ListAppender<ILoggingEvent>();
+
+        WatchLog(Logger logger) {
+            this.logger = logger;
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        void detach() {
+            logger.detachAppender(appender);
         }
     }
 }
