@@ -239,7 +239,7 @@ class AttributionMetricsTest {
 
     /** MXBean 接口暴露的属性集合与文档一致：13 个计数器一个不少。 */
     @Test
-    void mxBeanCoversAllThirteenCounters() throws Exception {
+    void mxBeanCoversAllCounters() throws Exception {
         AttributionMetrics m = new AttributionMetrics("attrs");
         Set<String> attrs = new HashSet<String>();
         try {
@@ -255,6 +255,7 @@ class AttributionMetricsTest {
                 "StackCaptureCount", "StackCaptureNanosTotal", "StackCaptureAvgMicros",
                 "CacheHitCount", "UnknownCount", "MarkedCount", "SkippedDisabledCount",
                 "SkippedDialectCount", "SkippedNonSelectCount", "AlreadyMarkedCount",
-                "HighEntropyRejectedCount", "InvalidTextCount", "ErrorCount");
+                "HighEntropyRejectedCount", "InvalidTextCount", "ErrorCount",
+                "SkippedUnparsableCount");
     }
 }

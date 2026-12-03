@@ -7,6 +7,22 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#28 解析失败不再冒充 NON_SELECT，新增独立 JMX 指标
+
+按 issue 的**方案 B**（新增独立计数器）：
+
+- `SqlMarking.statementSkipReason` 改为**先判可解析性**再判语句类型：
+  解析失败归 `UNPARSABLE`，不再冒充「这是 DML/DDL，本来就不该染」。
+- `MarkingMetricsSink` 新增 `onUnparsable()`（**default 方法**，既有实现类不受影响）。
+- `AttributionMXBean` 新增只读属性 `SkippedUnparsableCount`；
+  `AttributionMetrics` 实现计数与 `toString` 输出。
+- **`SafeMetrics` 必须显式转发**：它是所有指标调用的唯一出入口，漏一个方法就意味着一类
+  事件被静默丢弃（本次实现时正是踩到这个坑——测试显示计数为 0）。
+- JMX 属性集是**对外契约**：`AttributionMetricsTest.mxBeanCoversAllCounters` 同步更新。
+- 染色行为不变：解析不了仍然不染、SQL 原样执行（fail-open 的**行为**本就正确，
+  本次修的是**可观测性**）。
+
+
 ### 修复：#29 PG 普通字面量的反斜杠不再被当作转义（消除 fail-open 漏检）
 
 - `SqlLexicalSkipper` 新增 `EscapeMode`（`PG` / `MYSQL` / `ANY`）与带 mode 的重载。

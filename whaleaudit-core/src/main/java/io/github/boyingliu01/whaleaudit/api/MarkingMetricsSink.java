@@ -41,6 +41,18 @@ public interface MarkingMetricsSink {
     void onInvalidText();
 
     /**
+     * 因 SQL 无法被当前方言解析而跳过染色（issue #28）。
+     *
+     * <p>单独成一条而不是并进 {@link #onSkippedNonSelect()}：后者表示「这是 DML/DDL，
+     * 本来就不该染」（一切正常），而本事件表示「我们根本不知道这是什么语句」——
+     * 后者往往才是需要运维看的信号（方言不支持、语法新特性、SQL 本身有问题）。</p>
+     */
+    default void onUnparsable() {
+        // 默认实现留空：既有实现类不实现本方法也能编译，行为与「未新增该指标」一致。
+        // 生产实现（AttributionMetrics）覆写它，把计数暴露到 JMX。
+    }
+
+    /**
      * 记录一次内部异常（已 fail-open 处理，SQL 原样执行）。
      *
      * @param t 被吞掉的异常
