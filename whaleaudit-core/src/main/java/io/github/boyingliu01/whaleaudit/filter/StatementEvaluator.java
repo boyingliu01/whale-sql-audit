@@ -261,7 +261,7 @@ final class StatementEvaluator {
             return rule.check(st, dbType, rc);
         } catch (Throwable t) { // NOPMD AvoidCatchingThrowable 有意的 fail-open 安全网：单规则异常不影响其他规则
             failOpen(t, rule);
-            return null;
+            return null; // NOPMD ReturnEmptyCollectionRatherThanNull null=该规则未产出结论（fail-open 放行），调用方据此区分"空结果"
         }
     }
 

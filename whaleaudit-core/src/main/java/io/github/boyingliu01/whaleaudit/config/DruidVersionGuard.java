@@ -51,7 +51,7 @@ public final class DruidVersionGuard {
      */
     private static int[] parse(String version) {
         if (version == null) {
-            return null;
+            return null; // NOPMD ReturnEmptyCollectionRatherThanNull 语义不同：null=无法解析，空数组=解析出零段版本
         }
         String text = version.trim();
         int end = 0;
@@ -60,18 +60,18 @@ public final class DruidVersionGuard {
             end++;
         }
         if (end == 0) {
-            return null;
+            return null; // NOPMD ReturnEmptyCollectionRatherThanNull 同上：非法输入必须与"零段"区分
         }
         String[] parts = text.substring(0, end).split("\\.", -1);
         int[] nums = new int[parts.length];
         for (int i = 0; i < parts.length; i++) {
             if (parts[i].isEmpty()) {
-                return null;
+                return null; // NOPMD ReturnEmptyCollectionRatherThanNull 同上
             }
             try {
                 nums[i] = Integer.parseInt(parts[i]);
             } catch (NumberFormatException e) {
-                return null;
+                return null; // NOPMD ReturnEmptyCollectionRatherThanNull 同上
             }
         }
         return nums;

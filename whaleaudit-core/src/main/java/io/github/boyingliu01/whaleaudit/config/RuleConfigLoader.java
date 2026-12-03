@@ -478,7 +478,7 @@ public final class RuleConfigLoader {
      */
     private static List<DbType> parseDialects(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
-            return null;
+            return null; // NOPMD ReturnEmptyCollectionRatherThanNull null=未配置，空列表=显式配置为空，两者语义不同
         }
         List<DbType> out = new ArrayList<DbType>();
         for (String part : raw.split(",")) {

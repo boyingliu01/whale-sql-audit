@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 技术债：建立项目级 PMD 规则集，core 主源码告警 277 → 0
+
+- 新增 `config/pmd/whaleaudit-ruleset.xml`：以 errorprone 为基线，排除 7 条与 Java 惯用法
+  冲突的规则（字段+getter、fail-open 宽捕获、destroy 置空、字符级字面量判定等），
+  **每条排除都写明理由与替代保障**（指向具体测试）。
+- 门禁适配器在 `config/pmd/*ruleset*.xml` 存在时自动采用项目规则集，其他仓库行为不变。
+- 8 处语义性 `return null`（null 与空集合语义不同）以 `NOPMD` + `exemptions.yaml` 逐条登记。
+- `ConfigValueParser` 的环境名字面量改为具名常量。
+- **反向验证**：金丝雀文件确认规则集仍能报出 `return null`，豁免未造成假绿。
+
+
 ## [0.8.6.0] - 2026-12-03
 
 ### 质量治理：xp-gate 门禁可信度修复与静态发现清零（无行为变更）

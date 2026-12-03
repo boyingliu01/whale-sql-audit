@@ -47,6 +47,11 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
  */
 final class ConfigValueParser {
 
+    /** 环境名（whale.audit.env 的可接受取值，小写）。 */
+    private static final String ENV_DEV = "dev";
+    private static final String ENV_TEST = "test";
+    private static final String ENV_PROD = "prod";
+
     private static final Logger LOG = LoggerFactory.getLogger(ConfigValueParser.class);
 
     /** 支持的方言集合（v0.4 口径：oracle / mysql / postgresql）。 */
@@ -138,13 +143,13 @@ final class ConfigValueParser {
             return AuditConfig.Env.PROD;
         }
         String name = v.trim().toLowerCase(Locale.ROOT);
-        if ("dev".equals(name)) {
+        if (ENV_DEV.equals(name)) {
             return AuditConfig.Env.DEV;
         }
-        if ("test".equals(name)) {
+        if (ENV_TEST.equals(name)) {
             return AuditConfig.Env.TEST;
         }
-        if ("prod".equals(name)) {
+        if (ENV_PROD.equals(name)) {
             return AuditConfig.Env.PROD;
         }
         if (LOG.isWarnEnabled()) {

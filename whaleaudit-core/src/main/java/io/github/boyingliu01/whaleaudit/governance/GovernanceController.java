@@ -151,7 +151,8 @@ public class GovernanceController implements GovernanceControllerMXBean {
 
     /** 当前 WARN 计数快照（键 = ruleId|level，观测口径最终一致） */
     private Map<String, Long> violationSnapshot() {
-        return metrics == null ? null : metrics.getViolationCounts();
+        // null=指标未装配（关闭态）；空 Map=装配了但无计数。两者在 currentWarn 里分支处理。
+        return metrics == null ? null : metrics.getViolationCounts(); // NOPMD ReturnEmptyCollectionRatherThanNull
     }
 
     private long currentWarn(String ruleId, Map<String, Long> snapshot) {
