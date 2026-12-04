@@ -309,9 +309,10 @@ public class WhaleAuditFilter extends FilterAdapter {
         AttributionConfig cfg = ac.getAttributionConfig();
         this.attributionMetrics = new AttributionMetrics(dsId);
         registerAttributionJmx(cfg);
+        // issue #15：锚点方言集可配置，默认只有 postgresql（与 0.7.0.0 行为一致）。
         this.sqlMarking = new SqlMarking(cfg.isMarkingEffective(),
                 cfg.isMarkingAllowNonSelect(), cfg.getMarkingDialects(),
-                cfg.getMaxLength(), attributionMetrics);
+                cfg.getMaxLength(), attributionMetrics, cfg.getAnchorDialects());
         if (!cfg.isEnabled()) {
             this.attributionResolver = null;
             if (LOG.isInfoEnabled()) {

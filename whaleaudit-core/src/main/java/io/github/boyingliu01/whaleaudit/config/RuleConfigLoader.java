@@ -82,6 +82,9 @@ public final class RuleConfigLoader {
     public static final String KEY_MARKING_ENABLED = "whale.audit.attribution.marking.enabled";
     /** 允许染色的方言白名单（逗号分隔，DbType 名） */
     public static final String KEY_MARKING_DIALECTS = "whale.audit.attribution.marking.dialects";
+    /** 走锚点语义的方言（issue #15）；默认只有 postgresql，MySQL 需显式加入。 */
+    public static final String KEY_MARKING_ANCHOR_DIALECTS =
+            "whale.audit.attribution.marking.anchor-dialects";
     /** 归因文本最大长度 */
     public static final String KEY_MARKING_MAX_LENGTH = "whale.audit.attribution.marking.maxLength";
     /** 是否允许对非 SELECT 染色 */
@@ -444,13 +447,18 @@ public final class RuleConfigLoader {
         boolean markingEnabled = ConfigValueParser.parseBoolean(
                 KEY_MARKING_ENABLED, props, AttributionConfig.DEFAULT_MARKING_ENABLED);
         List<DbType> dialects = parseDialects(props.getProperty(KEY_MARKING_DIALECTS));
+        // issue #15：未配置时保持既有行为（只有 PG 走锚点），MySQL 需显式选择。
+        String anchorRaw = props.getProperty(KEY_MARKING_ANCHOR_DIALECTS);
+        List<DbType> anchorDialects = anchorRaw == null || anchorRaw.trim().isEmpty()
+                ? AttributionConfig.DEFAULT_ANCHOR_DIALECTS
+                : parseDialects(anchorRaw);
         int maxLength = ConfigValueParser.parsePositiveInt(
                 KEY_MARKING_MAX_LENGTH, props, AttributionConfig.DEFAULT_MAX_LENGTH);
         boolean allowNonSelect = ConfigValueParser.parseBoolean(
                 KEY_MARKING_DML, props, AttributionConfig.DEFAULT_MARKING_ALLOW_NON_SELECT);
 
         return new AttributionConfig(attrEnabled, attrCacheMax, maxStackDepth, skipPackages,
-                markingEnabled, dialects, maxLength, allowNonSelect);
+                markingEnabled, dialects, maxLength, allowNonSelect, anchorDialects);
     }
 
     /** 逗号分隔值 → 列表（去空白、丢空项）；空或缺失返回空列表 */

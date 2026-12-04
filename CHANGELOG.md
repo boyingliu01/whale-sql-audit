@@ -7,6 +7,18 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 功能修复：#15 MySQL 可选用锚点染色语义（标记不再被尾注释吞掉）
+
+- 新增配置 `whale.audit.attribution.marking.anchor-dialects`（默认 `postgresql`）。
+  加入 `mysql` 后，标记插在**尾分号之前 / 尾部注释之前**，数据库侧可见。
+- **默认行为逐字不变**：不配置时 MySQL 仍走末尾追加（0.7.0.0 起的既有输出）。
+  锚点语义会改变下发的 SQL 文本，因此按方言灰度，需显式选择。
+- `SqlMarking` 的方言门由编译期 `dbType == postgresql` 改为读配置；
+  `usesAnchoredSemantics` 由静态方法改为实例方法，幂等判定同源（issue #15 第 4 点）。
+- 新增 6 例：默认不改变、锚点改动位置、标记不被行注释吞、分号+注释兼有、
+  幂等成立、单引号内分号不参与判定。
+
+
 ### 文档治理：消除会误导开发的易变信息（优先级 1）
 
 按「文档只保存原则与反直觉事实，不保存可一条命令查得的信息」这一标准重写。

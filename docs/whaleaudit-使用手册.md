@@ -767,6 +767,7 @@ SELECT id FROM t_order WHERE user_id = ? /* whaleAudit: com.acme.dao.OrderDao#fi
 | `whale.audit.attribution.skipPackages` | 空 | **追加**的框架跳过前缀（逗号分隔） |
 | `whale.audit.attribution.marking.enabled` | `false` | 染色开关 |
 | `whale.audit.attribution.marking.dialects` | `mysql` | 允许染色的方言白名单 |
+| `whale.audit.attribution.marking.anchor-dialects` | `postgresql` | **走锚点语义的方言**（issue #15）。锚点把标记插在**尾分号之前 / 尾部注释之前**，标记在数据库侧可见；默认只有 PG，**MySQL 需显式加入才会获得该修复**（见下方说明） |
 | `whale.audit.attribution.marking.maxLength` | `200` | 归因文本最大长度 |
 | `whale.audit.attribution.marking.dml` | `false` | 是否也染 UPDATE/DELETE/INSERT |
 
@@ -780,6 +781,29 @@ SELECT id FROM t_order WHERE user_id = ? /* whaleAudit: com.acme.dao.OrderDao#fi
 
 **非法值 fail-fast**：`cacheMaxEntries=0`、`maxStackDepth=-1`、
 `marking.dialects=mysq1`（把 l 打成 1）都会**拒绝启动**并给出明确报错。
+
+#### 锚点语义与 `anchor-dialects`（issue #15）
+
+染色标记的插入位置有两种语义：
+
+| 语义 | 插入位置 | `SELECT 1;` | `SELECT 1 -- c` |
+|---|---|---|---|
+| **末尾追加**（旧） | SQL 文本最末 | `SELECT 1;/* mark */` | `SELECT 1 -- c/* mark */` ← **被行注释吞掉** |
+| **锚点**（新） | 尾分号之前 / 尾部注释之前 | `SELECT 1/* mark */;` | `SELECT 1 /* mark */-- c` ← 可见 |
+
+末尾追加有两个问题：标记落在**分号之后**（语义上不属于这条语句）、
+落在**行注释之后**（数据库只看得到注释内容，慢日志里找不到归因）。
+
+**为什么 MySQL 默认不启用**：锚点语义会**逐字改变下发的 SQL 文本**。
+对既有用户而言这是行为变更，因此按方言灰度——升级不改变任何输出，
+需要修复时显式配置：
+
+```properties
+whale.audit.attribution.marking.anchor-dialects=mysql,postgresql
+```
+
+> 两个例外：`-- + DEL(0x7F)` 的形态下 Druid 与 MySQL 服务器词法不一致（#34，已登记为已知边界）；
+> 以及锚点语义本身仍在 `SqlMarking` 的幂等判定上共享同一套逻辑（#15 已处理）。
 不静默纠正的原因：静默纠正会让用户以为配的生效了，直到某天发现行为不对却找不到原因。
 
 ### 9.4 染色安全吗？三条硬约束

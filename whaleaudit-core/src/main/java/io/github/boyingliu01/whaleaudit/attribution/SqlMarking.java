@@ -66,6 +66,10 @@ public final class SqlMarking {
     private static final List<DbType> DEFAULT_DIALECTS =
             Collections.unmodifiableList(Collections.singletonList(DbType.mysql));
 
+    /** 默认走锚点语义的方言：只有 postgresql（issue #15 的灰度口径）。 */
+    private static final List<DbType> DEFAULT_ANCHOR_DIALECTS =
+            Collections.unmodifiableList(Collections.singletonList(DbType.postgresql));
+
     /**
      * 幂等检测用的标记注释形态。
      *
@@ -121,6 +125,9 @@ public final class SqlMarking {
     private final int maxLength;
     private final SafeMetrics metrics;
 
+    /** 走锚点语义的方言集（issue #15）。 */
+    private final List<DbType> anchorDialects;
+
     /** 默认构造：关闭状态（安全默认），仅在显式开启时才会染色。 */
     public SqlMarking() {
         this(false, false, DEFAULT_DIALECTS, DEFAULT_MAX_LENGTH, MarkingMetricsSink.NOOP);
@@ -135,9 +142,26 @@ public final class SqlMarking {
      */
     public SqlMarking(boolean enabled, boolean allowNonSelect, List<DbType> dialects,
                       int maxLength, MarkingMetricsSink metrics) {
+        this(enabled, allowNonSelect, dialects, maxLength, metrics, DEFAULT_ANCHOR_DIALECTS);
+    }
+
+    /**
+     * 全参构造：额外指定**走锚点语义的方言集**（issue #15）。
+     *
+     * <p>锚点语义把标记插在尾分号之前 / 尾部注释之前，使标记在数据库侧可见；
+     * 但它会逐字改变下发的 SQL 文本，因此按方言灰度而不是全局生效。</p>
+     *
+     * @param anchorDialects 走锚点语义的方言；null 或空时回落 {{@code DEFAULT_ANCHOR_DIALECTS}}
+     *                       （只有 postgresql，即 0.7.0.0 起的既有行为）
+     */
+    public SqlMarking(boolean enabled, boolean allowNonSelect, List<DbType> dialects,
+                      int maxLength, MarkingMetricsSink metrics, List<DbType> anchorDialects) {
         if (maxLength <= 0) {
             throw new IllegalArgumentException("maxLength 必须为正整数: " + maxLength);
         }
+        this.anchorDialects = (anchorDialects == null || anchorDialects.isEmpty())
+                ? DEFAULT_ANCHOR_DIALECTS
+                : Collections.unmodifiableList(new ArrayList<DbType>(anchorDialects));
         this.enabled = enabled;
         this.allowNonSelect = allowNonSelect;
         this.dialects = dialects == null || dialects.isEmpty()
@@ -303,8 +327,8 @@ public final class SqlMarking {
      * @param dbType 方言
      * @return true=走锚点语义
      */
-    private static boolean usesAnchoredSemantics(DbType dbType) {
-        return dbType == DbType.postgresql;
+    private boolean usesAnchoredSemantics(DbType dbType) {
+        return dbType != null && anchorDialects.contains(dbType);
     }
 
     /**
