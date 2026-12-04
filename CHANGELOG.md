@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 契约覆盖：#40 金样矩阵补齐三类形态，并统一口径
+
+- 新增 4 行：纯尾随空白、纯尾随换行、多语句、未闭合块注释。
+- 其中「多语句」与「未闭合块注释」此前**已有专门用例覆盖**
+  （`SqlMarkingTest` / `SqlMarkingAnchorTest` / `unparsableSqlIsReturnedVerbatim`），
+  但未以矩阵行形式登记——本单补上是为让矩阵成为形态覆盖的**唯一清单**。
+- `Row` 新增 `marked` 字段：显式表达「该形态是否应当被染色」。
+  不染色的行（多语句、不可解析）不再被要求「染色后仍是单条语句」「染色后指纹不变」。
+- `expected` 均为**人工确认**的字面量，不是「跑出来是什么就写什么」。
+
+
 ### 测试鲁棒性：#38 首行等待超时可配置 + 失败可归因
 
 - `CloseReadConcurrencyTest` 的 30s 硬等待改为系统属性可覆盖
