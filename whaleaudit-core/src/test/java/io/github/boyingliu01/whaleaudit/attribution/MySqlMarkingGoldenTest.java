@@ -479,6 +479,25 @@ new Row("分号在行注释里",
      * 矩阵里的 15 种形态都不含反斜杠，故当前结论不受影响；
      * 将来若往矩阵里加入含反斜杠的形态，必须先按目标库的 sql_mode 调整本方法。</p>
      *
+     * <h3>转义规则表（issue #41 要求的权威描述）</h3>
+     *
+     * <table border="1">
+     *   <caption>引号类型 × 反斜杠行为</caption>
+     *   <tr><th>引号</th><th>语义</th><th>反斜杠</th><th>结束条件</th><th>本方法行为</th></tr>
+     *   <tr><td>{@code '}</td><td>字符串字面量</td><td><b>是转义</b>（默认 sql_mode）</td>
+     *       <td>未转义的 {@code '}，或双写 {@code ''}</td><td>已覆盖</td></tr>
+     *   <tr><td>{@code `}</td><td>标识符引用</td><td><b>不是转义</b>——MySQL 反引号内没有反斜杠转义，
+     *       只有双写 {@code ``} 表示一个字面反引号</td>
+     *       <td>未双写的 {@code `}</td><td>本单补齐</td></tr>
+     * </table>
+     *
+     * <p>反引号那一行是 issue #41 指出的空白：代码里 {@code quote != '`'} 这个条件
+     * 表达了「反引号不认反斜杠转义」，但此前**没有任何用例**验证它。
+     * 读者只看到单引号侧被契约化，会误以为整个「反斜杠转义语义」都已覆盖。</p>
+     *
+     * <p><b>sql_mode 维度不在本表</b>：那是 #37 的范畴（{@code NO_BACKSLASH_ESCAPES}）。
+     * 两单共同构成 {@code skipQuoted} 的完整契约：本单管**引号类型**，#37 管 **sql_mode**。</p>
+     *
      * <p>产品侧另有一处同源的边界（PG 的 {@code standard_conforming_strings}），
      * 记在 {@code SqlLexicalSkipper.skipQuoted} 的说明里，不在本方法重复展开。</p>
      *
@@ -933,5 +952,55 @@ new Row("分号在行注释里",
             this.swallowedByLineComment = swallowedByLineComment;
             this.marked = marked;
         }
+    }
+
+    // ------------------------------------------------------------------
+    // issue #41：反引号分支的转义判定（此前零覆盖）
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("issue #41：反引号内反斜杠不是转义符（MySQL 语义）")
+    void backslashIsNotAnEscapeInsideBackticks() {
+        // MySQL：反引号标识符里没有反斜杠转义。`a\` 是「标识符 a\」后跟一个结束反引号，
+        // 不是「被转义的反引号」。旧实现若把 \ 当转义，会越过结束反引号、吞掉后续文本。
+        String sql = "SELECT `a\\` FROM t";
+        int start = sql.indexOf('`');
+        int end = skipQuoted(sql, start, '`');
+        assertThat(sql.substring(start, end))
+                .as("反引号段应在第一个未双写的 ` 处结束，不被 \\ 越过")
+                .isEqualTo("`a\\`");
+    }
+
+    @Test
+    @DisplayName("issue #41：反引号双写 `` 才是一个字面反引号（不结束引号段）")
+    void doubleBacktickIsAnEscapedBacktick() {
+        // `a``b` 是一个标识符 a`b；中间的 `` 不结束段
+        String sql = "SELECT `a``b` FROM t";
+        int start = sql.indexOf('`');
+        int end = skipQuoted(sql, start, '`');
+        assertThat(sql.substring(start, end))
+                .as("双写反引号是转义，不是结束")
+                .isEqualTo("`a``b`");
+    }
+
+    @Test
+    @DisplayName("issue #41：单引号侧反斜杠仍是转义（与反引号侧形成对照）")
+    void backslashStillEscapesInsideSingleQuotes() {
+        // 'a\'b' —— \' 是被转义的引号，段应延续到下一个 '
+        String sql = "SELECT 'a\\'b' FROM t";
+        int start = sql.indexOf('\'');
+        int end = skipQuoted(sql, start, '\'');
+        assertThat(sql.substring(start, end))
+                .as("单引号内 \\ 是转义，段延续到第二个未转义的 '")
+                .isEqualTo("'a\\'b'");
+    }
+
+    @Test
+    @DisplayName("issue #41：未闭合的反引号吞到文本末尾（不越界、不抛异常）")
+    void unclosedBacktickSwallowsToEnd() {
+        String sql = "SELECT `unclosed";
+        assertThat(skipQuoted(sql, sql.indexOf('`'), '`'))
+                .as("未闭合时返回长度本身，调用方据此停止扫描")
+                .isEqualTo(sql.length());
     }
 }

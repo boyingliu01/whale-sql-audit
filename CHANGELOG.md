@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 契约覆盖：#41 反引号分支转义判定补齐 + 规则表成文
+
+- `MySqlMarkingGoldenTest.skipQuoted` 的 javadoc 新增**引号类型 × 反斜杠行为**规则表
+  （issue #41 要求的「一处权威描述」）。
+- 新增 4 例覆盖反引号侧：反斜杠**不是**转义、双写 ` `` ` 才是转义、单引号侧对照、未闭合不越界。
+- 此前 `quote != '\u0060'` 这个条件表达了「反引号不认反斜杠转义」，但**零用例**验证；
+  读者只看到单引号侧被契约化，会误以为整个转义语义都已覆盖。
+- 与 #37 的关系：本单管**引号类型**维度，#37 管 **sql_mode** 维度
+  （`NO_BACKSLASH_ESCAPES`），两者共同构成 `skipQuoted` 的完整契约。
+
+
 ### 测试稳定性：#76 e2e 确定性用例不再被真实波动量假红
 
 - `RateLimited` 是**真实的运行时量**（限流按秒计，负载相关），此前被
