@@ -3,6 +3,7 @@ package io.github.boyingliu01.whaleaudit.attribution;
 import com.alibaba.druid.DbType;
 import io.github.boyingliu01.whaleaudit.api.MarkingMetricsSink;
 import io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprints;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -24,6 +25,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class SqlMarkingTest {
 
     private static final Attribution DAO = Attribution.of("com.x.OrderDao", "findByUser");
+
+    /** {@link #DAO} 对应的染色标记（issue #15 的锚点用例逐字比对它）。 */
+    private static final String MARK = "/* whaleAudit: com.x.OrderDao#findByUser */";
 
     private static final String SELECT_SQL =
             "SELECT id, name FROM orders WHERE user_id = ? AND status = ?";
@@ -586,5 +590,87 @@ class SqlMarkingTest {
 
         assertThat(metrics.skippedNonSelect).as("合法非 SELECT 仍计 NON_SELECT").isEqualTo(1);
         assertThat(metrics.unparsable).isZero();
+    }
+
+    // ------------------------------------------------------------------
+    // issue #15：MySQL 锚点语义（按方言灰度，默认关闭）
+    // ------------------------------------------------------------------
+
+    /** 允许 MySQL 也走锚点语义的 marking 实例。 */
+    private static SqlMarking mysqlAnchoredMarking(RecordingMetrics metrics) {
+        return new SqlMarking(true, false,
+                Collections.singletonList(DbType.mysql), 200, metrics,
+                Collections.singletonList(DbType.mysql));
+    }
+
+    @Test
+    @DisplayName("issue #15 默认：MySQL 仍走末尾追加（升级不改变既有输出）")
+    void mysqlDefaultsToLegacyAppend() {
+        RecordingMetrics legacy = new RecordingMetrics();
+        SqlMarking marking = enabledMarking(legacy);
+        assertThat(marking.apply("SELECT 1;", DAO, DbType.mysql))
+                .as("默认锚点集只含 postgresql，MySQL 输出与 0.7.0.0 逐字一致")
+                .isEqualTo("SELECT 1;" + MARK);
+    }
+
+    @Test
+    @DisplayName("issue #15：显式配置后 MySQL 走锚点语义，标记落在分号之前")
+    void mysqlAnchoredPutsMarkerBeforeSemicolon() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = mysqlAnchoredMarking(metrics);
+        assertThat(marking.apply("SELECT 1;", DAO, DbType.mysql))
+                .as("标记必须在分号之前——落在分号之后等于不属于这条语句")
+                .isEqualTo("SELECT 1" + MARK + ";");
+    }
+
+    @Test
+    @DisplayName("issue #15：锚点语义下标记不再被尾行注释吞掉（本单的核心修复）")
+    void mysqlAnchoredMarkerIsNotSwallowedByLineComment() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = mysqlAnchoredMarking(metrics);
+        String out = marking.apply("SELECT 1 -- c", DAO, DbType.mysql);
+
+        assertThat(out)
+                .as("标记必须落在行注释之前；落在之后会被数据库当注释内容，慢日志里看不到")
+                .isEqualTo("SELECT 1 " + MARK + "-- c");
+        int markerAt = out.indexOf(MARK);
+        int commentAt = out.indexOf("--");
+        assertThat(markerAt)
+                .as("标记位置必须早于行注释起点")
+                .isLessThan(commentAt);
+    }
+
+    @Test
+    @DisplayName("issue #15：分号 + 行注释两者兼有，标记仍在分号之前")
+    void mysqlAnchoredHandlesSemicolonAndCommentTogether() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = mysqlAnchoredMarking(metrics);
+        assertThat(marking.apply("SELECT 1; -- c", DAO, DbType.mysql))
+                .isEqualTo("SELECT 1" + MARK + "; -- c");
+    }
+
+    @Test
+    @DisplayName("issue #15：锚点语义下幂等仍然成立（第二次不再追加）")
+    void mysqlAnchoredIsIdempotent() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = mysqlAnchoredMarking(metrics);
+        String once = marking.apply("SELECT 1; -- c", DAO, DbType.mysql);
+        String twice = marking.apply(once, DAO, DbType.mysql);
+
+        assertThat(twice)
+                .as("幂等判定必须与插入位置同步，否则第二次会再加一个标记")
+                .isEqualTo(once);
+    }
+
+    @Test
+    @DisplayName("issue #15：锚点下单引号内的分号不参与判定（词法边界）")
+    void mysqlAnchoredRespectsSemicolonInsideLiteral() {
+        RecordingMetrics metrics = new RecordingMetrics();
+        SqlMarking marking = mysqlAnchoredMarking(metrics);
+        String out = marking.apply("SELECT 'a;b' FROM t;", DAO, DbType.mysql);
+
+        assertThat(out)
+                .as("标记必须落在**真正的**尾分号之前，而不是字符串里的分号之前")
+                .isEqualTo("SELECT 'a;b' FROM t" + MARK + ";");
     }
 }

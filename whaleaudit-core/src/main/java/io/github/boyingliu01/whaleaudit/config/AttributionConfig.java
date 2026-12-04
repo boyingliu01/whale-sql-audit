@@ -41,6 +41,17 @@ public final class AttributionConfig {
     /** 默认是否允许对非 SELECT 语句染色 */
     public static final boolean DEFAULT_MARKING_ALLOW_NON_SELECT = false;
 
+    /**
+     * 锚点语义的默认方言集：**只有 PostgreSQL**（issue #15）。
+     *
+     * <p>锚点语义把标记插在尾分号之前 / 尾部注释之前，标记在数据库侧可见；
+     * 但它会**逐字改变下发的 SQL 文本**。因此 MySQL 不在默认集合里——
+     * 既有用户升级后输出必须一字不变，需要显式配置
+     * {@code whale.audit.attribution.marking.anchor-dialects} 才会获得该修复。</p>
+     */
+    public static final List<DbType> DEFAULT_ANCHOR_DIALECTS =
+            Collections.unmodifiableList(Collections.singletonList(DbType.postgresql));
+
     private final boolean enabled;
     private final int cacheMaxEntries;
     private final int maxStackDepth;
@@ -49,6 +60,17 @@ public final class AttributionConfig {
     private final List<DbType> markingDialects;
     private final int maxLength;
     private final boolean markingAllowNonSelect;
+    /**
+     * 走「锚点语义」染色的方言（issue #15）。
+     *
+     * <p>锚点语义把标记插在<b>尾分号之前 / 尾部注释之前</b>，而不是拼在文本末尾。
+     * 前者让标记在数据库侧可见（末尾追加会被尾行注释吞掉、落在分号之后），
+     * 但它会<b>逐字改变下发的 SQL 文本</b>——因此按方言灰度，而不是一次性全局切换。</p>
+     *
+     * <p>默认只有 {@code postgresql}：这是 0.7.0.0 起的既有行为，升级不改变任何输出。
+     * MySQL 用户需显式加进 {@code attribution.marking.anchor-dialects} 才会获得修复。</p>
+     */
+    private final List<DbType> anchorDialects;
 
     /** 全默认配置 */
     public AttributionConfig() {
@@ -74,6 +96,24 @@ public final class AttributionConfig {
                              List<DbType> markingDialects,
                              int maxLength,
                              boolean markingAllowNonSelect) {
+        this(enabled, cacheMaxEntries, maxStackDepth, skipPackages, markingEnabled,
+                markingDialects, maxLength, markingAllowNonSelect, DEFAULT_ANCHOR_DIALECTS);
+    }
+
+    /**
+     * 全参数构造（含锚点方言集，issue #15）。
+     *
+     * @param anchorDialects 走锚点语义的方言；null 或空时回落 {@link #DEFAULT_ANCHOR_DIALECTS}
+     */
+    public AttributionConfig(boolean enabled,
+                             int cacheMaxEntries,
+                             int maxStackDepth,
+                             List<String> skipPackages,
+                             boolean markingEnabled,
+                             List<DbType> markingDialects,
+                             int maxLength,
+                             boolean markingAllowNonSelect,
+                             List<DbType> anchorDialects) {
         if (cacheMaxEntries <= 0) {
             throw new IllegalArgumentException("attribution.cacheMaxEntries 必须为正整数: " + cacheMaxEntries);
         }
@@ -93,6 +133,9 @@ public final class AttributionConfig {
                 : Collections.unmodifiableList(new ArrayList<DbType>(markingDialects));
         this.maxLength = maxLength;
         this.markingAllowNonSelect = markingAllowNonSelect;
+        this.anchorDialects = (anchorDialects == null || anchorDialects.isEmpty())
+                ? DEFAULT_ANCHOR_DIALECTS
+                : Collections.unmodifiableList(new ArrayList<DbType>(anchorDialects));
     }
 
     private static List<String> immutableCopy(List<String> src) {
@@ -128,6 +171,11 @@ public final class AttributionConfig {
     }
 
     /** 允许染色的方言白名单 */
+    /** 走锚点语义的方言集（issue #15）。 */
+    public List<DbType> getAnchorDialects() {
+        return anchorDialects;
+    }
+
     public List<DbType> getMarkingDialects() {
         return markingDialects;
     }
