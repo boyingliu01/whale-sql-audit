@@ -7,6 +7,16 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 工具：#23 PG 计划夹具全节点比对脚本纳入仓库
+
+- 新增 `scripts/pg-plan-compare.py`：按 §5.2 的「先序深度优先逐节点配对」口径比对，
+  替代此前**只比根节点**且**在仓库外**的一次性脚本。
+- 核心是**字段性质分派**：契约字段（`Node Type` / `Index Name` / `CTE Name` 等）精确相等，
+  估算字段（`Plan Rows` / Cost / Width）超容差只告警。这条区分正是 issue #23 的成因——
+  时间相关谓词让 `Plan Rows` 从 1600 漂到 285，被误读成契约漂移。
+- 内置 `--selftest`：用构造数据锁住上述分派（把 `Plan Rows` 误分为契约字段会立即 FAIL）。
+
+
 ### 文档：#50 / D-07 阈值决策记录
 
 - 新增 `docs/plans/2026-12-04-D07-规模上限阈值决策.md`：记录三档规模上限
