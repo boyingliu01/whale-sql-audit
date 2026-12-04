@@ -7,6 +7,15 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 文档：#50 / D-07 阈值决策记录
+
+- 新增 `docs/plans/2026-12-04-D07-规模上限阈值决策.md`：记录三档规模上限
+  （256 KiB / 10,000 项 / 200 层）的**取值理由**，满足 issue #50 关闭判据 2
+  「阈值必须单独评审并留下决策记录」。
+- 记录中明确写清**本决策没有解决的问题**：阈值之下仍可能溢出的形态、
+  两库实测未重跑、以及本记录尚未经独立评审。
+
+
 ### 功能修复：#15 MySQL 可选用锚点染色语义（标记不再被尾注释吞掉）
 
 - 新增配置 `whale.audit.attribution.marking.anchor-dialects`（默认 `postgresql`）。
