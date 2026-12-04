@@ -114,7 +114,50 @@ class MySqlMarkingGoldenTest {
         all.addAll(trailingDecorationCases());
         all.addAll(combinedOrMultilineCases());
         all.addAll(semicolonInsideLiteralOrCommentCases());
+        all.addAll(issue40GapCases());
         return all;
+    }
+
+    /**
+     * issue #40 补齐的三类形态：纯尾随空白、多语句、未闭合块注释。
+     *
+     * <p><b>为什么现在才登记</b>：三者中有两类的语义此前已有专门用例覆盖
+     * （多语句见 {@code SqlMarkingTest} 与 {@code SqlMarkingAnchorTest}；
+     * 未闭合块注释见 {@code unparsableSqlIsReturnedVerbatim}），但**没有以矩阵行的形式**
+     * 登记，导致「金样矩阵覆盖了哪些形态」这件事口径不统一。这里补上是为了让矩阵
+     * 成为形态覆盖的唯一清单，而不是「矩阵 + 散落的专门用例」两处维护。</p>
+     *
+     * <p><b>expected 是人工确认的</b>，不是「跑出来是什么就写什么」：
+     * <ul>
+     *   <li>纯尾随空白：标记追加在空白之后（{@code ...orders  /* mark *\/}）。
+     *       数据库对 {@code ... orders /* c *\/} 与 {@code ... orders  /* c *\/} 等价，
+     *       保留原空白比改写 SQL 更安全——审计不得改动业务语句的字节。</li>
+     *   <li>多语句：**不染色**，SQL 原样返回。只给其中一条加注释会改变语义。</li>
+     *   <li>未闭合块注释：解析失败 → 同样**不染色**（fail-open 的保守方向）。</li>
+     * </ul></p>
+     */
+    private static List<Row> issue40GapCases() {
+        return Arrays.asList(
+new Row("纯尾随空白（无尾分号）",
+                        "SELECT id FROM orders  ",
+                        "SELECT id FROM orders  ",
+                        "SELECT id FROM orders  " + MARK,
+                        false, false),
+new Row("纯尾随换行",
+                        "SELECT id FROM orders\n",
+                        "SELECT id FROM orders\n",
+                        "SELECT id FROM orders\n" + MARK,
+                        false, false),
+new Row("多语句（不染色，原样返回）",
+                        "SELECT id FROM a; SELECT id FROM b",
+                        "SELECT id FROM a; SELECT id FROM b",
+                        "SELECT id FROM a; SELECT id FROM b",
+                        false, false, false),
+new Row("未闭合块注释（不染色，原样返回）",
+                        "SELECT id FROM orders /* unclosed",
+                        "SELECT id FROM orders /* unclosed",
+                        "SELECT id FROM orders /* unclosed",
+                        false, false, false));
     }
 
     private static List<Row> trailingDecorationCases() {
@@ -230,6 +273,9 @@ new Row("分号在行注释里",
     @DisplayName("MySQL 侧染色后仍是单条语句")
     void mysqlMarkedSqlIsStillOneStatement() {
         for (Row row : matrix()) {
+            if (!row.marked) {
+                continue; // 多语句 / 不可解析：刻意不染色，本断言不适用（见 Row.marked）
+            }
             String marked = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
             assertThat(SQLUtils.parseStatements(marked, DbType.mysql))
                     .as("染色后应是单条语句（形态：%s）", row.shape)
@@ -781,6 +827,9 @@ new Row("分号在行注释里",
     @DisplayName("MySQL 侧染色不改变指纹（带参数形态：参数化输出重打时尾注释被丢弃）")
     void mysqlMarkingKeepsFingerprint() {
         for (Row row : matrix()) {
+            if (!row.marked) {
+                continue; // 不染色的形态没有「染色后指纹」可言（见 Row.marked）
+            }
             String marked = mysqlMarking().apply(row.paramSql, DAO, DbType.mysql);
             String markedFingerprint = SqlFingerprints.parameterize(marked, DbType.mysql);
             String plainFingerprint = SqlFingerprints.parameterize(row.paramSql, DbType.mysql);
@@ -859,14 +908,30 @@ new Row("分号在行注释里",
         /** 标记是否落在尾部行注释内部（数据库侧看不到归因）。 */
         final boolean swallowedByLineComment;
 
+        /**
+         * 该形态是否应当被染色。
+         *
+         * <p>大多数形态都会染色；<b>多语句</b>与<b>未闭合块注释</b>是刻意不染的
+         * （前者只给一条加注释会改语义，后者解析不了）。这直接决定了下游几条断言
+         * 是否适用：不染色的行既不该被要求「染色后仍是单条语句」，也不该被要求
+         * 「染色后指纹不变」——它们根本没有染色。</p>
+         */
+        final boolean marked;
+
         Row(String shape, String sql, String paramSql, String expected,
                 boolean anchorMoves, boolean swallowedByLineComment) {
+            this(shape, sql, paramSql, expected, anchorMoves, swallowedByLineComment, true);
+        }
+
+        Row(String shape, String sql, String paramSql, String expected,
+                boolean anchorMoves, boolean swallowedByLineComment, boolean marked) {
             this.shape = shape;
             this.sql = sql;
             this.paramSql = paramSql;
             this.expected = expected;
             this.anchorMoves = anchorMoves;
             this.swallowedByLineComment = swallowedByLineComment;
+            this.marked = marked;
         }
     }
 }
