@@ -439,16 +439,96 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
      * 不是这条用例单独证明出来的。这条用例守的是另一半：防止将来有人把随环境
      * 波动的值写进报告（例如耗时、内存、线程号），那种值会让逐字比对随机假红。</p>
      */
+    /**
+     * 报告里**天生随环境波动**的字段（issue #76）。
+     *
+     * <h3>为什么需要这份清单</h3>
+     * <p>本用例要防的是「报告里混入了随机值」（时间戳、线程号、内存地址那类）——
+     * 它们会让 AC-018 的逐字比对随机假红，且没有任何信息价值。</p>
+     *
+     * <p>但并非所有波动都是缺陷。下面这些是**真实的运行时量**，报告如实反映了它们：</p>
+     *
+     * <ul>
+     *   <li><b>RateLimited</b>：限流按<b>秒</b>计（{@code explain.rate-limit}）。
+     *       机器负载高时同一批 SQL 在单位时间内完成得少，被限流的自然多。
+     *       两次运行不同不是 bug，是限流在正常工作。</li>
+     *   <li><b>Failed+Dropped+RateLimited 合计</b>：由上一条派生。</li>
+     * </ul>
+     *
+     * <p>把这些**显式列出来**，比「放宽整行」或「调大限流让问题消失」都更诚实：
+     * 它是一份契约——「以下字段允许波动，其余字段仍然逐字比对」。
+     * 下次若有人往报告里加了新的波动值，本用例照样会红。</p>
+     *
+     * <h3>为什么不在 differences() 里做</h3>
+     * <p>{@code differences()} 还被「基线 vs 当前」的逐字比对使用（AC-018），
+     * 那处必须严格——放宽它会削弱真正的回归守卫。波动白名单只适用于
+     * **运行对运行**的确定性检查这一处。</p>
+     */
+    private static final String[][] ENVIRONMENT_VOLATILE_PATTERNS = {
+            // {正则, 占位符, 理由（用于失败时的提示，不参与替换）}
+            {"RateLimited\\s+\\d+", "RateLimited <N>", "限流按秒计，负载相关"},
+            {"Failed\\+Dropped\\+RateLimited=\\d+", "Failed+Dropped+RateLimited=<N>", "同上，派生自限流计数"},
+    };
+
     @Test
     @DisplayName("两次独立子进程运行的归一化报告逐字一致（动态计数不得漂移）")
     void reportIsDeterministicAcrossRuns() throws Exception {
         String first = MySqlReportBaseline.currentReport();
         String second = MySqlReportBaseline.currentReport();
 
-        assertThat(MySqlReportBaseline.differences(first, second))
-                .as("两次运行的归一化报告必须逐字一致；不一致说明报告里存在随环境波动的值，"
-                        + "AC-018 的逐字比对会随机假红")
+        assertThat(MySqlReportBaseline.differences(
+                maskVolatile(first), maskVolatile(second)))
+                .as("两次运行的归一化报告必须逐字一致（已屏蔽环境波动字段：%s）；"
+                                + "不一致说明报告里存在**新的**随环境波动的值，"
+                                + "AC-018 的逐字比对会随机假红。"
+                                + "若确认新值也是真实的运行时量，请把它加进 ENVIRONMENT_VOLATILE_PATTERNS 并写明理由。",
+                        describedVolatileFields())
                 .isEmpty();
+    }
+
+    /** 把 {@link #ENVIRONMENT_VOLATILE_PATTERNS} 命中的内容替换为占位符。 */
+    private static String maskVolatile(String report) {
+        String masked = report;
+        for (String[] pattern : ENVIRONMENT_VOLATILE_PATTERNS) {
+            masked = masked.replaceAll(pattern[0], java.util.regex.Matcher.quoteReplacement(pattern[1]));
+        }
+        return masked;
+    }
+
+    /** 白名单的可读描述，用于断言消息（让读者知道哪些字段被豁免了）。 */
+    private static String describedVolatileFields() {
+        StringBuilder sb = new StringBuilder();
+        for (String[] pattern : ENVIRONMENT_VOLATILE_PATTERNS) {
+            if (sb.length() > 0) {
+                sb.append("；");
+            }
+            sb.append(pattern[2]);
+        }
+        return sb.toString();
+    }
+
+    @Test
+    @DisplayName("issue #76：屏蔽清单只作用于该屏蔽的字段，不误伤其它计数")
+    void volatileMaskingIsNarrow() {
+        String report = "    Failed               0\n"
+                + "    RateLimited          4\n"
+                + "  [注意] Failed+Dropped+RateLimited=4（正常路径应为 0）\n"
+                + "    Submitted            717\n"
+                + "    Sampled              6\n";
+        String masked = maskVolatile(report);
+
+        assertThat(masked)
+                .as("限流计数被屏蔽")
+                .contains("RateLimited <N>")
+                .contains("Failed+Dropped+RateLimited=<N>");
+        assertThat(masked)
+                .as("非波动计数字段必须原样保留，否则等于放宽整份报告")
+                .contains("    Failed               0")
+                .contains("    Submitted            717")
+                .contains("    Sampled              6");
+        assertThat(masked)
+                .as("屏蔽必须幂等：同一份报告屏蔽两次结果不变")
+                .isEqualTo(maskVolatile(masked));
     }
 
     @Test

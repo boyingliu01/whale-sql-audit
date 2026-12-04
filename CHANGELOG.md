@@ -7,6 +7,17 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试稳定性：#76 e2e 确定性用例不再被真实波动量假红
+
+- `RateLimited` 是**真实的运行时量**（限流按秒计，负载相关），此前被
+  `reportIsDeterministicAcrossRuns` 当作「报告混入了随机值」，导致约 1/5 概率假红。
+- 新增 `ENVIRONMENT_VOLATILE_PATTERNS` 白名单：显式列出允许波动的字段及理由，
+  比对前替换为占位符。**其余字段仍逐字比对**——屏蔽是窄化的，不是放宽整份报告。
+- 白名单只用于「运行对运行」的确定性检查；`differences()` 还被「基线 vs 当前」
+  使用（AC-018），那处保持严格。
+- 新增 1 例单测锁住屏蔽的**窄化性**：`Submitted` 等非波动字段的差异必须仍被发现。
+
+
 ### 契约覆盖：#40 金样矩阵补齐三类形态，并统一口径
 
 - 新增 4 行：纯尾随空白、纯尾随换行、多语句、未闭合块注释。
