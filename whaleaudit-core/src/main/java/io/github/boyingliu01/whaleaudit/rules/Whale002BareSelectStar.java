@@ -20,6 +20,7 @@ import com.alibaba.druid.sql.ast.statement.SQLTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQuery;
 import com.alibaba.druid.sql.ast.statement.SQLUnionQueryTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLUpdateStatement;
+import com.alibaba.druid.sql.ast.statement.SQLWithSubqueryClause;
 import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGDeleteStatement;
 import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGInsertStatement;
 import com.alibaba.druid.sql.dialect.postgresql.ast.stmt.PGUpdateStatement;
@@ -29,6 +30,7 @@ import io.github.boyingliu01.whaleaudit.api.Violation;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -91,10 +93,11 @@ public class Whale002BareSelectStar implements WhaleRule {
     @Override
     public List<Violation> check(SQLStatement root, DbType dbType, RuleConfig cfg) {
         final List<Violation> violations = new ArrayList<Violation>();
+        final Set<String> cteNames = collectCteNames(root);
         RuleSupport.walkStatement(root, new RuleSupport.Walker(dbType) {
             @Override
             void onQueryBlock(SQLSelectQueryBlock block) {
-                collectSelectListViolations(block, cfg, dbType, violations);
+                collectSelectListViolations(block, cfg, dbType, cteNames, violations);
             }
         });
         for (SQLExpr returning : returningList(root)) {
@@ -105,9 +108,10 @@ public class Whale002BareSelectStar implements WhaleRule {
 
     /** 扫描一个查询块的投影列表，收集违规（从 check 拆出以保持嵌套层级 ≤4）。 */
     private static void collectSelectListViolations(SQLSelectQueryBlock block, RuleConfig cfg,
-                                                    DbType dbType, List<Violation> violations) {
+                                                    DbType dbType, Set<String> cteNames,
+                                                    List<Violation> violations) {
         for (SQLSelectItem item : block.getSelectList()) {
-            if (isViolation(block, item.getExpr())) {
+            if (isViolation(block, item.getExpr(), cteNames)) {
                 violations.add(RuleSupport.violation(ID, cfg, dbType, MSG_SELECT_LIST));
             }
         }
@@ -122,24 +126,41 @@ public class Whale002BareSelectStar implements WhaleRule {
      * @param expr  投影表达式
      * @return true = 违规
      */
-    private static boolean isViolation(SQLSelectQueryBlock block, SQLExpr expr) {
+    private static boolean isViolation(SQLSelectQueryBlock block, SQLExpr expr, Set<String> cteNames) {
         if (!(expr instanceof SQLAllColumnExpr)) {
             return false;
         }
         SQLAllColumnExpr star = (SQLAllColumnExpr) expr;
-        return star.getOwner() != null ? isQualifiedStarViolation(block, star) : isBareStarViolation(block);
+        return star.getOwner() != null
+                ? isQualifiedStarViolation(block, star, cteNames)
+                : isBareStarViolation(block);
     }
 
-    /** 限定星号：owner 指向真实表才违规（DR-009）。 */
-    private static boolean isQualifiedStarViolation(SQLSelectQueryBlock block, SQLAllColumnExpr star) {
-        return ownerKind(block, star.getOwner()) == OwnerKind.REAL_TABLE;
+    /** 限定星号：owner 指向真实表才违规（DR-009）；指向子查询/CTE 别名豁免。 */
+    private static boolean isQualifiedStarViolation(SQLSelectQueryBlock block, SQLAllColumnExpr star,
+                                                    Set<String> cteNames) {
+        return ownerKind(block, star.getOwner(), cteNames) == OwnerKind.REAL_TABLE;
     }
 
     /**
      * 裸星号：FROM 无子查询 ⇒ 违规；FROM 含子查询时，任一子查询块"无列名" ⇒ 违规。
      */
     private static boolean isBareStarViolation(SQLSelectQueryBlock block) {
-        return !allSubqueryBlocksExplicit(subqueryBlocks(block.getFrom()));
+        // AR-01：FROM 里只要还有一个真实表，其列名就仍不受内层控制 ⇒ 不豁免。
+        // 例：FROM t, (SELECT a FROM x) s —— s 有列名，但 t 的全部列仍会经 * 流出。
+        return hasRealTable(block.getFrom()) || !allSubqueryBlocksExplicit(subqueryBlocks(block.getFrom()));
+    }
+
+    /** FROM 子树中是否存在真实表（非子查询、非 CTE 引用）。 */
+    private static boolean hasRealTable(SQLTableSource ts) {
+        if (ts == null) {
+            return false;
+        }
+        if (ts instanceof SQLJoinTableSource) {
+            SQLJoinTableSource j = (SQLJoinTableSource) ts;
+            return hasRealTable(j.getLeft()) || hasRealTable(j.getRight());
+        }
+        return ts instanceof SQLExprTableSource;
     }
 
     /**
@@ -187,12 +208,32 @@ public class Whale002BareSelectStar implements WhaleRule {
         UNKNOWN
     }
 
-    private static OwnerKind ownerKind(SQLSelectQueryBlock block, SQLObject owner) {
+    private static OwnerKind ownerKind(SQLSelectQueryBlock block, SQLObject owner, Set<String> cteNames) {
         String name = ownerName(owner);
         if (name == null) {
             return OwnerKind.UNKNOWN;
         }
-        return lookupOwner(block.getFrom(), name);
+        return lookupOwner(block.getFrom(), name, cteNames);
+    }
+
+    /**
+     * 收集语句内全部 CTE 名（大写归一）：SELECT 的 WITH 挂在 {@code SQLSelect.getWithSubQuery()} 上。
+     * 用于把 {@code FROM cteName} 与真实表区分开。
+     */
+    private static Set<String> collectCteNames(SQLStatement root) {
+        if (!(root instanceof SQLSelectStatement)) {
+            return Collections.emptySet();
+        }
+        SQLWithSubqueryClause with = ((SQLSelectStatement) root).getSelect().getWithSubQuery();
+        if (with == null) {
+            return Collections.emptySet();
+        }
+        Set<String> names = new HashSet<String>();
+        for (SQLWithSubqueryClause.Entry entry : with.getEntries()) {
+            names.add(RuleConfig.stripIdentifierQuotes(entry.getAlias())
+                    .toUpperCase(java.util.Locale.ROOT));
+        }
+        return names;
     }
 
     /** 取 owner 的标识符名；{@code schema.t} 形式取最右段。 */
@@ -207,34 +248,44 @@ public class Whale002BareSelectStar implements WhaleRule {
     }
 
     /** 在 FROM 树中按别名或表名定位 owner 指向的数据源。 */
-    private static OwnerKind lookupOwner(SQLTableSource ts, String name) {
+    private static OwnerKind lookupOwner(SQLTableSource ts, String name, Set<String> cteNames) {
         if (ts instanceof SQLJoinTableSource) {
-            return lookupInJoin((SQLJoinTableSource) ts, name);
+            return lookupInJoin((SQLJoinTableSource) ts, name, cteNames);
         }
-        return kindOfSingleSource(ts, name);
+        return kindOfSingleSource(ts, name, cteNames);
     }
 
     /** 单个表源的 owner 归属判定：别名命中优先，其次真实表名。 */
-    private static OwnerKind kindOfSingleSource(SQLTableSource ts, String name) {
+    private static OwnerKind kindOfSingleSource(SQLTableSource ts, String name, Set<String> cteNames) {
         if (ts == null) {
             return OwnerKind.UNKNOWN;
         }
         if (matches(ts.getAlias(), name)) {
             return ts instanceof SQLExprTableSource ? OwnerKind.REAL_TABLE : OwnerKind.SUBQUERY;
         }
-        return matchesTableName(ts, name) ? OwnerKind.REAL_TABLE : OwnerKind.UNKNOWN;
+        return matchesTableName(ts, name, cteNames) ? OwnerKind.REAL_TABLE : OwnerKind.UNKNOWN;
     }
 
-    /** 只有真实表才有可匹配的表名（子查询表源无表名）。 */
-    private static boolean matchesTableName(SQLTableSource ts, String name) {
-        return ts instanceof SQLExprTableSource
-                && matches(((SQLExprTableSource) ts).getTableName(), name);
+    /**
+     * 表名命中且**不是** CTE 引用才算真实表。
+     *
+     * <p><b>为什么必须排除 CTE</b>（实测）：{@code WITH c AS (SELECT id FROM t) SELECT c.* FROM c}
+     * 中 {@code FROM c} 在 Druid 里是 {@link SQLExprTableSource}（表名 {@code c}），与真实表同型。
+     * 不排除会把 CTE 别名误判为真实表而误报——而 CTE 的列名恰恰由 CTE 体显式决定，属规范豁免范畴。</p>
+     */
+    private static boolean matchesTableName(SQLTableSource ts, String name, Set<String> cteNames) {
+        if (!(ts instanceof SQLExprTableSource)) {
+            return false;
+        }
+        String tableName = ((SQLExprTableSource) ts).getTableName();
+        return !cteNames.contains(RuleConfig.stripIdentifierQuotes(tableName).toUpperCase(java.util.Locale.ROOT))
+                && matches(tableName, name);
     }
 
     /** JOIN：先查左子树，未命中再查右子树。 */
-    private static OwnerKind lookupInJoin(SQLJoinTableSource j, String name) {
-        OwnerKind left = lookupOwner(j.getLeft(), name);
-        return left == OwnerKind.UNKNOWN ? lookupOwner(j.getRight(), name) : left;
+    private static OwnerKind lookupInJoin(SQLJoinTableSource j, String name, Set<String> cteNames) {
+        OwnerKind left = lookupOwner(j.getLeft(), name, cteNames);
+        return left == OwnerKind.UNKNOWN ? lookupOwner(j.getRight(), name, cteNames) : left;
     }
 
     /**

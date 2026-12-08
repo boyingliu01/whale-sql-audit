@@ -406,6 +406,23 @@ final class AstWalker {
         SQLUnionQuery u = (SQLUnionQuery) q;
         RuleSupport.walkQueryNode(u.getLeft(), w);
         RuleSupport.walkQueryNode(u.getRight(), w);
+        walkUnionOrderBy(u, w);
+    }
+
+    /**
+     * UNION 自身的 ORDER BY（如 {@code (SELECT ..) UNION (SELECT ..) ORDER BY (SELECT ...)}）。
+     *
+     * <p>UNION 的排序项挂在 {@link SQLUnionQuery#getOrderBy()} 上，不在任一分支的查询块里；
+     * 只走 left/right 会让其中的子查询整片不可见（FC-02）。</p>
+     */
+    private static void walkUnionOrderBy(SQLUnionQuery u, Walker w) {
+        SQLOrderBy orderBy = u.getOrderBy();
+        if (orderBy == null) {
+            return;
+        }
+        for (SQLSelectOrderByItem item : orderBy.getItems()) {
+            RuleSupport.walkExpr(item.getExpr(), w);
+        }
     }
 
     private static void handleJoinTableSource(SQLTableSource ts, Walker w, Walker.ExprContext ctx) { // NOPMD UnusedPrivateMethod 方法引用注册 // NOPMD UnusedFormalParameter 签名对齐接口
