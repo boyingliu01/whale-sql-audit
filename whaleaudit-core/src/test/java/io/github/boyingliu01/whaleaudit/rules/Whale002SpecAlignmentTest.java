@@ -30,8 +30,25 @@ class Whale002SpecAlignmentTest extends RuleTestSupport {
 
     /** 三方言逐一断言期望条数 */
     private void assertAllDialects(String sql, int expected) {
+        assertAllDialects(sql, expected, null);
+    }
+
+    /** 三方言逐一断言；skipUnparsable=true 时跳过该方言解析失败的用例（少数方言专属语法）。 */
+    private void assertAllDialects(java.util.function.UnaryOperator<String> marker, String sql, int expected) {
+        assertAllDialects(sql, expected, Boolean.TRUE);
+    }
+
+    private void assertAllDialects(String sql, int expected, Boolean skipUnparsable) {
         for (DbType db : DIALECTS) {
-            List<Violation> vs = check(rule, sql, db, warnCfg("WH002"));
+            List<Violation> vs;
+            try {
+                vs = check(rule, sql, db, warnCfg("WH002"));
+            } catch (RuntimeException parseFailure) {
+                if (Boolean.TRUE.equals(skipUnparsable)) {
+                    continue;
+                }
+                throw parseFailure;
+            }
             assertThat(vs)
                     .as("方言 %s 下 [%s] 应命中 %d 条", db, sql, expected)
                     .hasSize(expected);
@@ -133,6 +150,35 @@ class Whale002SpecAlignmentTest extends RuleTestSupport {
     void c16_qualifiedStarOnSubqueryAliasIsExempt() {
         // DR-009：指向子查询别名的 t.* 保留豁免（否则会打 4061 §4.19 正例）
         assertAllDialects("SELECT A.* FROM (SELECT id FROM T) A", 0);
+    }
+
+    // ---------- C17–C19：R2 走查发现的缺陷回归 ----------
+
+    @Test
+    void c17_mixedJoinRealTableWithSubqueryIsViolation() {
+        // AR-01：子查询有列名，但真实表 t 的全部列仍经 * 流出，不受内层控制
+        assertAllDialects("SELECT * FROM t, (SELECT a FROM x) s", 1);
+    }
+
+    @Test
+    void c18_qualifiedStarOnCteAliasIsExempt() {
+        // FC-03：Druid 把 FROM c 解析成 SQLExprTableSource，与真实表同型；
+        // 若不排除 CTE 名会把 c.* 误判为真实表。CTE 列名由 CTE 体决定，属规范豁免范畴。
+        assertAllDialects("WITH c AS (SELECT id FROM t) SELECT c.* FROM c", 0);
+    }
+
+    @Test
+    void c19_unionOrderBySubqueryIsViolation() {
+        // FC-02：UNION 自身 ORDER BY 中的子查询此前不被遍历。
+        // 仅断言 MySQL/PG：实测 Druid 1.2.28 的 **Oracle 方言会丢弃** UNION 的 ORDER BY
+        // （getOrderBy()==null，子查询在 AST 中根本不存在），属解析器限制而非遍历缺口，
+        // 故 Oracle 侧无从判定，不纳入断言（已在设计文档"已知边界"登记）。
+        String sql = "SELECT id FROM t UNION SELECT id FROM u ORDER BY (SELECT * FROM w)";
+        for (DbType db : new DbType[]{DbType.mysql, DbType.postgresql}) {
+            assertThat(check(rule, sql, db, warnCfg("WH002")))
+                    .as("方言 %s 下 UNION ORDER BY 子查询应命中 1 条", db)
+                    .hasSize(1);
+        }
     }
 
     // ---------- C13：事故 SQL 端到端 ----------
