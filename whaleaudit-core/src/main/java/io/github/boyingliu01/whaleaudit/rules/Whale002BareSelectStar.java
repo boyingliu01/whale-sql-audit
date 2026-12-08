@@ -221,10 +221,7 @@ public class Whale002BareSelectStar implements WhaleRule {
      * 用于把 {@code FROM cteName} 与真实表区分开。
      */
     private static Set<String> collectCteNames(SQLStatement root) {
-        if (!(root instanceof SQLSelectStatement)) {
-            return Collections.emptySet();
-        }
-        SQLWithSubqueryClause with = ((SQLSelectStatement) root).getSelect().getWithSubQuery();
+        SQLWithSubqueryClause with = withClauseOf(root);
         if (with == null) {
             return Collections.emptySet();
         }
@@ -234,6 +231,30 @@ public class Whale002BareSelectStar implements WhaleRule {
                     .toUpperCase(java.util.Locale.ROOT));
         }
         return names;
+    }
+
+    /**
+     * 取语句根挂载的 WITH 子句。
+     *
+     * <p><b>两处挂载点</b>：SELECT 的 WITH 在 {@code SQLSelect.getWithSubQuery()}，
+     * 而 DML 的 WITH 在语句自身的 {@code getWith()}（{@code WITH c AS (...) UPDATE ...}）。
+     * 只处理前者会让 DML 语句里的 CTE 名漏收，`FROM c` 又会被当成真实表而误报——
+     * 与 SELECT 侧同一缺陷。</p>
+     */
+    private static SQLWithSubqueryClause withClauseOf(SQLStatement root) {
+        if (root instanceof SQLSelectStatement) {
+            return ((SQLSelectStatement) root).getSelect().getWithSubQuery();
+        }
+        if (root instanceof SQLUpdateStatement) {
+            return ((SQLUpdateStatement) root).getWith();
+        }
+        if (root instanceof SQLDeleteStatement) {
+            return ((SQLDeleteStatement) root).getWith();
+        }
+        if (root instanceof SQLInsertStatement) {
+            return ((SQLInsertStatement) root).getWith();
+        }
+        return null;
     }
 
     /** 取 owner 的标识符名；{@code schema.t} 形式取最右段。 */

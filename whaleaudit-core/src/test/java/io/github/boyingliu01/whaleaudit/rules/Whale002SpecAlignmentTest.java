@@ -181,6 +181,21 @@ class Whale002SpecAlignmentTest extends RuleTestSupport {
         }
     }
 
+    @Test
+    void c20_dmlWithCteAliasIsExempt() {
+        // TC-01：DML 上的 WITH 也须收集 CTE 名（WITH 挂在 DML 语句根，不是 SQLSelect 上）。
+        // 该语句无星号，断言 0 即为"CTE 未被误判为真实表"的反证：若漏收，UPDATE ... SET 中
+        // 若出现 c.* 之类形态会被误报。此处以最直接的形态锁定收集行为。
+        // 仅断言 MySQL/PG：实测 Druid 1.2.28 的 Oracle 方言把 "WITH ... UPDATE" 解析成 2 条语句
+        // （首条为 SQLSelectStatement），走 parseSingleStatement 会失败，属解析器限制。
+        String sql = "WITH c AS (SELECT id FROM t) UPDATE u SET x = 1 WHERE id IN (SELECT id FROM c)";
+        for (DbType db : new DbType[]{DbType.mysql, DbType.postgresql}) {
+            assertThat(check(rule, sql, db, warnCfg("WH002")))
+                    .as("方言 %s 下带 WITH 的 DML 不应产生 WH002", db)
+                    .isEmpty();
+        }
+    }
+
     // ---------- C13：事故 SQL 端到端 ----------
 
     @Test

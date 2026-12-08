@@ -140,12 +140,17 @@ Druid AST 是树：每个 `SQLObject` 有唯一父节点。查询块的父节点
    外层裸 `*` 也判违规——该真实表的全部列仍不受内层控制。`FROM t, (SELECT a FROM x) s` ⇒ 违规。
 1. **CTE 引用（R2 走查修复 FC-03）**：Druid 把 `FROM cteName` 解析成 `SQLExprTableSource`（与真实表同型），
    若不排除 CTE 名会把 `c.*` 误判为真实表。已按语句根 `WITH` 条目名排除。
-2. **UNION 自身 ORDER BY（R2 走查 FC-02）**：已纳入遍历。但**实测 Druid 1.2.28 的 Oracle 方言会丢弃
+2. **DML 上的 WITH（R2 走查 TC-01）**：CTE 名收集已覆盖 `SQLSelectStatement` 与
+   `SQLUpdateStatement`/`SQLDeleteStatement`/`SQLInsertStatement`（WITH 挂在语句根，
+   不在 `SQLSelect` 上）。但实测 Druid 1.2.28 的 **Oracle 方言把 `WITH ... UPDATE` 解析成 2 条语句**
+   （首条为 `SQLSelectStatement`），`parseSingleStatement` 会失败——属解析器限制，
+   C20 用例仅在 MySQL/PG 下断言。
+3. **UNION 自身 ORDER BY（R2 走查 FC-02）**：已纳入遍历。但**实测 Druid 1.2.28 的 Oracle 方言会丢弃
    UNION 的 ORDER BY**（`getOrderBy()==null`，子查询不在 AST 中），该形态在 Oracle 侧无法判定，
    属解析器限制而非遍历缺口。MySQL / PG 正常检出。
-3. 框架分页外壳豁免（MySQL「框架侧可例外」）— 另开 issue（DR-004）。
-4. 行为变更：外层子查询包装层裸 `*` 由"报"改"不报"（规范正例纠正）；
+4. 框架分页外壳豁免（MySQL「框架侧可例外」）— 另开 issue（DR-004）。
+5. 行为变更：外层子查询包装层裸 `*` 由"报"改"不报"（规范正例纠正）；
    真实表 `t.*` 由"不报"改"报"（DR-009）。两者均需在 CHANGELOG 明示。
-5. `OwnerKind.UNKNOWN`（owner 无法在 FROM 中解析）采取**保守豁免**。取舍理由：无法解析时若判违规，
+6. `OwnerKind.UNKNOWN`（owner 无法在 FROM 中解析）采取**保守豁免**。取舍理由：无法解析时若判违规，
    会把解析器的未知形态变成误报；而漏报可由后续补充解析规则收敛。该方向与项目
    「宁可漏判走观测计数，不可误判」的既有原则一致（见 `AstWalker` 类注释）。
