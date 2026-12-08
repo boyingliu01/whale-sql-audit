@@ -112,6 +112,34 @@ def test_first_line_rate_is_the_global_value():
     assert content.splitlines()[1].startswith("<coverage ")
 
 
+def test_line_rate_equals_jacoco_root_counter_on_real_report():
+    """用真实 JaCoCo 报告做独立数值基准：转换结果的 line-rate 必须等于根级 LINE counter。
+
+    前几个用例只验证"文本布局"和"能否提取"，那证明不了数值正确——一个把
+    package 汇总写到根节点上的实现同样能通过。这里直接拿 `mvn verify` 产出的
+    真实报告做恒等式校验：cobertura.line-rate == jacoco.covered / (covered + missed)。
+
+    报告不存在时跳过（纯 Python 环境/未跑过构建），不制造假红。
+    """
+    converter = load_converter()
+    real_jacoco = os.path.join(
+        REPO_ROOT, "whaleaudit-core", "target", "site", "jacoco", "jacoco.xml"
+    )
+    if not os.path.isfile(real_jacoco):
+        pytest.skip("真实 JaCoCo 报告不存在（先跑 mvn verify）")
+
+    root = ET.parse(real_jacoco).getroot()
+    line = next(c for c in root.findall("counter") if c.get("type") == "LINE")
+    expected = int(line.get("covered")) / (int(line.get("covered")) + int(line.get("missed")))
+
+    coverage = converter.build_cobertura(root)
+    assert float(coverage.get("line-rate")) == pytest.approx(expected, abs=1e-6)
+    assert coverage.get("lines-covered") == line.get("covered")
+    assert coverage.get("lines-valid") == str(
+        int(line.get("covered")) + int(line.get("missed"))
+    )
+
+
 def test_zero_lines_yields_zero_not_crash():
     """空报告不能除零：无 LINE counter 时 line-rate 为 0。"""
     converter = load_converter()
