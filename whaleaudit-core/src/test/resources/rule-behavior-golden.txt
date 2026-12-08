@@ -80,7 +80,7 @@ SQL : SELECT * FROM t WHERE id = 1
 
 SQL : SELECT t.* FROM t
   WH001 : 0 条
-  WH002 : 0 条
+  WH002 : 1 条[WH002|WARN|mysql|SELECT 列表存在裸 *（未指定列清单），建议改为显式列]
   WH003 : 0 条
   WH004 : 0 条
   WH005 : 0 条

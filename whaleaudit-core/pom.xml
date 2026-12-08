@@ -70,6 +70,40 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
             </plugin>
+
+            <!--
+              导出 Cobertura 格式的覆盖率摘要（脚本见 \`scripts/jacoco-to-cobertura.py\`）。
+
+              为什么需要：pre-push 的 Gate T 只认 \`coverage/cobertura.xml\` 的 line-rate，
+              而 Maven+JaCoCo 产出的是 \`target/site/jacoco/jacoco.xml\`。两者格式不同时
+              门禁读不到数字，会以「覆盖率低于 80%」为由拦住推送——实际覆盖率 93.8%。
+              与其改门禁（它服务所有语言），不如让本项目产出标准格式。
+
+              执行在 \`verify\` 且绑在 jacoco-report 之后：jacoco.xml 必须已存在。
+              转换失败即构建失败（fail-closed），不允许「没有文件就当通过」。
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <executions>
+                    <execution>
+                        <id>export-cobertura-coverage</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>python3</executable>
+                            <arguments>
+                                <argument>${project.basedir}/../scripts/jacoco-to-cobertura.py</argument>
+                                <argument>${project.reporting.outputDirectory}/jacoco/jacoco.xml</argument>
+                                <argument>${project.basedir}/../coverage/cobertura.xml</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 
