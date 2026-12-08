@@ -146,12 +146,28 @@ public class Whale002BareSelectStar implements WhaleRule {
      * 裸星号：FROM 无子查询 ⇒ 违规；FROM 含子查询时，任一子查询块"无列名" ⇒ 违规。
      */
     private static boolean isBareStarViolation(SQLSelectQueryBlock block) {
-        // AR-01：FROM 里只要还有一个真实表，其列名就仍不受内层控制 ⇒ 不豁免。
+        // FROM 里只要还有一个真实表，其列名就仍不受内层控制 ⇒ 不豁免。
         // 例：FROM t, (SELECT a FROM x) s —— s 有列名，但 t 的全部列仍会经 * 流出。
         return hasRealTable(block.getFrom()) || !allSubqueryBlocksExplicit(subqueryBlocks(block.getFrom()));
     }
 
-    /** FROM 子树中是否存在真实表（非子查询、非 CTE 引用）。 */
+    /**
+     * FROM 子树中是否存在**真实表**。
+     *
+     * <p><b>不排除 CTE 引用——这是有意的保守取舍，不是遗漏，请勿"修复"。</b>
+     * {@code SQLExprTableSource} 既表示真实表也表示 CTE 引用（见 {@link #matchesTableName}），
+     * 本方法按"真实表"对待 CTE，因此 {@code WITH c AS (...) SELECT * FROM c, (SELECT a FROM x) s}
+     * 会被判违规。</p>
+     *
+     * <p><b>为什么不做得更精确</b>：要区分二者需要 CTE 的词法作用域与同名遮蔽分析（嵌套 WITH、
+     * 同名 CTE 遮蔽外层对象），成本远高于收益；而误判方向是"多报"——用户看到告警后显式列名即可，
+     * 不会造成漏检。方向与项目既定原则一致：「宁可漏判走观测计数，不可误判」
+     * （见 {@code AstWalker} 类注释），此处是同一原则在 CTE 上的具体体现。</p>
+     *
+     * <p>相关：{@link #matchesTableName} 在判定**限定星号 owner** 时是会排除 CTE 的
+     * （那里能精确命中，且误判会直接误伤 §4.19 正例）。两处口径不同源于判定对象不同，
+     * 不是不一致。</p>
+     */
     private static boolean hasRealTable(SQLTableSource ts) {
         if (ts == null) {
             return false;
