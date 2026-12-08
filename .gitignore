@@ -72,3 +72,7 @@ docs/nfr/data/**/l0/*/gate-app.jar
 # 证据目录并换掉 fat jar 哈希，等于篡改已评审归档。故不入库，原文 SHA-256 登记在
 # l0/ARTIFACT-MANIFEST.md；同一批结论的机器可读版本（l0-result.json / summary.txt）照常入库。
 docs/nfr/data/**/l0/gate-*.log
+
+# 构建产物：Maven 在 verify 阶段导出的 Cobertura 覆盖率摘要（供 pre-push Gate T 读取）。
+# 由 `mvn verify` 生成，不进版本库。
+coverage/
