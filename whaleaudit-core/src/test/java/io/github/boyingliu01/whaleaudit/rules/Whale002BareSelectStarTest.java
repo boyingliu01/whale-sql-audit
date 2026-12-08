@@ -47,14 +47,17 @@ class Whale002BareSelectStarTest extends RuleTestSupport {
 
     // ---------- 豁免边界 ----------
 
+    // DR-009（2026-12-08 规范对齐）：限定星号按 owner 指向区分。
+    // 指向真实表 = 等价于 SELECT *（规范 4061 §4.4 要求列出字段名）-> 违规；
+    // 指向子查询别名 -> 豁免（否则误伤 4061 §4.19 分页正例）。详见 Whale002SpecAlignmentTest。
     @Test
-    void qualifiedStarIsExempt() {
-        assertThat(check(rule, "SELECT t.* FROM t", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    void qualifiedStarOnRealTableIsViolation() {
+        assertThat(check(rule, "SELECT t.* FROM t", DbType.mysql, warnCfg("WH002"))).hasSize(1);
     }
 
     @Test
-    void multipleQualifiedStarsAreExempt() {
-        assertThat(check(rule, "SELECT a.*, b.* FROM a JOIN b ON a.id = b.id", DbType.mysql, warnCfg("WH002"))).isEmpty();
+    void multipleQualifiedStarsOnRealTablesAreViolations() {
+        assertThat(check(rule, "SELECT a.*, b.* FROM a JOIN b ON a.id = b.id", DbType.mysql, warnCfg("WH002"))).hasSize(2);
     }
 
     @Test
@@ -81,7 +84,7 @@ class Whale002BareSelectStarTest extends RuleTestSupport {
     }
 
     @Test
-    void oracleQualifiedStarIsExempt() {
-        assertThat(check(rule, "SELECT t.* FROM t WHERE ROWNUM <= 10", DbType.oracle, warnCfg("WH002"))).isEmpty();
+    void oracleQualifiedStarOnRealTableIsViolation() {
+        assertThat(check(rule, "SELECT t.* FROM t WHERE ROWNUM <= 10", DbType.oracle, warnCfg("WH002"))).hasSize(1);
     }
 }

@@ -99,6 +99,24 @@ package io.github.boyingliu01.whaleaudit.rules;
  *     故既有语料的 digest 不受影响，仅这 2 条 RETURNING 语料的 desc 变化。
  *   结论：属合理的新捕获（文案归位），非误伤，故重生成基线。—— 已评审
  *
+ * HISTORY（WH002 规范对齐 DR-009 / 4061 §4.19 正例纠正，2026-12-08）：
+ *   diff 为 3 条 DIFF + 1 条 MISSING + 1 条 STALE，**全部来自两处有意的口径变更**，
+ *   无一条是意外漂移。逐条评审结论：
+ *   - mysql `SELECT t.* FROM t` / `SELECT a.*, b.* FROM a JOIN b ON a.id = b.id`
+ *     （DIFF，新增 WH002×1 与 ×2）：DR-009——限定星号 owner 指向**真实表**时等价于
+ *     SELECT *，规范 4061 §4.4 要求「即使需要查询表中的所有列时，也需列出所有的字段名」。
+ *     旧口径一律豁免 t.*,属漏判。属合理新捕获。
+ *   - oracle `SELECT * FROM (SELECT tmp.*, ROWNUM rn FROM (...) tmp WHERE ROWNUM <= 10020) WHERE rn > 10001`
+ *     与占位符变体（DIFF，WH002 由有变无）：规范 4061 §4.4 Note「如果有子查询，而且子查询
+ *     有列名的，可以使用 select *」，§4.19 分页正例即此形态。外层裸 * 的 FROM 是子查询且
+ *     该子查询投影为 `tmp.*`（有列名）⇒ 应豁免。旧口径误报，**这是规范正例纠正，不是漏报**。
+ *     WH005 的深分页命中未受任何影响（仍报 offset=10001）。
+ *   - oracle `SELECT t.* FROM t WHERE ROWNUM <= 10`（MISSING→语料已改为 violation 形态）：
+ *     同一 DR-009 口径在 Oracle 方言下的等价条目，随语料更新而换键。
+ *   - **未受影响**：其余全部语料（含 CTE / RETURNING / INTERVAL / 各规则的触发面）
+ *     digest 逐字节不变，说明本次改动只触达星号投影判定，没有波及其它规则的遍历。
+ *   结论：两处变更均对齐规范原文、可逐条追溯，非误伤，故重生成基线。—— 已评审
+ *
  * 语料不变式：同一 (sql, dbType) 键不得重复（为多条规则复用同一 SQL 属合法场景，
  * 但会触发本测试 fail-fast——此时请合并为一条语料或改用不同 dbType 变体）。
  * ═══════════════════════════════════════════════════════════════════════════
@@ -161,6 +179,18 @@ class RuleSupportParityTest {
 
         Properties baseline = loadBaseline();
         List<String> diffs = new ArrayList<String>();
+        collectKeyDiffs(current, baseline, diffs);
+        collectStaleKeys(current, baseline, diffs);
+        if (!diffs.isEmpty()) {
+            fail("规则判定与 parity 基线不一致（" + diffs.size() + " 条）。\n"
+                    + "含 INTERVAL 语料的新命中须逐条评审：合理新捕获 → 重生成基线"
+                    + "（-Dparity.regenerate=true，仅本地）并在本类 HISTORY 注释记录理由；"
+                    + "误伤 → 修实现。\n\n" + String.join("\n\n", diffs));
+        }
+    }
+
+    /** MISSING / DIFF：当前语料相对基线的每个键比对（从 violationDigestMatchesBaseline 拆出）。 */
+    private static void collectKeyDiffs(TreeMap<String, String> current, Properties baseline, List<String> diffs) {
         for (Map.Entry<String, String> e : current.entrySet()) {
             String expected = baseline.getProperty(e.getKey());
             if (expected == null) {
@@ -169,16 +199,14 @@ class RuleSupportParityTest {
                 diffs.add("DIFF key: " + e.getKey() + "\n  baseline=" + expected + "\n  current =" + e.getValue());
             }
         }
+    }
+
+    /** STALE：基线里有、当前语料已不存在的键（语料被删或改名）。 */
+    private static void collectStaleKeys(TreeMap<String, String> current, Properties baseline, List<String> diffs) {
         for (Object staleKey : baseline.keySet()) {
             if (!current.containsKey(staleKey)) {
                 diffs.add("STALE baseline key (语料已删除?): " + staleKey);
             }
-        }
-        if (!diffs.isEmpty()) {
-            fail("规则判定与 parity 基线不一致（" + diffs.size() + " 条）。\n"
-                    + "含 INTERVAL 语料的新命中须逐条评审：合理新捕获 → 重生成基线"
-                    + "（-Dparity.regenerate=true，仅本地）并在本类 HISTORY 注释记录理由；"
-                    + "误伤 → 修实现。\n\n" + String.join("\n\n", diffs));
         }
     }
 

@@ -241,7 +241,7 @@ whale.audit.rule.WH005.maxOffset=10000     # 规则参数（示例：深分页�
 | 规则 | 检查内容 | 默认级别 |
 |---|---|---|
 | WH001 | 无 WHERE 的 UPDATE/DELETE | error |
-| WH002 | 裸 SELECT * | warn |
+| WH002 | 裸 SELECT * / 真实表的 `t.*` | warn |
 | WH003 | JOIN 缺显式 ON | error |
 | WH004 | LIKE 前置通配符 | warn |
 | WH005 | 深分页（大 OFFSET） | warn |
@@ -255,6 +255,36 @@ whale.audit.rule.WH005.maxOffset=10000     # 规则参数（示例：深分页�
 > 它需要旁路采集开启（`whale.audit.explain.enabled=true`）才可能产出；采集关闭时恒不产出。
 > 默认 `off`，与采集开关构成**双闸门**：采集供给 与 规则产出 各自独立可回滚。
 > 详见 §4.7「基于执行计划的深度分析（WH009）」。
+
+#### WH002 判定口径（依据 Oracle 4061 §4.4/§4.19、PostgreSQL 121316、MySQL 4064）
+
+三份规范的豁免理由同源：**列名由内层显式决定 ⇒ 外层 `*` 可控**。故判定不按"内层/外层"分层，而按 FROM 数据源形态：
+
+| 写法 | 结论 |
+|---|---|
+| 裸 `*`，FROM 为真实表 / 裸表 JOIN / 无 FROM | **违规** |
+| 裸 `*`，FROM 含子查询，且**所有**子查询块投影都不含裸 `*`（有列名） | 豁免 |
+| 裸 `*`，FROM 含子查询，但某个子查询块投影含裸 `*`（无列名） | **违规** |
+| `t.*`，owner 指向**真实表** | **违规**（等价 `SELECT *`，规范要求列出字段名） |
+| `t.*`，owner 指向**子查询别名** | 豁免（否则会误伤 §4.19 分页正例 `SELECT A.*`） |
+| `COUNT(*)` 等函数实参 | 不判 |
+
+示例（均已在三方言下验证）：
+
+```sql
+-- 合规：规范 4.19 分页正例，外层裸 * 的源是有列名的子查询
+SELECT * FROM (SELECT A.*, ROWNUM RN
+                 FROM (SELECT OWNER, CREATED FROM T1 WHERE OWNER = 'SYS' ORDER BY OBJECT_ID DESC) A
+                WHERE ROWNUM <= 20)
+ WHERE RN > 10;
+
+-- 违规：内层直接对裸表 SELECT *
+SELECT * FROM of_work_order WHERE workorder_state = '1';
+
+-- 违规：t.* 指向真实表
+SELECT e.* FROM of_request e;
+```
+
 
 ### 4.6 应用侧如何区分「审计阻断」和「数据库故障」
 
