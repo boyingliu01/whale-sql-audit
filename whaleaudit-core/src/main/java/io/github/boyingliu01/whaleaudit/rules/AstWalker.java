@@ -1,6 +1,7 @@
 package io.github.boyingliu01.whaleaudit.rules;
 
 import com.alibaba.druid.sql.ast.SQLExpr;
+import com.alibaba.druid.sql.ast.SQLOrderBy;
 import com.alibaba.druid.sql.ast.SQLStatement;
 import com.alibaba.druid.sql.ast.expr.SQLAllExpr;
 import com.alibaba.druid.sql.ast.expr.SQLAnyExpr;
@@ -27,6 +28,8 @@ import com.alibaba.druid.sql.ast.statement.SQLInsertStatement;
 import com.alibaba.druid.sql.ast.statement.SQLJoinTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLMergeStatement;
 import com.alibaba.druid.sql.ast.statement.SQLSelectGroupByClause;
+import com.alibaba.druid.sql.ast.statement.SQLSelectItem;
+import com.alibaba.druid.sql.ast.statement.SQLSelectOrderByItem;
 import com.alibaba.druid.sql.ast.statement.SQLSelectQuery;
 import com.alibaba.druid.sql.ast.statement.SQLSelectQueryBlock;
 import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
@@ -351,9 +354,51 @@ final class AstWalker {
         w.onQueryBlock(b);
         RuleSupport.walkTableSource(b.getFrom(), w);
         RuleSupport.walkExpr(b.getWhere(), w, Walker.ExprContext.WHERE);
-        SQLSelectGroupByClause groupBy = b.getGroupBy();
-        if (groupBy != null) {
-            RuleSupport.walkExpr(groupBy.getHaving(), w, Walker.ExprContext.HAVING);
+        walkGroupBy(b.getGroupBy(), w);
+        walkProjectionAndSort(b, w);
+    }
+
+    /** GROUP BY：先走 HAVING（谓词上下文），再走各分组表达式。 */
+    private static void walkGroupBy(SQLSelectGroupByClause groupBy, Walker w) {
+        if (groupBy == null) {
+            return;
+        }
+        RuleSupport.walkExpr(groupBy.getHaving(), w, Walker.ExprContext.HAVING);
+        for (SQLExpr item : groupBy.getItems()) {
+            RuleSupport.walkExpr(item, w);
+        }
+    }
+
+    /**
+     * 下钻投影列表 / GROUP BY / ORDER BY 中的表达式（WH002 规范对齐 F1 + DR-006）。
+     *
+     * <p>这三处此前都不被遍历，投影列表里的标量子查询因此完全静默
+     * （{@code SELECT (SELECT * FROM E) FROM T} 实测 0 命中，应 1）。事故 SQL 的 20+ 个
+     * 标量相关子查询全在投影列表里，正是这条盲区让规则漏检。</p>
+     *
+     * <p>从 {@code handleSelectQueryBlock} 拆出，使该方法的入参整理与分派保持在可读复杂度内。
+     * 每个表达式只遍历一次；表达式内的查询块由 EXPR_DISPATCH 递归覆盖（标量子查询、CASE 分支、
+     * 函数实参）。AST 是树、每个节点唯一父节点，故不会与 FROM/WHERE 路径重复访问同一查询块。</p>
+     */
+    private static void walkProjectionAndSort(SQLSelectQueryBlock b, Walker w) {
+        walkSelectList(b, w);
+        walkOrderBy(b, w);
+    }
+
+    private static void walkSelectList(SQLSelectQueryBlock b, Walker w) {
+        for (SQLSelectItem item : b.getSelectList()) {
+            RuleSupport.walkExpr(item.getExpr(), w);
+        }
+    }
+
+    /** 下钻 ORDER BY 项中的表达式（如 {@code ORDER BY (SELECT ...)}）。 */
+    private static void walkOrderBy(SQLSelectQueryBlock b, Walker w) {
+        SQLOrderBy orderBy = b.getOrderBy();
+        if (orderBy == null) {
+            return;
+        }
+        for (SQLSelectOrderByItem item : orderBy.getItems()) {
+            RuleSupport.walkExpr(item.getExpr(), w);
         }
     }
 

@@ -34,6 +34,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * 现在这些下钻点按方言为门（只对 PG 开放），本表则负责在未来任何一次改动后
  * 把这类漂移立刻暴露出来，而不是等到运维发现「MySQL 上凭空多了告警」。</p>
  *
+ * <p><b>基线的有意更新记录</b>：DR-009（2026-12-08）将「真实表的 {@code t.*}」由豁免改为违规，
+ * 对齐规范 4061 §4.4，本表相应条目已同步更新并就地标注；除该条外，本表其余条目仍为 0.6.1.0 实测值。</p>
+ *
  * <p><b>覆盖范围</b>：DML 基础形态、多表 UPDATE/DELETE、CTE 的全部挂载位置、
  * 8 条规则各自的触发面，以及 PG 专属语法在 MySQL 方言下的退化形态
  * （{@code ::} 类型转换、{@code ARRAY} 字面量）。</p>
@@ -73,7 +76,9 @@ class MySqlBehaviourBaselineTest {
                     baseline("WITH cte AS (SELECT id FROM orders) INSERT INTO t (a) SELECT id FROM cte", ""),
                     baseline("WITH cte AS (SELECT * FROM orders) SELECT id FROM cte WHERE id IN (SELECT id FROM cte)", "WH002,WH007"),
                     baseline("SELECT * FROM a JOIN b ON a.id = b.id", "WH002"),
-                    baseline("SELECT a.* FROM a JOIN b ON a.id = b.id WHERE a.x = 1", ""),
+                    // DR-009（2026-12-08 规范对齐）：a.* 指向真实表 a，等价于 SELECT *。
+                    // 0.6.1.0 实测值为 ""（旧口径），规范 4061 §4.4 要求列出字段名，故基线更新为 WH002。
+                    baseline("SELECT a.* FROM a JOIN b ON a.id = b.id WHERE a.x = 1", "WH002"),
                     baseline("SELECT * FROM a JOIN b", "WH002,WH003"),
                     baseline("SELECT * FROM a, b", "WH002"),
                     baseline("SELECT id FROM t WHERE name LIKE '%x%'", "WH004"),

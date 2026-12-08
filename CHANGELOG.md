@@ -7,6 +7,42 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：WH002 裸 SELECT * 按开发规范原文精确对齐（含两处行为变更）
+
+以一起生产游标耗尽事故的 SQL 为案例复核 WH002，发现规则与规范原文**双向偏差**：既漏报也误报。
+现按 Oracle 4061 §4.4/§4.19、PostgreSQL 121316、MySQL 4064 三份原文重写判定口径。
+三份规范的豁免理由同源——**列名由内层显式决定 ⇒ 外层 `*` 可控**——因此判定不按"内层/外层"
+分层（规范中无该维度），而按 **FROM 数据源形态** 划分。
+
+**修复的缺陷**
+
+- **漏报（critical）**：投影列表中的子查询从未被遍历。
+  `SELECT (SELECT * FROM E) FROM T` 此前 0 命中，现 1 条。
+  根因在 `AstWalker.handleSelectQueryBlock` 只走 `from`/`where`/`having`，
+  投影列表、GROUP BY、ORDER BY 中的子查询一概不可见。事故 SQL 的 20+ 个标量相关子查询
+  全在投影列表里，正是这条盲区让规则漏检。
+- **误报（critical）**：子查询包装层的裸 `*` 被误判。
+  Oracle 4061 §4.19 的分页正例
+  （`SELECT * FROM (SELECT A.*, ROWNUM RN FROM (...) A WHERE ROWNUM <= 20) WHERE RN > 10`）
+  此前报 1 条，现 0 条——该形态的 Note 明确「子查询有列名的可以使用 select *」。
+- **带引号标识符**：`SELECT "t".* FROM "Template" "t"` 的 owner 与别名在 Druid 中都保留双引号，
+  不归一化会落到 UNKNOWN 而误放行。已复用 `RuleConfig.stripIdentifierQuotes`（与表白名单同一口径），
+  对 Prisma / Hibernate 生成的 PG SQL 生效。
+
+**行为变更（请评估存量影响）**
+
+1. **收紧**：`t.*` 指向**真实表**时由豁免改为**违规**（`SELECT e.* FROM of_request e` 等价于 `SELECT *`，
+   规范要求"即使需要查询表中的所有列时，也需列出所有的字段名"）。
+   指向**子查询别名**的 `t.*`（如 §4.19 正例中的 `A.*`）**保持豁免**，否则会打规范自己的正例。
+2. **放宽**：外层子查询包装层的裸 `*` 由违规改为豁免（规范正例纠正，见上）。
+
+规则 ID 与默认级别（warn）均未变；无新增配置项。豁免台账按 `ruleId` 绑定，故不受影响。
+
+**回归护栏**：新增 `Whale002SpecAlignmentTest`（16 个用例 × oracle/mysql/postgresql 三方言），
+含事故 SQL 端到端夹具 `regression/wh002-incident-cursor-exhaustion.sql`（12 个星号投影点、4 条违规）。
+`RuleSupportParityTest` 与 `rule-behavior-golden.txt` 基线已按本类 HISTORY 评审规程更新并逐条记录理由。
+
+
 ### 工具：#23 PG 计划夹具全节点比对脚本纳入仓库
 
 - 新增 `scripts/pg-plan-compare.py`：按 §5.2 的「先序深度优先逐节点配对」口径比对，
