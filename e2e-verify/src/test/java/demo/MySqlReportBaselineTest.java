@@ -827,6 +827,14 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(inflated))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("RateLimited 必须为 0");
+
+        // 同一守卫必须对**任何**零值项生效，而不是只对 RateLimited 特判——
+        // 否则「RateLimited 有约束」只是巧合，换一个字段就失去保护。
+        String dropped = funnelReport(6, 6, 5).replace(
+                "      Dropped              0", "      Dropped              3");
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(dropped))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Dropped 必须为 0");
     }
 
     /** 构造只含采样漏斗的合成报告（计数单位与真实报告一致）。 */
