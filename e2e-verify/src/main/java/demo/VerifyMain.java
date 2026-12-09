@@ -820,11 +820,18 @@ public final class VerifyMain {
                      + FMT_ELIGIBLE + eligible + FMT_SAMPLED + sampled
                      + FMT_SUCCEEDED + succeeded);
         AGGREGATOR.recordAssertion("执行计划采集链路", ok);
-        // 失败/丢弃/限流在正常路径上应为 0；非 0 说明采集在真实报错，需人工看日志
-        if (rejected > 0) {
-            outf(FMT_RESULT_ROW, "[注意]", "采集失败/丢弃/限流计数",
-                    "Failed+Dropped+RateLimited=" + rejected + "（正常路径应为 0，请查看上方日志）");
-        }
+        // 失败/丢弃/限流在正常路径上应为 0；非 0 说明采集在真实报错，需人工看日志。
+        //
+        // 恒输出，状态标记与说明文字恒定：随 rejected 变化的只有数值。
+        // rejected 含按秒计的 RateLimited（负载相关），两次运行容易一次 0、一次非 0。
+        // 条件输出会让这一行**整行出现或消失**，报告行数随之变化；而「运行对运行逐字比对」
+        // 只能把行内数值当等价（MySqlReportBaseline.TIMING_DEPENDENT_COUNTERS），
+        // 盖不住「整行有没有」。标记若随状态切换，也不在该机制覆盖范围内。
+        //
+        // 标记固定为 [注意]：这一行关心的本就是「异常才需要看」的量，
+        // 是否异常由数值是否非 0 表达，不靠会波动的颜色。
+        outf(FMT_RESULT_ROW, "[注意]", "采集失败/丢弃/限流计数",
+                "Failed+Dropped+RateLimited=" + rejected + "（正常路径应为 0，请查看上方日志）");
     }
 
     /** 等待异步采集队列收敛：Submitted 与 Sampled 的差值代表仍在途。 */
