@@ -810,6 +810,25 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
                 .hasMessageContaining("汇总行");
     }
 
+    /**
+     * RateLimited 允许在「运行对运行」比对中漂移（逐字比对不认它），
+     * 但**逻辑上的硬约束仍然在**：漏斗自洽断言要求它为 0，非 0 必须失败。
+     *
+     * <p>这条测试守着两者的分工，防止有人读到这里只看到「RateLimited 被豁免」
+     * 就以为它彻底失去约束——那会让"限流异常升高"从回归守卫里消失。
+     * 重新生成基线时也要经过 {@code assertPlanFunnelConsistent}，
+     * 所以一次异常高的限流不可能被"更新基线"悄悄吞掉。</p>
+     */
+    @Test
+    @DisplayName("RateLimited 非 0 时漏斗断言必须失败，即使它在等价比对里被放过")
+    void rateLimitedStaysBoundedByFunnelInvariant() {
+        String inflated = funnelReport(6, 6, 5).replace(
+                "      RateLimited          0", "      RateLimited          9");
+        assertThatThrownBy(() -> MySqlReportBaseline.assertPlanFunnelConsistent(inflated))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("RateLimited 必须为 0");
+    }
+
     /** 构造只含采样漏斗的合成报告（计数单位与真实报告一致）。 */
     private static String funnelReport(long eligible, long sampled, long cacheHits) {
         return "    type=PlanMetrics,ds=\"verify-app\"\n"
