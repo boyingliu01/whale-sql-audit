@@ -158,10 +158,17 @@ final class MySqlReportBaseline {
      * <p>这几个值的取值时刻是「采样线程处理请求时」，而阈值判定读的是<b>当时</b>的
      * 指纹累计数（{@code ExplainSidecar.process}）。队列一旦滞后，比阈值更早提交的
      * 请求也会看到「累计已过阈值」，于是 Eligible/Sampled（以及 CacheHits/CacheMisses
-     * 的拆分）随机器快慢漂移。其余计数由固定数据集决定，仍逐字比对。</p>
+     * 的拆分）随机器快慢漂移。</p>
+     *
+     * <p><b>RateLimited 同属此类</b>：限流按<b>秒</b>计（{@code explain.rate-limit}），
+     * 单位时间内完成得少，被限流的自然多。2026-12-08 main 的 CI 正因此偶发假红——
+     * 它在 {@code 0} 与 {@code 2/3/4} 之间跳动。</p>
+     *
+     * <p>其余计数（{@code Submitted}/{@code Succeeded}/失败与丢弃）由固定数据集决定，
+     * 仍逐字比对。</p>
      */
     private static final Set<String> TIMING_DEPENDENT_COUNTERS = new HashSet<String>(
-            Arrays.asList("Eligible", "Sampled", "CacheHits", "CacheMisses"));
+            Arrays.asList("Eligible", "Sampled", "CacheHits", "CacheMisses", "RateLimited"));
 
     /** 汇总行里的漏斗计数（{@code Eligible=6, Sampled=6} 这种单行形式）。 */
     private static final Pattern FUNNEL_INLINE = Pattern.compile(
