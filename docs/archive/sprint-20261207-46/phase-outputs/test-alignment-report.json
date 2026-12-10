@@ -1,0 +1,10 @@
+{
+  "alignment_status": "FAIL",
+  "head_commit": "d9d905a",
+  "spec_hash": "n/a",
+  "tool": "xp-gate check-alignment",
+  "sprint_result": {"status": "FAIL", "score": 0, "misaligned": 60},
+  "pristine_base_result": {"commit": "f33198e", "status": "FAIL", "score": 0, "misaligned": 60},
+  "delta_vs_base": 0,
+  "note": "既有状态：干净基线与本分支结果完全一致（60 项/Score 0），本次改动未引入新的不对齐项。specification.yaml 与测试的对齐属仓库级技术债，应单独立项。"
+}

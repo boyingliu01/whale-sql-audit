@@ -1,0 +1,37 @@
+{
+  "verdict": "APPROVED",
+  "timestamp": "2026-12-08T11:55:23Z",
+  "requirements_statement": "WH002 裸 SELECT * 规则按 Oracle 4061 §4.4/§4.19、PostgreSQL 121316、MySQL 4064 三份规范原文精确对齐：修正 F1（投影标量子查询不遍历）、F2（子查询包装层误报）、F3（DR-005 内层须有列名）；事故 SQL 由现状 3 条修正为规范口径 2 条。",
+  "context_file_used": "CONTEXT.md",
+  "requirements_hash": "63822a41f61d27bb1d514ae78f0e488a09b4570b86525c8e92bbf6265789a266",
+  "head_commit": "f33198e1feb1b79f85f9dc4a1f23f43d28ab862b",
+  "consensus_ratio": 1.0,
+  "expert_verdicts": [
+    {
+      "role": "architecture",
+      "verdict": "APPROVED",
+      "result_type": "delphi_expert_result",
+      "requested_model": "g-deepseek-v4-pro",
+      "resolved_model": "deepseek-v4-pro-ga-260813",
+      "channel": "external"
+    },
+    {
+      "role": "technical",
+      "verdict": "APPROVED",
+      "result_type": "delphi_expert_result",
+      "requested_model": "g-qwen3.7-max",
+      "resolved_model": "qwen3.7-max",
+      "channel": "external"
+    },
+    {
+      "role": "feasibility",
+      "verdict": "APPROVED",
+      "result_type": "delphi_expert_result",
+      "requested_model": "g-minimax-m3",
+      "resolved_model": "MiniMax-M3",
+      "channel": "external"
+    }
+  ],
+  "rounds": 4,
+  "gaps": []
+}

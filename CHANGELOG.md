@@ -42,6 +42,21 @@ All notable changes to whaleAudit will be documented in this file.
 含事故 SQL 端到端夹具 `regression/wh002-incident-cursor-exhaustion.sql`（12 个星号投影点、4 条违规）。
 `RuleSupportParityTest` 与 `rule-behavior-golden.txt` 基线已按本类 HISTORY 评审规程更新并逐条记录理由。
 
+### 文档一致性：#30 #32 #39 修复 + 走查材料口径守卫
+
+- **#30 验收清单 §3.2.1 重写**：`explain.dialect` 已在 0.8.8.0 删除（#31），原「两层推导」
+  随之失效。改为「有效方言的推导（单一来源）」，四种构造 A/B/C 按 `dbtype` 单键给出期望值。
+  §3.2.3 同步改写：原验证 `DialectMismatch` 的整节改为验证 `ProbeMismatchCount`——
+  后者现在是**唯一**能发现 dbType 配错的指标（两层共用来源，配错时一致地错，无冲突告警）。
+- **#32** §3.4「三条边界」已与 §1 的编号（①②③④）对齐；本轮顺带更新边界 ④ 与 §2 E-01：
+  染色锚点语义已由 #15 修复（可配置，默认不启用）。
+- **#39 走查材料口径**：第 5 轮材料不在仓库（`.code-walkthrough-result.json` 被 gitignore），
+  无法直接更正。改为落地 issue 候选处置 1 的最小形态——新增
+  `WalkthroughEvidenceConsistencyTest` 把 issue 点名的三处「仓库现状」钉进断言，
+  使后续材料作者可**跑测试拿到权威现状**，而不是复述上一轮结论。
+- 使用手册同步：`explain.dialect` 标注已删除，`DialectMismatch` 从指标表移除，
+  排查表改用 `ProbeMismatchCount`。
+
 
 ### 工具：#23 PG 计划夹具全节点比对脚本纳入仓库
 
