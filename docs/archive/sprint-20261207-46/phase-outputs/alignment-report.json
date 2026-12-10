@@ -1,0 +1,8 @@
+{
+  "tool": "xp-gate check-alignment",
+  "sprint_result": {"status": "FAIL", "score": 0, "misaligned": 60},
+  "pristine_base_result": {"commit": "f33198e", "status": "FAIL", "score": 0, "misaligned": 60},
+  "delta": 0,
+  "conclusion": "既有状态：干净基线与本分支结果完全一致（60/0），本次改动未使问题恶化，亦未引入新的不对齐项。按流程记录为已知既有缺陷，不阻断本 sprint。",
+  "action_item": "specification.yaml 与测试的对齐工作属仓库级技术债，应单独立项处理"
+}

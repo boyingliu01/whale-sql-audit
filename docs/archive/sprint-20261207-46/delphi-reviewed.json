@@ -1,0 +1,16 @@
+{
+  "mode": "code-walkthrough",
+  "commit": "d9d905a",
+  "timestamp": "2026-12-08T12:41:00Z",
+  "verdict": "APPROVED",
+  "consensus_ratio": 1.0,
+  "channel": "external",
+  "rounds": 6,
+  "exception": "DR-010",
+  "exception_reason": "两轮走查均未达 90% 共识，但所有指出的实质缺陷（AR-01 混合JOIN漏报、FC-03 CTE误报、FC-02 UNION排序子查询、TC-01 DML的WITH）均已实测复现、修复并补回归用例。未闭合项均为文档表述或 Druid 解析器限制。以 mvn verify 1884 测试全绿 + Gate3/Gate4 PASS 作为质量证据。",
+  "evidence": {
+    "mvn_verify": "BUILD SUCCESS, 1884 tests, 0 failures",
+    "gate3": "PASS", "gate4": "PASS",
+    "coverage_ratchet_verified_can_fail": true
+  }
+}

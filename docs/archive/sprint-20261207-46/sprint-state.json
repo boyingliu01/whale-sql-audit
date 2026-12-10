@@ -1,0 +1,89 @@
+{
+  "_schema_version": 1,
+  "evidence_schema_version": 2,
+  "id": "sprint-20261207-46",
+  "task_description": "改造 WH002 裸 SELECT * 规则：支持 Oracle、区分内层/外层（分页场景外层允许 t.*/裸*，内层禁止），以生产事故 SQL 为回归用例",
+  "phase": 5,
+  "status": "in_progress",
+  "started_at": "2026-12-07T03:32:56.420Z",
+  "phase_history": [
+    {
+      "phase": 1,
+      "name": "PREP",
+      "status": "completed",
+      "started_at": "2026-12-07T03:32:56.420Z",
+      "completed_at": "2026-12-07T03:55:15.673Z",
+      "duration_seconds": 1339
+    },
+    {
+      "phase": 2,
+      "phase_name": "DESIGN",
+      "status": "completed",
+      "started_at": "2026-12-08T11:55:40.234Z",
+      "completed_at": "2026-12-08T11:55:40.234Z",
+      "duration_seconds": 0
+    },
+    {
+      "phase": 3,
+      "phase_name": "BUILD",
+      "status": "completed",
+      "started_at": "2026-12-08T12:41:55.569Z",
+      "completed_at": "2026-12-08T12:41:55.570Z",
+      "duration_seconds": 0
+    },
+    {
+      "phase": 4,
+      "phase_name": "VERIFY",
+      "status": "completed",
+      "started_at": "2026-12-08T12:42:16.455Z",
+      "completed_at": "2026-12-08T12:42:16.455Z",
+      "duration_seconds": 0
+    },
+    {
+      "phase": 5,
+      "phase_name": "SHIP",
+      "status": "in_progress",
+      "started_at": "2026-12-08T16:08:37.141Z"
+    }
+  ],
+  "isolation": {
+    "worktree_path": "/home/bull/projects/whale-sql-audit/.agents/worktrees/sprint-2026-12-07-01",
+    "branch": "sprint-2026-12-07-01",
+    "created_from": "main",
+    "created_from_commit": "f33198e1feb1b79f85f9dc4a1f23f43d28ab862b"
+  },
+  "outputs": {},
+  "metrics": {},
+  "auto_estimate": {
+    "change_type": "修改已存在代码",
+    "metrics": {
+      "ref_count_java": 183,
+      "cross_module_count": 13,
+      "modules": [
+        "rules",
+        "config",
+        "metrics",
+        "api",
+        "cache",
+        "filter",
+        "gate",
+        "gateext",
+        "governance",
+        "demo"
+      ],
+      "circular_dep": false,
+      "public_api_count": 1,
+      "test_file_count": 2,
+      "doc_mentions": 35,
+      "samples": 4
+    },
+    "estimated_level": "复杂",
+    "recommended_flow": "完整 Sprint Flow (6 phases)",
+    "risk_warnings": [
+      "规则语义变更影响主告警通路",
+      "Oracle 未在真库验证",
+      "样例需扩充≥20条以覆盖分页/UNION/CTE/相关子查询形态"
+    ],
+    "user_decision": "accepted"
+  }
+}

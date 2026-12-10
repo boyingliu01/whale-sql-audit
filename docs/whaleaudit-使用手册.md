@@ -554,7 +554,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 |---|---|---|
 | `whale.audit.explain.enabled` | `false` | **总开关**。`false` 时零线程、零连接、零 I/O |
 | `whale.audit.explain.corroborate` | `false` | **降级开关**。`true` 才真正把 WH006 降为 INFO |
-| `whale.audit.explain.dialect` | `mysql` | 目标方言，可取 `mysql` / `postgresql`。**未显式配置时按 `whale.audit.dbtype` 自动推导**（M2 起）：`postgresql` → PG 采集。显式配置与 `dbtype` 冲突时计 `DialectMismatch` 并按显式值执行 |
+| ~~`whale.audit.explain.dialect`~~ | — | **已删除**（0.8.8.0，issue #31）。计划的方言**唯一来源是 `whale.audit.dbtype`**；本键即使存在也被忽略 |
 | `whale.audit.explain.query-timeout-seconds` | `0` | `EXPLAIN` 的查询超时秒数。`0` = 用驱动默认（**不调用** `setQueryTimeout`）；有效范围 **1..86400**。非法值（负数、小数、科学计数法、空白、`>86400`、超出 int）**回落 0** 并计 `QueryTimeoutInvalid` + 一条 WARN。**生产建议 5–30 秒**；86400 仅作上限保护 |
 | `whale.audit.explain.sample-threshold` | `10` | 同一 SQL 模板被观测到多少次后开始采样计划 |
 | `whale.audit.explain.rate-limit` | `10` | 限流：每秒最多发起多少次 `EXPLAIN` |
@@ -622,7 +622,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | 缓存 | `CacheHits` `CacheMisses` |
 | 保护 | `CircuitOpen`（熔断次数）`RateLimited`（限流跳过） |
 | 跳过原因 | `UnsupportedDialect`（方言不可采集）`NonSelectSkipped`（非 SELECT）`SqlUnavailable`（拿不到 SQL 摘要）`MultiStatementSkipped`（PG 多语句，不提交采集） |
-| 配置问题 | `DialectMismatch`（显式方言与 `dbtype` 冲突）`QueryTimeoutInvalid`（超时键非法） |
+| 配置问题 | `QueryTimeoutInvalid`（超时键非法）。~~`DialectMismatch`~~ 已于 0.8.8.0 移除（#31） |
 | 护栏失效 | `QueryTimeoutGuardrailDisabled`（超时配了但驱动不接受 `setQueryTimeout`，EXPLAIN 可能长时间跑） |
 | 指纹表 | `FingerprintTableEvicted` `FingerprintCountsDiscarded` |
 | 延迟 | `CollectLatencyCount` `LastCollectLatencyMillis` `AverageCollectLatencyMillis` `P95CollectLatencyMillis` |
@@ -632,7 +632,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 
 | 计数器 | 含义 | 处置 |
 |---|---|---|
-| `DialectMismatch` | **配置冲突**：`whale.audit.explain.dialect` 显式指定了一个与 `whale.audit.dbtype` 不一致的方言 | 改配置，使两者一致（每数据源一次，不会持续增长） |
+
 | `UnsupportedDialect` | **方言不可采集**：Oracle / SQLServer 等尚未支持采集的方言 | 静态规则不受影响；执行计划侧对这些方言恒不采集 |
 | `QueryTimeoutInvalid` | `whale.audit.explain.query-timeout-seconds` 取值非法，已回落 0 | 改成 `0`（用驱动默认）或 1..86400 的整数（**每 Filter 实例一次**） |
 | `QueryTimeoutGuardrailDisabled` | **超时护栏装不上**：配置本身合法，但驱动拒绝 `setQueryTimeout`（不支持该方法的驱动） | 采集照样成功（不受影响），但 `EXPLAIN` 可能长时间跑、占住采样线程。换驱动/连接池，或把 `whale.audit.explain.query-timeout-seconds` 摘掉改用驱动默认；每次发生计一次（**累计频次**），日志只提示一次 |
@@ -719,7 +719,7 @@ whaleAudit violation | ruleId=WH006 | level=INFO | fingerprint="..." | dbType=my
 | `Enabled=false` 但配了 `true` | 装配失败（数据源不是 `javax.sql.DataSource`，或配置非法） | 开 DEBUG 日志看 `whaleAudit 计划采集未启用: <原因>`。注意 `whale.audit.dbtype` 只接受 `oracle/mysql/postgresql` |
 | `Failed` 持续增长，`FailedByKind` 指向权限 | 采集账号缺目标表 `SELECT` 权限 | 授权或换账号；这是预期内的降级，不影响审计。PG 的权限拒绝是 SQLState `42501`，MySQL 是 `1044`/`1142` |
 | `UnsupportedDialect` 增长 | 采集方言不可采集（Oracle / SQLServer 等） | **执行计划侧**只支持 MySQL/MariaDB 与 PostgreSQL；其它方言会一直计这个数（静态规则不受影响，见 §12） |
-| `DialectMismatch` > 0 | `whale.audit.explain.dialect` 与 `whale.audit.dbtype` 冲突 | 两者改成一致；未显式配置 `explain.dialect` 时按 `dbtype` 自动推导，不会冲突 |
+| `ProbeMismatchCount` 增长 | `whale.audit.dbtype` 配成了与真实库不符的值 | 改成真实方言。这是**唯一**能发现 dbType 配错的指标——规则层与计划层共用同一来源，配错时两层一致地错，不会有冲突告警 |
 | `QueryTimeoutInvalid` > 0 | `whale.audit.explain.query-timeout-seconds` 取值非法 | 改成 `0`（驱动默认）或 1..86400 的整数；该键**不支持热加载**，改后需重建数据源 |
 | `QueryTimeoutGuardrailDisabled` > 0 | 超时配了但驱动不接受 `setQueryTimeout`，护栏没生效 | 采集与审计都不受影响，但 `EXPLAIN` 无超时保护、大计划可能长时间占用采样线程。换驱动/连接池，或摘掉 `whale.audit.explain.query-timeout-seconds` 改用驱动默认 |
 | 一直是 `Sampled=0` | 同 SQL 模板没达到 `sampleThreshold` | 调低阈值，或再多跑一阵 |
@@ -1305,7 +1305,7 @@ WH001–WH008 在 PG 语法下按 PG 的语义判定，不是「按 MySQL 语法
 | 内置 JSON 解析 | 解析器固定在 `explain` 层，只解析 EXPLAIN JSON 子集；格式变化时**降级为「无证据」**（fail-open），不阻塞发布。输入上限 1 MiB / 10000 节点 / 深度 100 |
 | WH006 佐证 | PG 的 `Index Scan`/`Index Only Scan`/`Bitmap Index Scan` → 索引有效 → WH006 可降为 INFO；`Seq Scan` → 保持 WARN |
 | WH009 全表扫描 | PG 的 `Seq Scan` 映射为「全表扫描」，且预估行数 ≥ 阈值才告警（默认 10000） |
-| 有效方言推导 | **未显式配置** `whale.audit.explain.dialect` 时按 `whale.audit.dbtype` 自动推导（`postgresql` → PG 采集）；显式配置且与 `dbtype` 冲突时计 `DialectMismatch` |
+| 有效方言推导 | **唯一来源是 `whale.audit.dbtype`**（0.8.8.0 起，issue #31）：`postgresql` → PG 采集，`mysql`/`mariadb` → MySQL。`explain.dialect` 已删除 |
 | 多语句保护 | PG 的 `EXPLAIN (FORMAT JSON)` 只接受单语句；多语句 SQL 在**提交前**跳过（计 `MultiStatementSkipped`），不发起采集 |
 | 查询超时 | `whale.audit.explain.query-timeout-seconds`（默认 `0` = 驱动默认）；非法值回落 0 并计 `QueryTimeoutInvalid` |
 | 权限/超时分类 | PG 权限拒绝 `42501` → `PERMISSION_DENIED`（只 WARN 一次）；超时/取消 `57014` → `COLLECT_ERROR`（不与权限拒绝混淆） |
@@ -1319,7 +1319,7 @@ WH001–WH008 在 PG 语法下按 PG 的语义判定，不是「按 MySQL 语法
 |---|---|---|
 | 表值函数 / `VALUES` 表源（`FROM generate_series(...)`） | ❌ 不下降 | 计入 `UnknownNodeCounts` |
 | `WITH x AS (DELETE ... RETURNING id) SELECT ...` | ❌ RETURNING 不参与判定 | Druid 1.2.28 仍只接受裸 `RETURNING *`，该形态走剥离恢复；观测信号是 `ParseRecoveredCount` +1（**不是** `ParseFailCount`） |
-| Oracle / SQLServer 的执行计划侧 | ❌ 不支持 | 计 `UnsupportedDialect`（与 `DialectMismatch` 是两回事，见 §8.5） |
+| Oracle / SQLServer 的执行计划侧 | ❌ 不支持 | 计 `UnsupportedDialect`（能力边界，非配置错误；见 §8.5） |
 | PG 13 / 15 / 16 的真机验证 | ⚠️ 未执行 | 本轮实测仅覆盖 **PG 14.24**；README 声明支持 **PG 13–16**，跨版本差异未在验证清单中逐版执行 |
 
 > **「零告警」仍不等于「SQL 完全合规」**：上表 ❌ 项里的 SQL 没被检查过。
@@ -1348,7 +1348,7 @@ whale.audit.attribution.marking.dialects=mysql,postgresql
 3. JMX `whale.audit:type=Metrics,ds="<dataSourceId>"` 的 `ParseFailCount` 不异常增长
    （PG 特有语法解析失败会计入这里）；
 4. 开启 `explain.enabled=true` 后，`whale.audit:type=PlanMetrics,ds="<dataSourceId>"`
-   的 `Succeeded` 增长、`Failed` 为 0；若 `DialectMismatch` > 0 则说明方言配错（§8.8）；
+   的 `Succeeded` 增长、`Failed` 为 0；若 `ProbeMismatchCount` 增长则说明 `whale.audit.dbtype` 配错（§8.8）；
 5. 用 `pg_stat_statements` 或慢日志抽查，确认 `/* whaleAudit: ... */` 注释按预期出现
    （仅当显式开启染色时）；
 6. 按 [验证清单-真实PG](验证清单-真实PG-2026-10-31.md) 的 P0 九项在自己的库上复跑一遍。
