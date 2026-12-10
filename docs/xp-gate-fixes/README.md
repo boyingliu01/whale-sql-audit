@@ -1,6 +1,55 @@
 # xp-gate 本机修复（可复现补丁集）
 
-> 建立：2026-12-02 ｜ 对应 xp-gate v0.41.52 ｜ 对应缺陷：G-11/#74、G-12/#75、G-08/#60
+> 建立：2026-12-02 ｜ 基线：xp-gate **v0.41.52**，复核至 **v0.41.117**（2026-12-10）
+> 对应缺陷：G-11/#74、G-12/#75、G-08/#60
+
+> ⚠️ **补丁与上游版本强绑定。** xp-gate 升级后必须先 `--check`，
+> 不能假定「上次能用」就代表这次也能用——实测 0.41.52 → 0.41.117 的跨越让
+> **全部 12 个补丁失效**（源文件已被上游重写），其中多数缺陷上游已自行修复。
+
+## v0.41.117 复核结果（2026-12-10）
+
+逐条实测，而不是看代码猜：
+
+| 缺陷 | 状态 | 依据 |
+|---|---|---|
+| Gate 6 认 `.java` 文件 | ✅ 上游已修 | `FILE_LIST` 含 `*.java`，实测分类 128 个文件 |
+| Gate 6 解析 `paths:` 语法 | ✅ 上游已修 | 第 197-200 行同时接受 `patterns:`/`paths:` |
+| **Gate 6 解析 Java `import`** | ❌ **仍缺** | 扫描器只认 `from "x"` 与 `require("x")`；注入真实越层 import 后仍报 0 violations |
+| **Gate 6 层内依赖误报** | ❌ **上游预存缺陷** | 层表按 `paths` **行**建索引，一个层声明两条 paths 即产生两个索引 ⇒ `dst == src` 恒假 ⇒ 层内 import 全被报成越层 |
+| Gate 13 Maven 布局 | ❌ 仍未修 | `compiler_check_command` 仍是 `find src` |
+| Gate 1 PMD 扫描范围 | ❌ 仍未修 | 仍是 `pmd check -d .` |
+| Gate 13 入口脚本双副本 | ✅ 上游已修 | 优先解析 `adapters/` 副本 |
+
+**结论：12 个补丁里有 11 个的上游缺陷已修复或被重写，本轮只保留 1 个必要补丁**
+（`adapters_gate-6-layers.sh.patch`，补 Java import 解析 + 层名比较）。
+
+### 待重建的 4 个缺陷（本轮未修，补丁基线是 v0.41.52，无法直接应用）
+
+| 缺陷 | 实测依据 | 影响 |
+|---|---|---|
+| **Gate 5 `has_project_lang` 未定义** | 单独 source `gate-5-entry.sh` 后 `type has_project_lang` → not found；它定义在 `gate-0-entry.sh`，取决于加载顺序 | 覆盖率分支可能走不到 |
+| **Gate 1 PMD 扫描范围** | 仍是 `pmd check -d .`（全仓），而非暂存文件 | 存量违规淹没新违规 |
+| **CLI `xp-gate arch` 不走层检查器** | `lib/arch.js` 无 `runLayerChecker`，CLI arch 只跑 archlint | CLI 与 hook 判定不一致 |
+| **python principles 未声明规则覆盖** | `python.ts` 无 `declaresRuleCoverage = true` | 实测 `nviolations=0 analysed=1`，需进一步确认是否假绿 |
+
+这 4 项需要在 v0.41.117 的源码上重新生成补丁，不能沿用旧补丁。
+
+## 这个补丁做了什么
+
+`adapters_gate-6-layers.sh.patch` 三处改动，都是**可测的假绿**：
+
+1. **Java import 提取**：新增 `import a.b.C;` / `import static a.b.C.m;` 的识别。
+   否则 `.java` 在文件清单里（门禁看起来是活的）但没有任何 import 被判定。
+2. **`resolve_qualified`**：Java 包名不是相对路径，上游 `resolve()` 遇到非 `./` 开头直接返回空串。
+   新增包名 → 源文件路径的映射（试若干源根前缀，命中层声明的那个即为对）。
+3. **层名比较**：`dst == src` 改为 `lname[dst] == lname[src]`，
+   修掉「一个层声明多条 paths 就误报层内依赖」的缺陷。
+
+**双向验证**：
+- 正常代码 → `0 violations`
+- 注入 `sql -> rules` 越层 → `BLOCKED - [sql -> rules]`，精确指出
+- 还原 → `0 violations`
 
 ## 为什么需要这一套
 
@@ -18,6 +67,7 @@ bash scripts/apply-xp-gate-fixes.sh --check    # 检查：哪些已应用 / 哪�
 bash scripts/apply-xp-gate-fixes.sh            # 应用（幂等，已应用的跳过）
 bash scripts/apply-xp-gate-fixes.sh --revert   # 回滚
 xp-gate doctor                                 # 验证没有 drift
+```
 ```
 
 `principles/reporter.ts` 会同时打到两处（`~/.config/xp-gate/modules/principles/` 供钩子、
