@@ -905,9 +905,23 @@ final class MySqlReportBaseline {
      * 中断导致 join 提前返回时，若线程其实已经结束，返回的仍是 true。
      * 调用方据此决定「还要不要收尾」，据实判断比据「join 成功与否」判断更准。</p>
      *
+     * <p><b>这个返回值只用于生成诊断文案，不得作为断言依据</b>（issue #42）。
+     * {@code join(millis)} 返回与 {@code isAlive()} 读取之间没有原子性：线程可能恰好在
+     * 这两步之间结束，于是本方法把「刚刚结束」报告成「仍存活」。</p>
+     *
+     * <p>竞态方向是<b>保守的</b>——只会漏报结束，不会把已结束的线程报成存活失败，
+     * 因此不引入 flaky。但正因为它「差一点就对」，后来者容易把它当作同步原语使用，
+     * 所以在这里把边界写死：</p>
+     * <ul>
+     *   <li>可以：拼进超时诊断文案（「读取线程仍存活」），让人看到现场；</li>
+     *   <li>不可以：{@code assertThat(joinQuietly(t)).isTrue()} 这类把结果当断言的做法——
+     *       需要判定「线程是否真的结束」时，用 {@code join()} 无参版本（阻塞到真正结束）
+     *       或加一次有界的二次确认。</li>
+     * </ul>
+     *
      * @param thread 待等待的线程
      * @param millis 时限（毫秒）
-     * @return 线程是否已结束
+     * @return 线程是否已结束（<b>仅用于诊断文案</b>，判断结果可能过期）
      */
     private static boolean joinQuietly(Thread thread, long millis) {
         try {
