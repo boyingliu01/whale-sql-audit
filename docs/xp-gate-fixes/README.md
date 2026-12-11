@@ -7,6 +7,35 @@
 > 不能假定「上次能用」就代表这次也能用——实测 0.41.52 → 0.41.117 的跨越让
 > **全部 12 个补丁失效**（源文件已被上游重写），其中多数缺陷上游已自行修复。
 
+## 已提交上游（2026-12-11）
+
+本补丁集的 5 项修复**已全部作为 issue 提交给 `boyingliu01/xp-gate`**。
+上游修好后应删除对应补丁，本文件同步收缩。
+
+| 上游 issue | 对应补丁 | 缺陷 |
+|---|---|---|
+| [#942](https://github.com/boyingliu01/xp-gate/issues/942) | `modules_principles_config.ts` / `modules_principles_analyzer.ts` | `excludePaths` 写进文档但从未生效：config 白名单不含该键，且无任何规则读取 |
+| [#943](https://github.com/boyingliu01/xp-gate/issues/943) | `adapters_gate-6-layers.sh` | 接受 `.java` 却不解析 Java import（真实越层报 0 violations）；一层多 paths 时层内依赖全误报 |
+| [#944](https://github.com/boyingliu01/xp-gate/issues/944) | `hooks_gate-entries_gate-5-entry.sh` | `has_project_lang` 只定义在 gate-0，单独运行时 127，覆盖率阶段静默短路 |
+| [#945](https://github.com/boyingliu01/xp-gate/issues/945) | `lib_arch.js` | CLI `xp-gate arch` 不跑层检查器，预检比它预览的门禁更宽松 |
+| [#946](https://github.com/boyingliu01/xp-gate/issues/946) | 无（未定位根因） | `solid.dip` 配了 113 项 exclude 仍报 133 条 |
+
+### 补丁只是「等待上游」的临时手段
+
+7 个补丁文件都在 `patches/`，都可 `--check` / 应用 / `--revert`。
+但它们的**权威版本在上游 issue 里**——issue 正文包含可直接应用的完整 diff，
+且不随本机文件被覆盖而失真。
+
+上游修好后：删除对应补丁文件 → 更新本表 → 跑一次 `--check` 确认无残留。
+
+### 一个必须记住的教训
+
+本文档此前记录的「12 个补丁、逐条复核」在 3 天内被 xp-gate 的
+**4 次升级**（0.41.52 → 0.41.79 → 0.41.117 → 0.41.124 → 0.41.125）全部冲掉。
+
+结论不是「补丁要更小心地写」，而是：**能用上游 issue 解决的，不要用本机补丁解决**。
+补丁只适合临时绕过，不适合当作长期防线。
+
 ## v0.41.117 复核结果（2026-12-10）
 
 逐条实测，而不是看代码猜：
