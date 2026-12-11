@@ -1,0 +1,66 @@
+--- a/lib/arch.js
++++ b/lib/arch.js
+@@ -1,6 +1,7 @@
+ 'use strict';
+ 
+ const { spawnSync } = require('child_process');
++const os = require('os');
+ const fs = require('fs');
+ const path = require('path');
+ 
+@@ -601,7 +602,54 @@
+ 
+   console.log(`[xp-gate arch] Project root: ${projectRoot}`);
+   console.log(`[xp-gate arch] archlint: ${resolved.source}${resolved.script ? ` (${resolved.script})` : ''}`);
+-  return Promise.resolve(runBuiltinScan(projectRoot, resolved));
++  return Promise.resolve(runBuiltinScan(projectRoot, resolved)).then((rc) => {
++    // Layered-architecture check, the same script the pre-commit hook runs.
++    //
++    // Why the CLI has to run it too: archlint has no Java detector, so on a
++    // repository like this one `xp-gate arch` reports "Grade withheld --
++    // analysed 3 of 357 source files" and then "no high/critical findings,
++    // exit 0". That reads as a pass to anyone previewing the gate, while the
++    // hook -- which does run gate-6-layers.sh -- would block. A preview that is
++    // more permissive than the gate it previews is backwards, and it is exactly
++    // the failure mode `check 6` was already fixed for once (see the
++    // ARCHITECTURE CONFIG MISSING comment above).
++    //
++    // Only when the repo declares layers: a project with no architecture.yaml
++    // has nothing for the layering checker to enforce.
++    return runLayeringCheck(projectRoot).then((layerRc) => (layerRc === 0 ? rc : layerRc));
++  });
++}
++
++/**
++ * Run gate-6-layers.sh against the project, if it is available.
++ *
++ * @param {string} projectRoot repository root
++ * @returns {Promise<number>} 0 pass, non-zero block, 0 when not applicable
++ */
++function runLayeringCheck(projectRoot) {
++  const declared = ['architecture.yaml', '.archlint.yaml', '.architecturerc']
++    .some((name) => fs.existsSync(path.join(projectRoot, name)));
++  if (!declared) return Promise.resolve(0);
++
++  const candidates = [
++    path.join(process.env.GATE_DIR || '', 'gate-6-layers.sh'),
++    path.join(os.homedir(), '.config', 'xp-gate', 'adapters', 'gate-6-layers.sh'),
++  ].filter((p) => p && fs.existsSync(p));
++  if (candidates.length === 0) {
++    // Not an error: the layering checker ships with the hooks, and a CLI-only
++    // install may legitimately not have it. Say so rather than implying clean.
++    console.log('[xp-gate arch] layering check: gate-6-layers.sh not found (skipped)');
++    return Promise.resolve(0);
++  }
++
++  const result = spawnSync('bash', [candidates[0]], {
++    cwd: projectRoot,
++    encoding: 'utf8',
++    env: { ...process.env },
++  });
++  const output = `${result.stdout || ''}${result.stderr || ''}`.trim();
++  if (output) console.log(output);
++  return Promise.resolve(typeof result.status === 'number' ? result.status : 1);
+ }
+ 
+ module.exports = {

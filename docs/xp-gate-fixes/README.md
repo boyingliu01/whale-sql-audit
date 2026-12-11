@@ -24,16 +24,18 @@
 **结论：12 个补丁里有 11 个的上游缺陷已修复或被重写，本轮只保留 1 个必要补丁**
 （`adapters_gate-6-layers.sh.patch`，补 Java import 解析 + 层名比较）。
 
-### 待重建的 4 个缺陷（本轮未修，补丁基线是 v0.41.52，无法直接应用）
+### 已重建的 4 个补丁（2026-12-11，基于 v0.41.117）
 
-| 缺陷 | 实测依据 | 影响 |
-|---|---|---|
-| **Gate 5 `has_project_lang` 未定义** | 单独 source `gate-5-entry.sh` 后 `type has_project_lang` → not found；它定义在 `gate-0-entry.sh`，取决于加载顺序 | 覆盖率分支可能走不到 |
-| **Gate 1 PMD 扫描范围** | 仍是 `pmd check -d .`（全仓），而非暂存文件 | 存量违规淹没新违规 |
-| **CLI `xp-gate arch` 不走层检查器** | `lib/arch.js` 无 `runLayerChecker`，CLI arch 只跑 archlint | CLI 与 hook 判定不一致 |
-| **python principles 未声明规则覆盖** | `python.ts` 无 `declaresRuleCoverage = true` | 实测 `nviolations=0 analysed=1`，需进一步确认是否假绿 |
+| 补丁 | 缺陷 | 修复 | 验证 |
+|---|---|---|---|
+| `hooks_gate-entries_gate-5-entry.sh` | `has_project_lang` 未定义（定义在 `gate-0-entry.sh`，Gate 5 独立运行时缺失） | 加本地回退定义 | 独立 source 后 `type` 可用；含/不含 `typescript` 两向正确 |
+| `adapters_java.sh` | PMD 仍 `check -d .` 全仓扫描 | 按 `GATE_CHANGED_FILES` 限定暂存文件 + 支持项目规则集 | 指定文件后 `Found no violations` |
+| `lib_arch.js` | CLI `xp-gate arch` 不跑层检查器，只跑 archlint（无 Java 检测器） | 追加调用 `gate-6-layers.sh` | 正常 rc=0；越层 rc=1 并打印违规 |
+| `modules_principles_adapters_python.ts` | Python 未声明 `declaresRuleCoverage`，实测 `violations=0` 但 `unanalysed=["python"]` | 加 `declaresRuleCoverage = true` | `unanalysed` 变为 `[]` |
 
-这 4 项需要在 v0.41.117 的源码上重新生成补丁，不能沿用旧补丁。
+**这 4 项的共同形态**：门禁输出「看起来是结论」，但那结论不是它声称检查的东西——
+`has_project_lang` 缺失让覆盖率阶段静默跳过；`-d .` 让新违规淹没在存量里；
+CLI 只跑不覆盖 Java 的 archlint；Python 报了 21 条规则却声明未分析。
 
 ## 这个补丁做了什么
 
