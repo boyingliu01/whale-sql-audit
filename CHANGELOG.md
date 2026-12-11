@@ -7,6 +7,15 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 文档：#42 `joinQuietly` 返回值语义边界
+
+- `MySqlReportBaseline.joinQuietly(Thread, long)` 的 javadoc 明确：返回值**只用于生成诊断文案，
+  不得作为断言依据**——`join(millis)` 返回与 `isAlive()` 读取之间没有原子性，
+  线程可能恰好在这两步之间结束。
+- 竞态方向保守（只漏报结束、不误报），不引入 flaky；但它「差一点就对」，
+  后来者容易当同步原语用，故写明可用/不可用两种情形及替代做法。
+
+
 ### 测试：#43 漏斗口径两处副本的一致性守卫
 
 - 新增 `FunnelSemanticsConsistencyTest`：断言 `JmxReport`（报告读者）与
