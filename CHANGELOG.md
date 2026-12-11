@@ -7,6 +7,16 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试：#43 漏斗口径两处副本的一致性守卫
+
+- 新增 `FunnelSemanticsConsistencyTest`：断言 `JmxReport`（报告读者）与
+  `PlanFunnelMetricsSink`（代码读者）**都保留**「Submitted 与 Eligible 不可相减」这条约定。
+- 不断言文本逐字相同——两处读者不同，措辞本就该不同；强行一致会把其中一处逼成另一处的复制品。
+  断言的是那条最容易被误读的约定：717 与 6 相差两个数量级，没有这句话读者会以为丢了 711 个请求。
+- 另断言两侧都解释了「中间的差是什么」（阈值过滤 / 在途请求），
+  否则「不可相减」只是禁止而没给替代。
+
+
 ### 修复：WH002 裸 SELECT * 按开发规范原文精确对齐（含两处行为变更）
 
 以一起生产游标耗尽事故的 SQL 为案例复核 WH002，发现规则与规范原文**双向偏差**：既漏报也误报。
