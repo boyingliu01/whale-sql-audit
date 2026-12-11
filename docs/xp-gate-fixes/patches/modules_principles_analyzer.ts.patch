@@ -1,0 +1,48 @@
+--- a/principles/analyzer.ts	2026-12-11 20:35:31.757555194 +0800
++++ b/principles/analyzer.ts	2026-12-11 20:50:31.443638233 +0800
+@@ -148,6 +148,28 @@
+  * limit (56 lines against a maximum of 50), and that is a real signal -- the outer
+  * function is about orchestration, this is about one file.
+  */
++/**
++ * Whether this rule is configured to skip this file.
++ *
++ * Config shape: `rules.<group>.<ruleId>.excludePaths` in `.principlesrc`, a list of
++ * repo-relative path prefixes. A rule id is `<group>.<name>`, so the name is the last
++ * segment. Absent configuration is always `false`, so no existing project changes
++ * behaviour.
++ */
++function isPathExcludedForRule(rule: Rule, file: string): boolean {
++  const parts = String(rule.id || '').split('.');
++  if (parts.length < 2) return false;
++  const group = parts[0];
++  const ruleKey = parts[parts.length - 1];
++  const section = (getActiveConfig().rules as Record<string, Record<string, unknown>>)[group];
++  const settings = section ? section[ruleKey] : undefined;
++  if (!settings || typeof settings !== 'object') return false;
++  const paths = (settings as { excludePaths?: unknown }).excludePaths;
++  if (!Array.isArray(paths) || paths.length === 0) return false;
++  const normalized = (file || '').split('\\').join('/');
++  return paths.some((p) => typeof p === 'string' && p.length > 0 && normalized.startsWith(p));
++}
++
+ function runRulesOnFile(context: {
+   file: string;
+   adapter: Adapter;
+@@ -341,7 +363,15 @@
+     recordUnanalysed(adapter, unanalysedLanguages);
+     const fileResult: FileResult = { violations: [], ruleIds: [] };
+     fileResults[file] = fileResult;
+-    runRulesOnFile({ file, adapter, rules: rulesToRun, violations, fileResult, ruleResults, errors });
++    runRulesOnFile({
++      file,
++      adapter,
++      rules: rulesToRun.filter((rule) => !isPathExcludedForRule(rule, file)),
++      violations,
++      fileResult,
++      ruleResults,
++      errors,
++    });
+   }
+ 
+   const summary = computeSummary(violations, fileResults, rulesToRun, unanalysedLanguages);

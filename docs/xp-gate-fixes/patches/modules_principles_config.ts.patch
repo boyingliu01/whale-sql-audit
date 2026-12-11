@@ -1,0 +1,11 @@
+--- a/principles/config.ts	2026-12-11 20:35:31.818758034 +0800
++++ b/principles/config.ts	2026-12-11 20:50:31.443419818 +0800
+@@ -90,7 +90,7 @@
+ const GIT_TIMEOUT_MS = 15_000;
+ 
+ /** Config keys that must remain arrays. */
+-const ARRAY_KEYS = ['exclude'] as const;
++const ARRAY_KEYS = ['exclude', 'excludePaths'] as const;
+ 
+ /**
+  * `severity` is not a free-form string: `summary.errorCount` and Gate 4's report
