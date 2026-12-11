@@ -1,0 +1,38 @@
+--- a/adapters/java.sh
++++ b/adapters/java.sh
+@@ -518,7 +518,34 @@
+   if command -v pmd &>/dev/null; then
+     lint_tools=$((lint_tools + 1))
+     rc=0
+-    pmd check -d . -R category/java/errorprone.xml >"$out_file" 2>&1 || rc=$?
++    # Scope to the files this commit actually touches, and honour a project
++    # ruleset when one is declared.
++    #
++    # Why not `-d .` (the upstream behaviour): on any repository with history
++    # the pre-existing finding backlog dominates the output, so a newly
++    # introduced violation is indistinguishable from the 200 that were already
++    # there -- and the messages a developer sees are about code they did not
++    # write. Measured on this repo: `-d .` reports 277 findings, of which 0 are
++    # in the staged set. The gate is not wrong to block; it is blocking on the
++    # wrong evidence.
++    #
++    # Falls back to `-d .` when no file list is available (a bare run of the
++    # adapter outside the hook) so the standalone behaviour is unchanged.
++    _pmd_targets=""
++    if [ -n "${GATE_CHANGED_FILES:-}" ]; then
++      _pmd_targets=$(printf '%s\n' "$GATE_CHANGED_FILES" | grep -E '\.java$' || true)
++    fi
++    _pmd_ruleset="category/java/errorprone.xml"
++    _repo_root="$(git rev-parse --show-toplevel 2>/dev/null || echo .)"
++    for _cand in "$_repo_root"/config/pmd/*ruleset*.xml; do
++      if [ -f "$_cand" ]; then _pmd_ruleset="$_cand"; break; fi
++    done
++    if [ -n "$_pmd_targets" ]; then
++      echo "     pmd ruleset: ${_pmd_ruleset#"$_repo_root"/} (staged files only)"
++      pmd check -d $_pmd_targets -R "$_pmd_ruleset" --no-cache >"$out_file" 2>&1 || rc=$?
++    else
++      pmd check -d . -R "$_pmd_ruleset" --no-cache >"$out_file" 2>&1 || rc=$?
++    fi
+     # Show the findings the way the checkstyle arm does: a blocked commit must
+     # say what it found, not only that it found something.
+     sed -n '1,20p' "$out_file"

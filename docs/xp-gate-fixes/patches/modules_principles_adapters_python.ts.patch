@@ -1,0 +1,24 @@
+--- a/modules/principles/adapters/python.ts
++++ b/modules/principles/adapters/python.ts
+@@ -2,6 +2,21 @@
+ import { Adapter } from '../types';
+ 
+ export class PythonAdapter extends BaseAdapter implements Adapter {
++  /**
++   * This adapter implements clean-code rules of its own (see the rule methods
++   * below), so the gate may report python as analysed.
++   *
++   * Why this flag has to be set: BaseAdapter defaults it to false, and false
++   * makes the reporter print "NOT ANALYSED: python". Measured before the flag
++   * existed on this adapter: a Python file was checked against 21 rules, 0
++   * violations were found, and the summary still listed python under
++   * `unanalysedLanguages` -- so a reader saw "ran 21 rules, no findings" and
++   * "this language was not analysed" side by side. The safe-looking default is
++   * right for a detect-only adapter, but leaving it on an adapter that DOES
++   * implement rules makes the gate understate its own coverage.
++   */
++  readonly declaresRuleCoverage: boolean = true;
++
+   detectLanguage(): string {
+     const ext = this.filePath.toLowerCase();
+     if (ext.endsWith('.py')) {

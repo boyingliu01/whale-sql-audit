@@ -1,0 +1,28 @@
+--- a/hooks/gate-entries/gate-5-entry.sh
++++ b/hooks/gate-entries/gate-5-entry.sh
+@@ -194,6 +194,25 @@
+ # Gate body. `return` is used instead of `exit` so the driver decides to
+ # stop: see scripts/wrap-gate-entries.cjs for why the two are equivalent
+ # here, and why sub-shell exits are deliberately left as `exit`.
++# has_project_lang() is defined in gate-0-entry.sh and reads $PROJECT_LANGS,
++# which gate-0 exports. When gate-5 is sourced on its own (a targeted run, the
++# BATS suite, or any caller that skips gate-0) the function is simply ABSENT --
++# `type has_project_lang` reports "not found" -- so `has_project_lang typescript`
++# at the per-file coverage stage fails that whole `if` and the stage is skipped.
++# Skipping a coverage stage reads exactly like "no uncovered new files", which is
++# the silent-pass shape this gate exists to catch.
++#
++# Define a local fallback rather than requiring gate-0: a gate must be runnable on
++# its own, and a missing helper must never be indistinguishable from a pass.
++if ! declare -F has_project_lang >/dev/null 2>&1; then
++  has_project_lang() {
++    for _lang in ${PROJECT_LANGS:-}; do
++      [ "$_lang" = "$1" ] && return 0
++    done
++    return 1
++  }
++fi
++
+ gate_5_run() {
+ # Shared verdict rules: strongest verdict wins, details append.
+ # Loaded here because gate-5 walks PROJECT_LANGS and used to let the last
