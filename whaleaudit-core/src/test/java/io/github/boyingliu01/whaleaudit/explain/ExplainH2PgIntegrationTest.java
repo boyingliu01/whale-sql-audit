@@ -326,10 +326,21 @@ class ExplainH2PgIntegrationTest { // NOPMD UseUtilityClass JUnit 测试类须�
     }
 
     /** 等待旁路线程把失败计数落账（上限 {@link #AWAIT_TIMEOUT_MILLIS}）。 */
+    /**
+     * 等到「失败被分类计数」为止——不是等到「失败总数 > 0」为止。
+     *
+     * <p>这两个不是同一个时刻：{@code PlanFunnelCounters.addFailed} 先
+     * {@code failed.addAndGet(delta)} 再 {@code failedByKind...addAndGet(delta)}，
+     * 中间有一个极短的窗口。测试若等前者却断言后者，就会在这个窗口里读到
+     * 「总数已 +1、分类还是空」——本用例曾因此偶发假红。</p>
+     *
+     * <p>等自己真正要断言的东西，是这类等待的通用规则：
+     * 等一个代理指标（总数）再去读另一个（分类），本质上是在赌两者同步。</p>
+     */
     private static void awaitFailure(PlanMetrics metrics) {
         long deadline = System.nanoTime() + AWAIT_TIMEOUT_MILLIS * 1_000_000L;
         while (System.nanoTime() < deadline) {
-            if (metrics.getFailed() > 0L) {
+            if (!metrics.getFailedByKind().isEmpty()) {
                 return;
             }
             try {

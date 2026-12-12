@@ -7,6 +7,16 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试稳定性：`ExplainH2PgIntegrationTest` 假红根因修复
+
+- `awaitFailure` 等的是 `getFailed() > 0`，但用例断言的是 `getFailedByKind()`。
+  两者**不是同一个时刻**：`PlanFunnelCounters.addFailed` 先
+  `failed.addAndGet(delta)` 再 `failedByKind...addAndGet(delta)`，中间有极短窗口。
+- 改为等**自己真正要断言的那个计数器**（`getFailedByKind()` 非空）。
+- 这是该用例第三次偶发假红；前两次都当成「环境慢」重跑，没有追到根因。
+  通用规则：**等一个代理指标再去读另一个，本质是在赌两者同步**。
+
+
 ### 夹具：#23 `plan-cte-scan.json` 用固定选择性谓词重采样
 
 - 原夹具的 `Index Cond` 含 `now()`，`Plan Rows` 随服务端时区与真实时间漂移
