@@ -7,6 +7,19 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 夹具：#23 `plan-cte-scan.json` 用固定选择性谓词重采样
+
+- 原夹具的 `Index Cond` 含 `now()`，`Plan Rows` 随服务端时区与真实时间漂移
+  （Phase C 记录过 1600 → 1400 → 285）。
+- 重采样用 `created_at > TIMESTAMP '2026-10-23 09:00:00'`（约 2.8% 选择性）：
+  **可复现**（连采三次均 140）、**形态保留**（`Index Scan` + `CTE Scan` 都还在）、
+  **`Index Cond` 不再含 `now()`**。
+- **一个 issue 未提到的陷阱**：若把 `now()` 直接换成「覆盖全表」的固定值，
+  计划会从 `Index Scan` 变成 `Seq Scan`——可复现了，但夹具不再覆盖它原本的形态。
+  实测确认了这个风险，故选「选择性」而非「覆盖性」的固定谓词。
+- 用 `scripts/pg-plan-compare.py` 复核：**契约字段一致、估算量变化**，正是预期结果。
+
+
 ### 验证：#50 / D-07 两库复测——degraded 变 clean pass
 
 - 用仓库自带 `scripts/nfr/bench-kit/docker-compose.yml` 启动 **MySQL 8.4.13** 与
