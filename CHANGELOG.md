@@ -7,6 +7,18 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 验证：#50 / D-07 两库复测——degraded 变 clean pass
+
+- 用仓库自带 `scripts/nfr/bench-kit/docker-compose.yml` 启动 **MySQL 8.4.13** 与
+  **PostgreSQL 16.15**（未使用机器上其他项目的容器），实测超长 OR 链（20,000 项、228,926 B）。
+- 结果：两库 `InternalErrorCount=0`、`OversizeSkipCount=1`、业务 SQL 正常返回。
+  对照 Phase C 原始记录（每库 6 次执行 5 次告警），**degraded → clean pass**。
+- `OversizeSkipCount=1` 是**必要条件**：它证明这条 SQL 是被解析前预检拦下的，
+  而不是根本没走到审计路径——否则「0 错误」没有意义。
+- 证据与探针源码归档在 `docs/nfr/data/d07-reverify-2026-12-12/`。
+- **本条只满足判据 3**。判据 5（重跑 Phase C 六项并更新 `summary.json`）未执行。
+
+
 ### 文档：#42 `joinQuietly` 返回值语义边界
 
 - `MySqlReportBaseline.joinQuietly(Thread, long)` 的 javadoc 明确：返回值**只用于生成诊断文案，
