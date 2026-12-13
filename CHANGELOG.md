@@ -7,6 +7,31 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 验证：#54 止血四项演练（NFR-09·R11）实测通过
+
+新增 `KillSwitchDrillTest`，把四项预算从「文档承诺」变成「实测数据」：
+
+| ID | 预算 | 实测 |
+|---|---|---|
+| KS-FILE 文件通道生效 | 30 s | **7 ms** |
+| KS-API 程序化 reload | 1 s | **8 ms** |
+| KS-DESTROY destroy 回收 | 1 s | **1 ms** |
+| KS-CONFIG-CORRUPT | keep_last_known_good | `reload()=false` + 旧配置保留 |
+
+- **R12 一并取证**：非法配置（`enabled` / `dbtype`）一律 **fail-fast**，与开启/关闭态无关。
+  关闭态不会让非法配置变成静默忽略。
+- 判定「审计是否在工作」用 JMX `ViolationCounts` 的**每个 key 的计数值**：
+  只看总和会被只增不减的旧计数骗过，只看 key 集合会被同规则重复命中骗过。
+- 证据与 R12 探针归档在 `docs/nfr/data/killswitch-drill-2026-12-13/`。
+
+### 三个实测踩出来的坑（已写进注释）
+
+1. JMX 的 `ViolationCounts` 是 `TabularData`，`instanceof java.util.Map` 恒为假；
+2. 配置路径读的是 **System property**，用构造参数的 `Properties` 设置等于没设；
+3. `doLoad()` 的 **JDBC 参数覆盖外部文件**——测试若在 `connectProperties` 里写了同名键，
+   「改文件止血」永远不会生效，演练测的就成了覆盖顺序而不是止血延迟。
+
+
 ### 测试稳定性：`ExplainH2PgIntegrationTest` 假红根因修复
 
 - `awaitFailure` 等的是 `getFailed() > 0`，但用例断言的是 `getFailedByKind()`。
