@@ -1,0 +1,128 @@
+{
+  "whaleaudit-core": {
+    "runtimeDeps": 3,
+    "vulnerable": []
+  },
+  "whaleaudit-demo": {
+    "runtimeDeps": 22,
+    "vulnerable": [
+      {
+        "name": "org.springframework.boot:spring-boot",
+        "version": "2.7.18",
+        "ids": [
+          "GHSA-rc42-6c7j-7h5r",
+          "GHSA-wwpq-f5c3-7hvx"
+        ]
+      },
+      {
+        "name": "org.springframework:spring-context",
+        "version": "5.3.31",
+        "ids": [
+          "GHSA-4gc7-5j7h-4qph",
+          "GHSA-4wp7-92pw-q264"
+        ]
+      },
+      {
+        "name": "org.springframework:spring-expression",
+        "version": "5.3.31",
+        "ids": [
+          "GHSA-775g-4xr8-78h8",
+          "GHSA-9cmq-m9j5-mvww",
+          "GHSA-9f52-rjqv-25qv",
+          "GHSA-r5w3-xv2f-j59q",
+          "GHSA-wxpp-56q6-5pcg"
+        ]
+      },
+      {
+        "name": "org.springframework.boot:spring-boot-autoconfigure",
+        "version": "2.7.18",
+        "ids": [
+          "GHSA-ggg2-9786-hwc8"
+        ]
+      },
+      {
+        "name": "org.apache.logging.log4j:log4j-api",
+        "version": "2.17.2",
+        "ids": [
+          "GHSA-qv9r-c865-cp47"
+        ]
+      },
+      {
+        "name": "org.springframework:spring-core",
+        "version": "5.3.31",
+        "ids": [
+          "GHSA-659m-px2c-25wj",
+          "GHSA-jmp9-x22r-554x"
+        ]
+      },
+      {
+        "name": "org.yaml:snakeyaml",
+        "version": "1.30",
+        "ids": [
+          "GHSA-3mc7-4q67-w48m",
+          "GHSA-98wm-3w3q-mw94",
+          "GHSA-9w3m-gqgf-c4p9",
+          "GHSA-c4r9-r8fh-9vj2",
+          "GHSA-hhhw-99gj-p3c3",
+          "GHSA-mjmj-j48q-9wg2",
+          "GHSA-w37g-rhq8-7m4j"
+        ]
+      },
+      {
+        "name": "ch.qos.logback:logback-core",
+        "version": "1.2.12",
+        "ids": [
+          "GHSA-25qh-j22f-pwp8",
+          "GHSA-6v67-2wr5-gvf4",
+          "GHSA-gm62-rw4g-vrc4",
+          "GHSA-jhq6-gfmj-v8fx",
+          "GHSA-p47f-322f-whfh",
+          "GHSA-pr98-23f8-jwxv",
+          "GHSA-qqpg-mvqg-649v",
+          "GHSA-vmq6-5m68-f53m"
+        ]
+      },
+      {
+        "name": "org.assertj:assertj-core",
+        "version": "3.25.3",
+        "ids": [
+          "GHSA-rqfh-9r24-8c9r"
+        ]
+      }
+    ]
+  },
+  "e2e-verify": {
+    "runtimeDeps": 5,
+    "vulnerable": [
+      {
+        "name": "ch.qos.logback:logback-core",
+        "version": "1.2.13",
+        "ids": [
+          "GHSA-25qh-j22f-pwp8",
+          "GHSA-6v67-2wr5-gvf4",
+          "GHSA-jhq6-gfmj-v8fx",
+          "GHSA-p47f-322f-whfh",
+          "GHSA-pr98-23f8-jwxv",
+          "GHSA-qqpg-mvqg-649v"
+        ]
+      }
+    ]
+  },
+  "whaleaudit-bench": {
+    "runtimeDeps": 9,
+    "vulnerable": [
+      {
+        "name": "ch.qos.logback:logback-core",
+        "version": "1.2.13",
+        "ids": [
+          "GHSA-25qh-j22f-pwp8",
+          "GHSA-6v67-2wr5-gvf4",
+          "GHSA-jhq6-gfmj-v8fx",
+          "GHSA-p47f-322f-whfh",
+          "GHSA-pr98-23f8-jwxv",
+          "GHSA-qqpg-mvqg-649v"
+        ]
+      }
+    ]
+  }
+}
