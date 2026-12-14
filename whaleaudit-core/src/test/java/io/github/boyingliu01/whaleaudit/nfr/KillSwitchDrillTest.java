@@ -3,7 +3,6 @@ package io.github.boyingliu01.whaleaudit.nfr;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.alibaba.druid.pool.DruidDataSource;
-import com.alibaba.druid.stat.JdbcSqlStat;
 import io.github.boyingliu01.whaleaudit.config.RuleConfigLoader;
 import io.github.boyingliu01.whaleaudit.filter.WhaleAuditFilter;
 import java.io.IOException;
@@ -12,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
-import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -268,44 +266,6 @@ class KillSwitchDrillTest {
     /** 让每次探测用不同的表名（见 auditHappens 的说明）。 */
     private static final java.util.concurrent.atomic.AtomicInteger PROBE_SEQ =
             new java.util.concurrent.atomic.AtomicInteger();
-
-    /**
-     * 累计违规计数（读 JMX）。
-     *
-     * <p>用 JMX 而不是内部字段：JMX 是**运维实际使用的观测面**，
-     * 与「止血是否生效」这个问题同源。</p>
-     */
-    private long violationCount() {
-        try {
-            javax.management.MBeanServer srv =
-                    java.lang.management.ManagementFactory.getPlatformMBeanServer();
-            java.util.Set<javax.management.ObjectName> names = srv.queryNames(
-                    new javax.management.ObjectName("whale.audit:type=Metrics,*"), null);
-            long total = 0L;
-            for (javax.management.ObjectName n : names) {
-                try {
-                    // JMX 把 Map 暴露成 TabularData（不是 java.util.Map）——
-                    // 用 instanceof Map 判断会恒为假，于是「违规数」永远是 0，
-                    // 前置断言「审计应在工作」直接失败。这是实测踩出来的，
-                    // 不是照着 API 猜的。
-                    Object v = srv.getAttribute(n, "ViolationCounts");
-                    if (v instanceof javax.management.openmbean.TabularData) {
-                        for (Object row : ((javax.management.openmbean.TabularData) v).values()) {
-                            Object value = ((javax.management.openmbean.CompositeData) row).get("value");
-                            if (value instanceof Number) {
-                                total += ((Number) value).longValue();
-                            }
-                        }
-                    }
-                } catch (Exception ignored) {
-                    // 该 MBean 无此属性
-                }
-            }
-            return total;
-        } catch (Exception e) {
-            return 0L;
-        }
-    }
 
     /** 违规计数表：key（如 {@code WH001|ERROR}）→ 累计次数。 */
     private java.util.Map<String, Long> violationCounts() {
