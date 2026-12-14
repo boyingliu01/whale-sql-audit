@@ -7,6 +7,20 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试：#23 执行计划夹具的确定性守卫
+
+`plan-cte-scan.json` 的谓词已换成固定时间戳（第 56 轮），但**没有任何机制阻止它改回去**。
+新增 `PlanFixtureDeterminismTest` 两例：
+
+- 所有 pg 夹具都不得含读取**当前时刻**的函数（`now()` / `CURRENT_TIMESTAMP` /
+  `clock_timestamp()` 等）。**不**禁 `date_trunc('day', '2026-10-20'::timestamp)` 这类
+  对字面量做运算的确定性写法。
+- CTE 夹具必须**同时保留** `Index Scan` 与 `CTE Scan`——issue #23 里的陷阱是
+  「换成覆盖全表的固定值可复现了，但计划变成 Seq Scan，夹具不再覆盖它原本的形态」。
+
+**反向验证**：把谓词改回 `now() - interval '1 day'`，两例立刻变红（2 failures）；还原后全绿。
+
+
 ### 文档：#19 第 2 组（L-04 / L-09 / L-10）——接入方口径
 
 按 issue 建议的「接入方先看到什么」顺序，先做文档口径这一组：
