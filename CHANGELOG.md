@@ -7,6 +7,30 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 验证：#56 判据 5（部分）——依赖扫描扩展到全部模块 + SBOM
+
+原来只扫 3 个 runtime 依赖。按**模块分别扫**之后，结论更精确：
+
+| 模块 | 性质 | runtime 依赖 | 有漏洞 |
+|---|---|---|---|
+| **`whaleaudit-core`** | **产品核心** | 3 | **0** ✅ |
+| `whaleaudit-demo` | 演示应用 | 22 | **9** |
+| `e2e-verify` | 测试 | 5 | 1 |
+| `whaleaudit-bench` | 压测工具 | 9 | 1 |
+
+demo 模块含 **2 条 HIGH**：`snakeyaml 1.30`（GHSA-3mc7-4q67-w48m）与
+`spring-expression 5.3.31`（GHSA-r5w3-xv2f-j59q）。
+
+**关键区分**：`whaleaudit-core` 不传递这些依赖——**接入方引入 core 不会带入 Spring**，
+所以「产品核心零漏洞」这个结论成立。
+
+**未直接改版本**：升级 Spring Boot 是产品行为变更（Spring Boot 3 需 JDK 17+，
+与 `release=8` 冲突），按 issue #56 口径需单独评审。
+
+另生成 CycloneDX SBOM（38 组件）。仍未覆盖：镜像层（本仓不构建镜像）、
+接入方传递依赖（需对方提供 POM）。
+
+
 ### 验证：#56 判据 4（Druid 低版本量化）——**测量作废，如实记录**
 
 搭建了可用的对比方法（同一份 bench jar，classpath 只换 druid jar，3 轮 × 2 版本），

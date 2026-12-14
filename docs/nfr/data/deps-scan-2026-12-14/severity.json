@@ -1,0 +1,30 @@
+{
+  "GHSA-3mc7-4q67-w48m": {
+    "severity": "HIGH",
+    "summary": "Uncontrolled Resource Consumption in snakeyaml"
+  },
+  "GHSA-98wm-3w3q-mw94": {
+    "severity": "MODERATE",
+    "summary": "snakeYAML before 1.31 vulnerable to Denial of Service due to Out-of-bo"
+  },
+  "GHSA-4wp7-92pw-q264": {
+    "severity": "LOW",
+    "summary": "Spring Framework DataBinder Case Sensitive Match Exception"
+  },
+  "GHSA-9cmq-m9j5-mvww": {
+    "severity": "MODERATE",
+    "summary": "Spring Framework vulnerable to Denial of Service"
+  },
+  "GHSA-r5w3-xv2f-j59q": {
+    "severity": "HIGH",
+    "summary": "Spring Framework Algorithmic Denial of Service via SpEL Expressions"
+  },
+  "GHSA-25qh-j22f-pwp8": {
+    "severity": "MODERATE",
+    "summary": "QOS.CH logback-core is vulnerable to Arbitrary Code Execution through "
+  },
+  "GHSA-qv9r-c865-cp47": {
+    "severity": "MODERATE",
+    "summary": "Apache Log4j API: Improper encoding of non-finite floating-point value"
+  }
+}
