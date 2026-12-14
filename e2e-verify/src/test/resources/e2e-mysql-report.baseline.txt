@@ -78,6 +78,9 @@ HH:mm:ss.SSS WARN  [w.audit.violation] whaleAudit violation | ruleId=WH006 | lev
       Sampled=通过限流、真正下发给采集器的请求数；Succeeded=采集成功的请求数。
       Submitted 与 Eligible 不可相减——两者之间是指纹阈值过滤与尚未处理的在途请求；
       Eligible 与 Sampled 之间是限流；缓存命中记在 CacheHits，且不会执行 EXPLAIN。）
+    （注意：以下计数为 JVM 启动以来的累计值，不是本场景增量。
+      同一进程内连跑多个场景时，后面的场景会包含前面场景的计数——
+      要比较场景之间，请用独立 JVM 分别运行，或自行记录两次快照的差值。）
     type=PlanMetrics,ds="verify-app"
       Submitted            717
       Eligible             6
