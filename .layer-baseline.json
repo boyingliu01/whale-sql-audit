@@ -1,0 +1,1388 @@
+{
+  "_note": "xp-gate v0.41.139 的 Java import 支持在本仓产生 229 条误报，已反馈上游 #943",
+  "_source": "https://github.com/boyingliu01/xp-gate/issues/943#issuecomment-7688970473",
+  "_breakdown": {
+    "src/test/java (测试代码，不受业务分层约束)": 196,
+    "未归层模块 (bench/demo/e2e/docs)": 32,
+    "同层自引用 cache->cache (一层多 paths 索引不同)": 1,
+    "whaleaudit-core/src/main/java 真实跨层违规": 0
+  },
+  "_why_accepted": "architecture.yaml 只声明 whaleaudit-core/src/main/java 各层；测试与非分层模块本不该纳入判定。真实业务代码的越层违规为 0。",
+  "_remove_when": "上游修复 #943 后删除本文件并复跑 gate-6，确认 0 violations。",
+  "accepted": [
+    {
+      "file": "docs/nfr/data/d07-reverify-2026-12-12/D07E2E.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "docs/nfr/data/killswitch-drill-2026-12-13/R12Probe.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "e2e-verify/src/main/java/demo/VerifyConfig.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "e2e-verify/src/main/java/demo/VerifyMain.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprintTool.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/CacheBenchmark.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/CacheBenchmark.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/LruCache.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/CacheBenchmark.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/TemplateCache.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/CacheContentionBenchmark.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/CacheContentionBenchmark.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/LruCache.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/CacheContentionBenchmark.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/TemplateCache.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/FilterOverheadBenchmark.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/FilterOverheadBenchmark.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/FingerprintBenchmark.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/FingerprintBenchmark.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/ParseBenchmark.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlComplexityScanner.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/ParseBenchmark.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrDosCommand.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrEnv.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-bench/src/main/java/io/github/boyingliu01/whaleaudit/bench/nfr/NfrFaultCommand.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/NegativeCache.java",
+      "from": "cache",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolverTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/AttributionMetricsSink.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/MySqlMarkingGoldenTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingAnchorTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/MarkingMetricsSink.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarkingTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/TemplateCacheTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/cache/TemplateCacheTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/AuditConfigTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/GovernanceMode.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/ExemptionSetTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/TemplateCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/PostgresDialectAcceptanceTest.java",
+      "from": "",
+      "to": "probe",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbe.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderExemptionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderGovernanceTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderGovernanceTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleGovernance.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderGovernanceTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/GovernanceMode.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderGovernanceTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/SqlFingerprintToolRoundTripTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprintTool.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/SqlFingerprintToolRoundTripTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/fingerprint/SqlFingerprints.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/SqlFingerprintToolRoundTripTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainEndToEndH2Test.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainSidecarMetricsTest.java",
+      "from": "",
+      "to": "probe",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/InternalSqlMarker.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainSidecarTest.java",
+      "from": "",
+      "to": "probe",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/InternalSqlMarker.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorTest.java",
+      "from": "",
+      "to": "probe",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/InternalSqlMarker.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/AttributionMetricsSink.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/MarkingMetricsSink.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java",
+      "from": "",
+      "to": "attribution",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/Attribution.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java",
+      "from": "",
+      "to": "attribution",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/AttributionCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java",
+      "from": "",
+      "to": "attribution",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolver.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/AttributionFailOpenTest.java",
+      "from": "",
+      "to": "attribution",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarking.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanFeedSupplyTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/TemplateCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanFeedSupplyTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanFeedSupplyTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanFeedSupplyTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanFeedSupplyTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCorroborator.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidence.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidenceQuery.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanResult.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanRuleEvaluator.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PlanRuleWiringTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/NegativeCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/Whale002BareSelectStar.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/PostgresParseMatrixTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/NegativeCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ReturningMatrixTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlMarkingIntegrationTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStageOversizeTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/NegativeCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStageOversizeTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStageOversizeTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStageTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/NegativeCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStageTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/SqlParseStageTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "cache",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/cache/TemplateCache.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluatorTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerExemptionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerExemptionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerExemptionTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionAppNameGuard.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerExemptionTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerExemptionTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCorroborator.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidence.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidenceQuery.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanResult.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanRuleEvaluator.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerPgPlanTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/GovernanceMode.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "governance",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceController.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationDisposerTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterParityTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterParityTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/ViolationReporterTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/ExemptionEntry.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditExplainDowngradeTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCorroborator.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditExplainDowngradeTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanEvidence.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditExplainDowngradeTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanResult.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditExplainDowngradeTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFailOpenIntegrationTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterEntryPointBlockTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java",
+      "from": "",
+      "to": "governance",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceRollup.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java",
+      "from": "",
+      "to": "governance",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/RuleGovernanceStatus.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilterIntegrationTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditPlanIntegrationTest.java",
+      "from": "",
+      "to": "explain",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/ExplainConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/ArchitectureConstraintTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/PgDollarQuoteRewriter.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/ArchitectureConstraintTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/GuardInvariantsTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/ImportBlindSpotTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/SpiSignatureLockTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gateext/SpiSignatureLockTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/governance/GovernanceControllerTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/governance/GovernanceControllerTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/governance/GovernanceControllerTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/AuditConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/governance/GovernanceControllerTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/governance/GovernanceControllerTest.java",
+      "from": "",
+      "to": "metrics",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetricsTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/nfr/KillSwitchDrillTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/nfr/KillSwitchDrillTest.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/AbstractDialogSurveyScanTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyCasesTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/DialogSurveyCasesTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/RegressionCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/RegressionCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/RegressionCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/RegressionCasesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/RegressionCasesTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/regression/RegressionCasesTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/CteTraversalTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/DeepPaginationLiteralFormsTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/MergeTraversalTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/MySqlBehaviourBaselineTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/MySqlBehaviourBaselineTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/MySqlBehaviourBaselineTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/MySqlBehaviourBaselineTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/MySqlBehaviourBaselineTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/PostgresRuleRegressionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/PostgresRuleRegressionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/PostgresRuleRegressionTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/ReturningStarTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/ReturningStarTest.java",
+      "from": "",
+      "to": "sql",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/sql/SqlParser.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleBehaviorCharacterizationTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleBehaviorCharacterizationTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleBehaviorCharacterizationTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportParityTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportParityTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportParityTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleSupportParityTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleTestSupport.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleTestSupport.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleTestSupport.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/RuleTestSupport.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale001NoWhereUpdateDeleteTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale001NoWhereUpdateDeleteTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale002BareSelectStarTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale002SpecAlignmentTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale003MissingJoinConditionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale004LikeLeadingWildcardTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale005DeepPaginationTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale005DeepPaginationTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale006FunctionWrappedColumnTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale007InAnyAllSubQueryTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale008OrConditionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale008OrConditionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/Whale008OrConditionTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/rules/WhaleRulesTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/OwnMarkerStripperTest.java",
+      "from": "",
+      "to": "attribution",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/Attribution.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/OwnMarkerStripperTest.java",
+      "from": "",
+      "to": "attribution",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/SqlMarking.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/SqlParserRecoveryTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleConfig.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/SqlParserRecoveryTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/Violation.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/SqlParserRecoveryTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/SqlParserRecoveryTest.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/WhaleRule.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/sql/SqlParserRecoveryTest.java",
+      "from": "",
+      "to": "rules",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/WhaleRules.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DemoDataSourceConfig.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DemoHarnessSupport.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DemoHarnessSupport.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DialogSurveyE2EHarness.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/DialogSurveyE2EHarness.java",
+      "from": "",
+      "to": "probe",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbe.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/PostgresDialectDemoHarness.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/PostgresDialectDemoHarness.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/RuleGovernance.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java",
+      "from": "",
+      "to": "api",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/api/ViolationLevel.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java",
+      "from": "",
+      "to": "filter",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java",
+      "from": "",
+      "to": "governance",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/GovernanceController.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/WhaleAuditDemoHarness.java",
+      "from": "",
+      "to": "governance",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/RuleGovernanceStatus.java"
+    }
+  ]
+}
