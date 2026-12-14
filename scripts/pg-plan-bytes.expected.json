@@ -1,0 +1,92 @@
+{
+  "_comment": "PG 跨大版本 EXPLAIN 计划字段差异的**已实测登记**（issue #36）。由 scripts/pg-plan-collect.sh 采集四版本实测后写入，pg-plan-bytes.py 按此判定。",
+  "_principle": "登记的是「已实测并归因的差异」，不是「为了变绿而放宽」。每一条都必须带：实测值、成因、可复核的重建方法。未登记的新差异一律判红——这正是本文件存在的前提：没有它，四版本比对恒红，红灯就失去信息量；有了它，任何**新**差异都会立刻显形。",
+  "_measuredAt": "2026-12-14",
+  "_measuredBy": "scripts/pg-plan-collect.sh（postgres:13.23 / 14.25 / 15.19 / 16.15，同一 SQL、同一统计信息状态：ANALYZE + VACUUM）",
+  "_probeSql": "EXPLAIN (FORMAT JSON) SELECT o.id, o.created_at, sum(i.qty) FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id = 42 GROUP BY o.id, o.created_at —— 5 节点（Aggregate / Nested Loop / Index Scan / Bitmap Heap Scan / Bitmap Index Scan），四版本形态完全相同",
+  "families": {
+    "pg13": {
+      "versions": [
+        "13"
+      ],
+      "note": "PG 13 独有的字段集：没有 Async Capable（PG 14 起引入）"
+    },
+    "pg14_15": {
+      "versions": [
+        "14",
+        "15"
+      ],
+      "note": "PG 14 / 15 字段集完全相同，实测逐字节相同（2218 B）"
+    },
+    "pg16": {
+      "versions": [
+        "16"
+      ],
+      "note": "PG 16 起 Aggregate 节点不再输出 Group Key（单列分组被规划器消去），且 Total Cost 因成本模型微调差 0.01"
+    }
+  },
+  "knownDifferences": [
+    {
+      "id": "PG-BYTES-001",
+      "between": [
+        "pg13",
+        "pg14_15"
+      ],
+      "field": "Async Capable",
+      "measuredBytes": "+182（每节点一行 `\"Async Capable\": false,` 含缩进；5 节点合计 182 B，精确相等）",
+      "cause": "PG 14 起每个计划节点新增 Async Capable 字段；PG 13 没有这个字段。与 §8 C-06 同一成因（该处为 34 节点的 1,856 B，本条为 5 节点的 182 B，同一比例关系）",
+      "affectsParsing": false,
+      "parsingNote": "PostgresPlanNormalizer 只读 Node Type / Plan Rows / Index Name / Index Cond / Plans，该字段不参与解析",
+      "reconstruction": "把 PG 13 的计划树每个节点补上 \"Async Capable\": false（插在 Parallel Aware 之后），逐字节等于 PG 14 / PG 15 的采集件 —— 已实测为 True",
+      "fields": [
+        "Async Capable"
+      ]
+    },
+    {
+      "id": "PG-BYTES-002",
+      "between": [
+        "pg14_15",
+        "pg16"
+      ],
+      "field": "Group Key",
+      "measuredBytes": "-29（PG 16 少一行 `\"Group Key\": [\"o.id\"],`，同时 Total Cost 26.62 → 26.61 差 3 B）",
+      "cause": "PG 16 起，按单列分组且该列由下层唯一确定的场景下，Aggregate 节点不再输出 Group Key；Total Cost 的 0.01 差值来自同一次规划决策，属估算量而非契约",
+      "affectsParsing": false,
+      "parsingNote": "解析器不读 Group Key；Total Cost 属估算字段，本就不参与契约判定",
+      "reconstruction": "把 PG 14 采集件的 Group Key 删掉、Total Cost 改回 26.62 后，与 PG 16 逐字节相同 —— 已实测为 True",
+      "fields": [
+        "Group Key",
+        "Total Cost"
+      ],
+      "_note": "Group Key 是结构性字段（登记差异的主体）；Total Cost 26.62→26.61 是同一规划决策的估算量，按 _estimateFields 豁免，此处一并登记以免读者以为漏了"
+    },
+    {
+      "id": "PG-BYTES-003",
+      "between": [
+        "pg13",
+        "pg16"
+      ],
+      "field": null,
+      "fields": [
+        "Async Capable",
+        "Group Key",
+        "Total Cost"
+      ],
+      "measuredBytes": "-153（PG 13→16：多出 Async Capable +182，去掉 Group Key -29，合计 -153 属并行、不叠加）",
+      "cause": "PG-BYTES-001 与 PG-BYTES-002 的组合。登记在此是为了让判定表**显式**覆盖这一对，而不是让检查器依赖「A≈B、B≈C 推出 A≈C」的传递性——那条推理在同族内成立，跨族不成立",
+      "affectsParsing": false,
+      "parsingNote": "上述三个字段解析器都不读",
+      "reconstruction": "PG 13 每个节点补 Async Capable，再删去 Group Key、Total Cost 归一后，与 PG 16 逐字节相同 —— 已实测为 True"
+    }
+  ],
+  "_ratchet": "比对规则：同族内**必须逐字节相同**；跨族只允许上表登记的差异。新增任何族、或同族内出现任何字节差，都必须判红并由人决定是「PG 行为变了」还是「采集流程变了」——两者都不能靠放宽本文件掩盖。",
+  "_estimateFields": {
+    "_why": "这些字段是规划器的**估算量**，不是契约。它们随统计信息、成本模型微调而变化，与 PG 大写版本无关的随机因素也能让它们差 0.01。pg-plan-compare.py 早已把同类字段（Plan Rows / Cost / Width）单独归为「估算字段：超容差只告警」，本检查沿用同一口径——但**只对登记为 estimateFields 的字段**豁免，其余一律逐字节。",
+    "fields": [
+      "Startup Cost",
+      "Total Cost",
+      "Plan Rows",
+      "Plan Width"
+    ]
+  }
+}

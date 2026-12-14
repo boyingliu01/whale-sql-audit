@@ -41,3 +41,44 @@ jobs:
           path: '**/target/surefire-reports/**'
           if-no-files-found: ignore
           retention-days: 7
+
+  pg-bytes:
+    # issue #36：PG 跨大版本的字节数口径必须有机器强制，不能只有「文档写明的命令」。
+    #
+    # 为什么单开一个 job 而不是塞进 build：
+    #   · 它需要起四个 PG 容器（13/14/15/16），是独立的服务依赖；
+    #   · 放进 build 会让「单元测试挂了」与「PG 采集口径变了」混在同一条红里，
+    #     分不清该修代码还是该修采集流程。
+    #
+    # 判据（见 scripts/pg-plan-bytes.py 的 docstring）：
+    #   同族内逐字节相同；跨族只允许 pg-plan-bytes.expected.json 里已实测登记的差异。
+    name: PG bytes (13/14/15/16)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify the verifier itself
+        # 先证明检查器「该红的时候会红」。一个恒绿的检查器比没有检查器更糟，
+        # 而这类缺陷正是本 job 要防的形态本身（AGENTS.md「探针假阳性」）。
+        run: python -m pytest docs/nfr/data/pg_plan_bytes_test.py -q
+
+      - name: Collect from four PG majors and compare
+        # 脚本自身负责：起容器 → 等服务就绪 → 建表灌数 → ANALYZE + VACUUM →
+        # 用固定的 psql 参数采集 → 归一化 → 按登记表比对 → 清理容器。
+        # 退出码非 0 即本 job 红。
+        run: bash scripts/pg-plan-collect.sh --out "$RUNNER_TEMP/pg-bytes"
+
+      - name: Upload collected plans
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pg-bytes-plans
+          path: ${{ runner.temp }}/pg-bytes/
+          if-no-files-found: ignore
+          retention-days: 14
