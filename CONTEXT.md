@@ -118,10 +118,37 @@
 参数与当前阈值以 `pom.xml` / `xp-gate` 配置为准。
 
 ```bash
-mvn -B -ntp verify                                   # 构建 + 测试 + 覆盖率棘轮
+WHALEAUDIT_GATE_ENV=local mvn -B -ntp verify   # 构建 + 测试 + 覆盖率棘轮
 mvn -B -ntp -pl whaleaudit-core test -Dtest='Architecture*'   # 分层合规
 mvn -B -ntp -pl whaleaudit-core test -Dtest='*Consistency*'   # 文档⇄代码同源
 ```
+
+> `WHALEAUDIT_GATE_ENV` **不是可选项**。`GateEvidenceTest` 在它缺失时
+> fail-closed 判红（消息里会明说「本类的判定环境无法确定」）。
+> 这是**设计如此**，不是环境坏了：门禁证据必须知道自己出自哪个环境。
+
+### 门禁绿 ≠ 验过（2026-12-14 踩坑）
+
+本机的 JDK/Maven 曾只存在于**交互 shell** 的 PATH 上，而 git 钩子与 DSH 的
+`bash -c` 都是**非登录 shell**，看不见它们。后果：
+
+```
+/workspace/.config/xp-gate/adapters/java.sh: line 761: mvn: command not found
+❌ BLOCKED - Coverage check FAILED
+  Gate 1: Code Quality     WARN   ← "Java code quality NOT verified"
+  Gate 9: Build Integrity  SKIP   ← "Java changes staged but no Maven build tool found"
+  Gate 13: Compiler        WARN   ← "no usable Java toolchain"
+```
+
+**每一行都在说「没验」，但整份报告读起来只是「有一点点警告」。**
+
+判据：**看门禁有没有报 `command not found` / `NOT verified` / `no usable toolchain`**，
+而不是看最终有没有红。一条 WARN 的理由若是「工具不可用」，那不是工作没做完，
+而是**检查从来没发生**——与 AGENTS.md 里「jscpd 扫了 0 个文件仍打印 Found 0 clones」
+是同一个形态。
+
+比「往 PATH 里加」之类的临时办法更该记住的是：**任何在交互 shell 里能用的工具，
+都要在 agent 的实际调用方式（`bash -c`）下重新验证一次。**
 
 > **当前状态（版本、用例数、覆盖率、远端同步）一律现场查**，
 > 不要在文档里记：`cat VERSION`、`git log --oneline -1`、`git status`、
