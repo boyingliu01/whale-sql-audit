@@ -374,7 +374,7 @@ new Row("分号在行注释里",
         if (marker < 0) {
             return false;
         }
-        return scanForLineComment(lastLine, marker);
+        return scanForLineComment(lastLine, marker, oracleMode());
     }
 
     /**
@@ -391,16 +391,17 @@ new Row("分号在行注释里",
      *
      * @param text  待扫描文本
      * @param limit 扫描区间的结束下标（不含）
+     * @param mode  反斜杠语义（决定引号段在哪里结束，见 {@link BackslashMode}）
      * @return true=遇到行注释起始
      */
-    private static boolean scanForLineComment(String text, int limit) {
+    private static boolean scanForLineComment(String text, int limit, BackslashMode mode) {
         int i = 0;
         while (i < limit) {
             char c = text.charAt(i);
             if (isBlockCommentStart(text, i)) {
                 i = skipBlockComment(text, i);
             } else if (isQuoteChar(c)) {
-                i = skipQuoted(text, i, c);
+                i = skipQuoted(text, i, c, mode);
             } else if (isLineCommentStart(text, i)) {
                 return true;
             } else {
@@ -453,6 +454,45 @@ new Row("分号在行注释里",
         return Character.isWhitespace(next) || next < 0x20 || next == 0x7F;
     }
 
+    /**
+     * 反斜杠在单引号串里的语义（issue #37）。
+     *
+     * <p>MySQL 的 {@code NO_BACKSLASH_ESCAPES} 是<b>会话级 sql_mode</b>，
+     * 同一段 SQL 在开关两侧会被服务器理解成不同的分词。测试预言机既然是
+     * 「按 MySQL 语义判定标记是否被行注释吞掉」，就必须知道自己在判哪种模式。</p>
+     *
+     * <p>刻意做成<b>显式入参</b>而不是让辅助去探测：
+     * 探测需要连接或配置，会把纯函数变成有状态判定器，且探测结果可能与
+     * 被测会话实际使用的 {@code sql_mode} 不一致——那正是「两个会说谎的数字」。</p>
+     */
+    enum BackslashMode {
+        /** 默认 sql_mode：{@code \} 是转义符。 */
+        ESCAPES("默认 sql_mode（反斜杠转义）"),
+        /** {@code NO_BACKSLASH_ESCAPES}：{@code \} 只是普通字符。 */
+        NO_BACKSLASH_ESCAPES("NO_BACKSLASH_ESCAPES");
+
+        private final String label;
+
+        BackslashMode(String label) {
+            this.label = label;
+        }
+
+        String label() {
+            return label;
+        }
+    }
+
+    /**
+     * 本类预言机假定的 sql_mode。
+     *
+     * <p>取默认模式，理由：本仓库的夹具不依赖具体模式（矩阵 15 种形态都不含反斜杠），
+     * 因此选哪个都不改变现有结论；取默认模式是为了让<b>唯一一处可能与真实库不一致的
+     * 假设</b>集中在这一个常量上——将来要按目标库切换，只改这里。</p>
+     */
+    private static BackslashMode oracleMode() {
+        return BackslashMode.ESCAPES;
+    }
+
     /** {@code i} 处是否为引号类字符（单引号串、双引号串、反引号标识符）。 */
     private static boolean isQuoteChar(char c) {
         return c == '\'' || c == '"' || c == '`';
@@ -466,18 +506,24 @@ new Row("分号在行注释里",
      * 后面的 {@code --} 就会被误认成行注释起始。反引号标识符不支持反斜杠转义，
      * 故按引号字符分别处理。</p>
      *
-     * <p><b>已知边界（{@code NO_BACKSLASH_ESCAPES}）</b>：本方法一律把 {@code \}
-     * 当作转义符，即假定 MySQL 处于<b>默认 sql_mode</b>（反斜杠转义开启）。
-     * 若业务库开了 {@code NO_BACKSLASH_ESCAPES}，{@code \} 只是一个普通字符，
-     * 于是 {@code 'a\'} 的真实含义是「字符串 {@code a\} 到此结束」，而本方法会
-     * 越过那个收尾引号继续扫，把字符串的结束位置判错。</p>
+     * <p><b>{@code NO_BACKSLASH_ESCAPES}（issue #37）已显式化</b>：反斜杠是否转义
+     * 由入参 {@link BackslashMode} 决定，<b>不再是本方法的隐式假设</b>。</p>
      *
-     * <p>判错的后果<b>只限本测试的预言机</b>：本方法是「标记是否落在尾部行注释内」
-     * 的纯词法判定器（不经过 Druid），它判错只会让<b>该形态下本测试给出的
-     * 「标记被吞 / 未被吞」结论不可信</b>。MySQL 侧的染色输出是「原串 + 标记」的
-     * 直接拼接，<b>不经过本方法</b>，因此产品的输出不受此边界影响。
-     * 矩阵里的 15 种形态都不含反斜杠，故当前结论不受影响；
-     * 将来若往矩阵里加入含反斜杠的形态，必须先按目标库的 sql_mode 调整本方法。</p>
+     * <p>背景：MySQL 在默认 sql_mode 下 {@code \} 是转义符，在
+     * {@code NO_BACKSLASH_ESCAPES} 下只是普通字符。两种语义对 {@code 'a\'} 的分词
+     * 结果相反——前者是「未闭合的串，{@code \} 转义了收尾引号」，后者是
+     * 「值为 {@code a\} 的串，到此结束」。同一段文本在两种模式下
+     * 「标记是否被行注释吞掉」的答案不同，因此<b>预言机必须知道自己在判哪种模式</b>。</p>
+     *
+     * <p><b>为什么不读连接属性</b>：本方法是纯函数，不该有 IO；更根本的是它判定的是
+     * 「MySQL 服务器会怎么理解这段文本」，而服务器实际的 {@code sql_mode} 是
+     * <b>运行时状态</b>，测试辅助无从得知。所以口径由调用方显式指定
+     * （见 {@link #oracleMode()}），而不是让本方法去猜。</p>
+     *
+     * <p><b>影响面（不要放大）</b>：判错<b>只限本测试的预言机</b>。MySQL 侧的染色输出是
+     * 「原串 + 标记」的直接拼接，<b>不经过本方法</b>，产品输出不受影响。
+     * 矩阵里的 15 种形态都不含反斜杠，故当前结论在<b>两种模式下都成立</b>
+     * （{@code MySqlMarkingGoldenTest#noBackslashShapeMakesMatrixModeInsensitive} 钉住这一点）。</p>
      *
      * <h3>转义规则表（issue #41 要求的权威描述）</h3>
      *
@@ -504,14 +550,17 @@ new Row("分号在行注释里",
      * @param text  待扫描文本
      * @param i     引号起始下标
      * @param quote 引号字符
+     * @param mode  反斜杠语义（默认 sql_mode / {@code NO_BACKSLASH_ESCAPES}）
      * @return 引号段的结束下标（不含）
      */
-    private static int skipQuoted(String text, int i, char quote) {
+    private static int skipQuoted(String text, int i, char quote, BackslashMode mode) {
         int n = text.length();
         int j = i + 1;
         while (j < n) {
             char c = text.charAt(j);
-            if (c == '\\' && quote != '`') {
+            // 反斜杠只有在「该 sql_mode 下它是转义符」且「不是反引号」时才跳过下一字符。
+            // 反引号标识符在两种模式下都没有反斜杠转义（issue #41）。
+            if (c == '\\' && quote != '`' && mode == BackslashMode.ESCAPES) {
                 j += 2;
                 continue;
             }
@@ -965,7 +1014,7 @@ new Row("分号在行注释里",
         // 不是「被转义的反引号」。旧实现若把 \ 当转义，会越过结束反引号、吞掉后续文本。
         String sql = "SELECT `a\\` FROM t";
         int start = sql.indexOf('`');
-        int end = skipQuoted(sql, start, '`');
+        int end = skipQuoted(sql, start, '`', oracleMode());
         assertThat(sql.substring(start, end))
                 .as("反引号段应在第一个未双写的 ` 处结束，不被 \\ 越过")
                 .isEqualTo("`a\\`");
@@ -977,7 +1026,7 @@ new Row("分号在行注释里",
         // `a``b` 是一个标识符 a`b；中间的 `` 不结束段
         String sql = "SELECT `a``b` FROM t";
         int start = sql.indexOf('`');
-        int end = skipQuoted(sql, start, '`');
+        int end = skipQuoted(sql, start, '`', oracleMode());
         assertThat(sql.substring(start, end))
                 .as("双写反引号是转义，不是结束")
                 .isEqualTo("`a``b`");
@@ -989,7 +1038,7 @@ new Row("分号在行注释里",
         // 'a\'b' —— \' 是被转义的引号，段应延续到下一个 '
         String sql = "SELECT 'a\\'b' FROM t";
         int start = sql.indexOf('\'');
-        int end = skipQuoted(sql, start, '\'');
+        int end = skipQuoted(sql, start, '\'', oracleMode());
         assertThat(sql.substring(start, end))
                 .as("单引号内 \\ 是转义，段延续到第二个未转义的 '")
                 .isEqualTo("'a\\'b'");
@@ -999,8 +1048,87 @@ new Row("分号在行注释里",
     @DisplayName("issue #41：未闭合的反引号吞到文本末尾（不越界、不抛异常）")
     void unclosedBacktickSwallowsToEnd() {
         String sql = "SELECT `unclosed";
-        assertThat(skipQuoted(sql, sql.indexOf('`'), '`'))
+        assertThat(skipQuoted(sql, sql.indexOf('`'), '`', oracleMode()))
                 .as("未闭合时返回长度本身，调用方据此停止扫描")
                 .isEqualTo(sql.length());
+    }
+
+    // ------------------------------------------------------------------
+    // issue #37：NO_BACKSLASH_ESCAPES 下的引号段语义
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("issue #37：默认 sql_mode 下 \\' 是转义，引号段越过收尾引号")
+    void defaultModeTreatsBackslashQuoteAsEscaped() {
+        // 'a\' 里 ' 被转义 → 串未闭合 → 一直吞到文本末尾。
+        String sql = "'a\\'";
+        assertThat(skipQuoted(sql, 0, '\'', BackslashMode.ESCAPES))
+                .as("默认模式：\\ 转义了收尾引号，段未闭合，吞到末尾")
+                .isEqualTo(sql.length());
+    }
+
+    @Test
+    @DisplayName("issue #37：NO_BACKSLASH_ESCAPES 下 \\' 不转义，引号段在收尾引号处结束")
+    void noBackslashEscapesModeEndsAtClosingQuote() {
+        // 同一段文本，NO_BACKSLASH_ESCAPES 下 \ 只是普通字符 → 第一个 ' 就结束串。
+        String sql = "'a\\'";
+        // 下标：0=' 1=a 2=\\ 3=' —— 段结束于下标 3 的引号之后，即 4（返回值为「不含」）。
+        assertThat(skipQuoted(sql, 0, '\'', BackslashMode.NO_BACKSLASH_ESCAPES))
+                .as("NO_BACKSLASH_ESCAPES：\\ 不是转义符，段在收尾引号处结束")
+                .isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("issue #37：同一段 SQL 在两种模式下得到相反的行注释判定")
+    void lineCommentVerdictFlipsBetweenModes() {
+        // 整段：'a\' -- x
+        //   默认模式：\' 被转义 → 串未闭合 → -- 在串内 → 标记未被行注释吞掉（false）
+        //   NO_BACKSLASH_ESCAPES：串在 \' 的 ' 处结束 → -- x 是行注释 → 被吞掉（true）
+        //
+        // 这条用例是本 issue 的**核心**：它证明两种模式给出的结论真的相反，
+        // 而不是「换个写法结论恰好一样」。没有它，模式感知就只是形式上的。
+        String sql = "'an escaped quote at end\\' -- marker";
+        int marker = sql.indexOf("marker");
+
+        assertThat(scanForLineComment(sql, marker, BackslashMode.ESCAPES))
+                .as("默认模式：-- 落在未闭合的字符串内，不是行注释")
+                .isFalse();
+        assertThat(scanForLineComment(sql, marker, BackslashMode.NO_BACKSLASH_ESCAPES))
+                .as("NO_BACKSLASH_ESCAPES：字符串在 \\' 的引号处结束，-- x 是行注释")
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("issue #37：现有全部语料在两种模式下结论相同（模式不敏感）")
+    void existingCorpusIsModeInsensitive() {
+        // 当且仅当语料里不含「字符串中的反斜杠」时，两种模式才等价。
+        // 这是本 issue 被降级为「只影响预言机、当前无假红」的**依据**，
+        // 而不是一句断言：一旦有人往任何一张表里加含反斜杠的形态，
+        // 这里会先红，提示必须为该形态显式指定预言机模式。
+        List<Row> all = new ArrayList<Row>();
+        all.addAll(matrix());
+        all.addAll(issue40GapCases());
+        all.addAll(trailingDecorationCases());
+        all.addAll(combinedOrMultilineCases());
+        all.addAll(semicolonInsideLiteralOrCommentCases());
+
+        int checked = 0;
+        for (Row row : all) {
+            // 与被测路径一致：先做 MySQL 染色，再取标记所在的最后一行。
+            String marked = mysqlMarking().apply(row.sql, DAO, DbType.mysql);
+            String lastLine = marked.substring(marked.lastIndexOf('\n') + 1);
+            int marker = lastLine.indexOf(MARK);
+            if (marker < 0) {
+                continue;
+            }
+            checked++;
+            assertThat(scanForLineComment(lastLine, marker, BackslashMode.NO_BACKSLASH_ESCAPES))
+                    .as("形态「%s」在 NO_BACKSLASH_ESCAPES 下的判定必须与原口径一致，"
+                            + "否则该形态的结论依赖 sql_mode，必须在矩阵里显式标注", row.shape)
+                    .isEqualTo(row.swallowedByLineComment);
+        }
+        assertThat(checked)
+                .as("必须真的比过若干条——0 条说明语料取错，这个守卫会静默空跑")
+                .isPositive();
     }
 }
