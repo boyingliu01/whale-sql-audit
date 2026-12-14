@@ -7,6 +7,14 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试：#76 连带——三计数合并行的数值纳入可漂移判定
+
+- `Failed+Dropped+RateLimited=N` 这行在 #76 之后**恒定输出**（原先按 N>0 条件输出，
+  会让整行出现或消失）。既然恒在，它的**数值**就必须视为可漂移——它派生自按秒计的限流。
+- 新增 `FAILED_SUM_LINE` 归一化，**只放过数值**：
+  实测「0 vs 2 等价、标签改变仍判差异、其他行完全不同仍判差异」。
+
+
 ### 门禁：建立 `.layer-baseline.json`（229 条 Gate 6 误报）+ #61 末尾换行
 
 **Gate 6 baseline**：xp-gate v0.41.139 的 Java import 支持在本仓产生 229 条误报，

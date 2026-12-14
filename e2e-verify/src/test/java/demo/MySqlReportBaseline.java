@@ -153,6 +153,16 @@ final class MySqlReportBaseline {
                     + "|RateLimited|UnsupportedDialect|SqlUnavailable)\\s+(\\d+)\\s*$");
 
     /**
+     * 「三计数合并行」：{@code Failed+Dropped+RateLimited=N}。
+     *
+     * <p>这一行是 issue #76 之后**恒定输出**的（原先按 N>0 条件输出，会让整行出现或消失，
+     * 而运行对运行比对只能屏蔽行内数值、盖不住整行有无）。既然它恒在，就必须让它的
+     * **数值**也被视为可漂移——它派生自按秒计的限流，负载相关。</p>
+     */
+    private static final Pattern FAILED_SUM_LINE = Pattern.compile(
+            "^\\s*\\[注意\\]\\s+\\S+\\s+Failed\\+Dropped\\+RateLimited=(\\d+).*$");
+
+    /**
      * 采样线程调度相关的计数。
      *
      * <p>这几个值的取值时刻是「采样线程处理请求时」，而阈值判定读的是<b>当时</b>的
@@ -391,6 +401,12 @@ final class MySqlReportBaseline {
         if (em.matches() && am.matches()) {
             return em.group(1).equals(am.group(1))
                     && TIMING_DEPENDENT_COUNTERS.contains(em.group(1));
+        }
+        // 三计数合并行：数值可漂，但**行的存在与标签**必须一致
+        Matcher efm = FAILED_SUM_LINE.matcher(expected);
+        Matcher afm = FAILED_SUM_LINE.matcher(actual);
+        if (efm.matches() && afm.matches()) {
+            return true;
         }
         return expected.contains(FUNNEL_INLINE_ANCHOR)
                 && actual.contains(FUNNEL_INLINE_ANCHOR)
