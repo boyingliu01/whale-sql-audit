@@ -108,6 +108,12 @@ final class JmxReport {
             print("      Sampled=通过限流、真正下发给采集器的请求数；Succeeded=采集成功的请求数。");
             print("      Submitted 与 Eligible 不可相减——两者之间是指纹阈值过滤与尚未处理的在途请求；");
             print("      Eligible 与 Sampled 之间是限流；缓存命中记在 CacheHits，且不会执行 EXPLAIN。）");
+            // issue #19 L-10：这些计数是**进程级累计值**，不是本场景的增量。
+            // 多场景连跑时，读者会把"到目前为止一共"读成"这个场景发生了"——
+            // 那会让一次 0 命中的场景看起来有命中，或反之。
+            print("    （注意：以下计数为 JVM 启动以来的累计值，不是本场景增量。");
+            print("      同一进程内连跑多个场景时，后面的场景会包含前面场景的计数——");
+            print("      要比较场景之间，请用独立 JVM 分别运行，或自行记录两次快照的差值。）");
             for (ObjectName n : names) {
                 print("    " + n.getKeyPropertyListString());
                 dumpAttributes(srv, n);
