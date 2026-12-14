@@ -7,6 +7,24 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 测试：#37 测试辅助的引号转义判定显式化 `NO_BACKSLASH_ESCAPES`
+
+issue #37 指出 `MySqlMarkingGoldenTest.skipQuoted` 无条件把 `\` 当转义符，
+而 MySQL 在 `NO_BACKSLASH_ESCAPES` 下 `\` 只是普通字符，两种语义对 `'a\'` 的分词相反。
+issue 判断「做成模式感知会让纯函数辅助变成有状态」，并建议**把口径显式化**。
+
+按建议落地，没有引入状态：
+
+- `skipQuoted` / `scanForLineComment` 增加 `BackslashMode` 入参
+  （`ESCAPES` / `NO_BACKSLASH_ESCAPES`），**不读连接属性**——辅助仍是纯函数、无 IO；
+- 类内新增 `oracleMode()`，把「本类假定哪种 sql_mode」收敛成**唯一一处**可切换的假设；
+- 新增 4 例：默认模式 `\'` 转义、`NO_BACKSLASH_ESCAPES` 不转义、
+  **同一段 SQL 在两种模式下行注释判定相反**（本 issue 的核心），
+  以及「现有全部语料在两种模式下结论相同」的守卫——这是「当前无假红」的**依据**，
+  不是一句断言。将来有人往矩阵加含反斜杠的形态，该守卫会先红。
+
+变异验证：把 `mode` 判定退回旧行为，`lineCommentVerdictFlipsBetweenModes` 立即红。
+
 ### 自动化：#36 PG 跨大版本字节数口径从「文档命令」升级为 CI 机器强制
 
 issue #36 指出：跨 PG 大版本（13/14/15/16）的字节数一致性核对**只有文档写明的命令**，
