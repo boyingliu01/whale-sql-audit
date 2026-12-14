@@ -1,0 +1,6 @@
+--- sweep 2026-12-13T23:47:56Z ---
+jar_sha256=eabf9d4b0e01e0de250410d856494d334d4af6fbca3ad182cc2891097f46fd51
+java=openjdk version "21.0.13.1" 2026-11-17 LTS
+kernel=6.18.58.1-microsoft-standard-WSL2  nproc=8
+rounds=3 threads=1 8 32 64 128 duration=30 warmup=10 seed=20261214
+mysql_port=13306 pg_port=15432 rows=10000
