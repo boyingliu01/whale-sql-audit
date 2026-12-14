@@ -7,6 +7,21 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 验证：#55 并发扫描复测脚本（多轮 + A/A 噪声带）
+
+Phase C 的并发结论是 `PARTIAL`，但原因不是数据不好——是**单轮**数据无法回答
+「分层增量是否大于噪声」。本批补齐方法论：
+
+- `run-sweep.sh`：3 轮 × 2 库 × 2 模式 × 5 档（1/8/32/64/128），每轮独立 JVM。
+- `analyze-concurrency.py`：轮次**从磁盘发现**（半途失败的批次不被当成完整批次）；
+  每个 L2/baseline 比值必带 `aaNoisePct` 与 `withinNoise`——
+  只报比值不报噪声，读者无法判断「0.95 是审计拖慢 5% 还是本来就波动 5%」。
+- `analyze-concurrency_test.py`：5 例守住可复算性与口径。
+
+**如实说明**：WSL2 不是 issue 要求的「非 WSL2 共享核」目标环境。
+本批结论写作 `PARTIAL (Linux confirmed, target-cluster pending)`，不声称关闭 R03。
+
+
 ### 验证：#54 止血四项演练（NFR-09·R11）实测通过
 
 新增 `KillSwitchDrillTest`，把四项预算从「文档承诺」变成「实测数据」：

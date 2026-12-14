@@ -1,0 +1,585 @@
+{
+  "acceptance": {
+    "failed": 0,
+    "failures": [],
+    "passed": 60,
+    "total": 60
+  },
+  "conclusion": {
+    "allAcceptancePassed": true,
+    "anyRatioOutsideNoise": false
+  },
+  "environment": {
+    "commit": "eac10ff1f309381b2af65133b1f6a55feaf6ab9b",
+    "dbVersions": [
+      "8.4.13",
+      "PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit"
+    ],
+    "druid": "1.2.28",
+    "gitDirty": true,
+    "jdk": "21.0.13.1",
+    "os": "Linux 6.18.58.1-microsoft-standard-WSL2 amd64",
+    "processors": 8
+  },
+  "generatedAt": "2026-12-14T00:31:01Z",
+  "issue": 55,
+  "roundCount": 3,
+  "rounds": [
+    1,
+    2,
+    3
+  ],
+  "scope": "WSL2 Linux（非共享核的目标环境近似）",
+  "throughputCurves": {
+    "mysql": [
+      {
+        "aaNoisePct": 80.49,
+        "baseline": {
+          "max": 282.458,
+          "mean": 253.458,
+          "min": 218.617,
+          "spreadPct": 25.19,
+          "values": [
+            218.617,
+            259.299,
+            282.458
+          ]
+        },
+        "l2": {
+          "max": 407.811,
+          "mean": 274.75166666666667,
+          "min": 186.656,
+          "spreadPct": 80.49,
+          "values": [
+            186.656,
+            229.788,
+            407.811
+          ]
+        },
+        "l2OverBaseline": 1.084,
+        "threads": 1,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 30.39,
+        "baseline": {
+          "max": 1455.32,
+          "mean": 1382.7906666666668,
+          "min": 1246.402,
+          "spreadPct": 15.11,
+          "values": [
+            1246.402,
+            1446.65,
+            1455.32
+          ]
+        },
+        "l2": {
+          "max": 1748.912,
+          "mean": 1476.808,
+          "min": 1300.083,
+          "spreadPct": 30.39,
+          "values": [
+            1300.083,
+            1381.429,
+            1748.912
+          ]
+        },
+        "l2OverBaseline": 1.068,
+        "threads": 8,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 63.35,
+        "baseline": {
+          "max": 4828.441,
+          "mean": 3989.39,
+          "min": 2930.317,
+          "spreadPct": 47.58,
+          "values": [
+            2930.317,
+            4209.412,
+            4828.441
+          ]
+        },
+        "l2": {
+          "max": 5900.424,
+          "mean": 4234.473666666667,
+          "min": 3217.901,
+          "spreadPct": 63.35,
+          "values": [
+            3217.901,
+            3585.096,
+            5900.424
+          ]
+        },
+        "l2OverBaseline": 1.0614,
+        "threads": 32,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 60.44,
+        "baseline": {
+          "max": 8418.835,
+          "mean": 6608.317666666667,
+          "min": 4872.081,
+          "spreadPct": 53.67,
+          "values": [
+            4872.081,
+            8418.835,
+            6534.037
+          ]
+        },
+        "l2": {
+          "max": 10062.421,
+          "mean": 7188.124,
+          "min": 5717.802,
+          "spreadPct": 60.44,
+          "values": [
+            5784.149,
+            5717.802,
+            10062.421
+          ]
+        },
+        "l2OverBaseline": 1.0877,
+        "threads": 64,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 51.17,
+        "baseline": {
+          "max": 10045.277,
+          "mean": 7963.497333333333,
+          "min": 5970.683,
+          "spreadPct": 51.17,
+          "values": [
+            5970.683,
+            7874.532,
+            10045.277
+          ]
+        },
+        "l2": {
+          "max": 10298.472,
+          "mean": 8402.949999999999,
+          "min": 6837.153,
+          "spreadPct": 41.19,
+          "values": [
+            6837.153,
+            8073.225,
+            10298.472
+          ]
+        },
+        "l2OverBaseline": 1.0552,
+        "threads": 128,
+        "withinNoise": true
+      }
+    ],
+    "postgresql": [
+      {
+        "aaNoisePct": 53.5,
+        "baseline": {
+          "max": 442.299,
+          "mean": 385.1383333333333,
+          "min": 318.099,
+          "spreadPct": 32.25,
+          "values": [
+            318.099,
+            395.017,
+            442.299
+          ]
+        },
+        "l2": {
+          "max": 443.889,
+          "mean": 335.7676666666667,
+          "min": 264.256,
+          "spreadPct": 53.5,
+          "values": [
+            264.256,
+            443.889,
+            299.158
+          ]
+        },
+        "l2OverBaseline": 0.8718,
+        "threads": 1,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 84.67,
+        "baseline": {
+          "max": 4104.803,
+          "mean": 2631.299,
+          "min": 1876.878,
+          "spreadPct": 84.67,
+          "values": [
+            1912.216,
+            4104.803,
+            1876.878
+          ]
+        },
+        "l2": {
+          "max": 2852.98,
+          "mean": 2446.4243333333334,
+          "min": 2033.214,
+          "spreadPct": 33.51,
+          "values": [
+            2033.214,
+            2453.079,
+            2852.98
+          ]
+        },
+        "l2OverBaseline": 0.9297,
+        "threads": 8,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 10.13,
+        "baseline": {
+          "max": 4210.498,
+          "mean": 4054.3143333333333,
+          "min": 3903.301,
+          "spreadPct": 7.58,
+          "values": [
+            3903.301,
+            4210.498,
+            4049.144
+          ]
+        },
+        "l2": {
+          "max": 4014.811,
+          "mean": 3829.6403333333333,
+          "min": 3626.807,
+          "spreadPct": 10.13,
+          "values": [
+            4014.811,
+            3847.303,
+            3626.807
+          ]
+        },
+        "l2OverBaseline": 0.9446,
+        "threads": 32,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 9.54,
+        "baseline": {
+          "max": 4557.665,
+          "mean": 4384.5543333333335,
+          "min": 4227.567,
+          "spreadPct": 7.53,
+          "values": [
+            4227.567,
+            4557.665,
+            4368.431
+          ]
+        },
+        "l2": {
+          "max": 4352.952,
+          "mean": 4198.731333333333,
+          "min": 3952.223,
+          "spreadPct": 9.54,
+          "values": [
+            4291.019,
+            4352.952,
+            3952.223
+          ]
+        },
+        "l2OverBaseline": 0.9576,
+        "threads": 64,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 8.55,
+        "baseline": {
+          "max": 4375.373,
+          "mean": 4298.934,
+          "min": 4255.473,
+          "spreadPct": 2.79,
+          "values": [
+            4255.473,
+            4375.373,
+            4265.956
+          ]
+        },
+        "l2": {
+          "max": 4349.961,
+          "mean": 4214.826,
+          "min": 3989.399,
+          "spreadPct": 8.55,
+          "values": [
+            4349.961,
+            4305.118,
+            3989.399
+          ]
+        },
+        "l2OverBaseline": 0.9804,
+        "threads": 128,
+        "withinNoise": true
+      }
+    ]
+  },
+  "throughputCurvesExcludingFirstRound": {
+    "mysql": [
+      {
+        "aaNoisePct": 55.84,
+        "baseline": {
+          "max": 282.458,
+          "mean": 270.87850000000003,
+          "min": 259.299,
+          "spreadPct": 8.55,
+          "values": [
+            259.299,
+            282.458
+          ]
+        },
+        "l2": {
+          "max": 407.811,
+          "mean": 318.79949999999997,
+          "min": 229.788,
+          "spreadPct": 55.84,
+          "values": [
+            229.788,
+            407.811
+          ]
+        },
+        "l2OverBaseline": 1.1769,
+        "threads": 1,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 23.48,
+        "baseline": {
+          "max": 1455.32,
+          "mean": 1450.9850000000001,
+          "min": 1446.65,
+          "spreadPct": 0.6,
+          "values": [
+            1446.65,
+            1455.32
+          ]
+        },
+        "l2": {
+          "max": 1748.912,
+          "mean": 1565.1705000000002,
+          "min": 1381.429,
+          "spreadPct": 23.48,
+          "values": [
+            1381.429,
+            1748.912
+          ]
+        },
+        "l2OverBaseline": 1.0787,
+        "threads": 8,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 48.82,
+        "baseline": {
+          "max": 4828.441,
+          "mean": 4518.9265,
+          "min": 4209.412,
+          "spreadPct": 13.7,
+          "values": [
+            4209.412,
+            4828.441
+          ]
+        },
+        "l2": {
+          "max": 5900.424,
+          "mean": 4742.76,
+          "min": 3585.096,
+          "spreadPct": 48.82,
+          "values": [
+            3585.096,
+            5900.424
+          ]
+        },
+        "l2OverBaseline": 1.0495,
+        "threads": 32,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 55.06,
+        "baseline": {
+          "max": 8418.835,
+          "mean": 7476.436,
+          "min": 6534.037,
+          "spreadPct": 25.21,
+          "values": [
+            8418.835,
+            6534.037
+          ]
+        },
+        "l2": {
+          "max": 10062.421,
+          "mean": 7890.1115,
+          "min": 5717.802,
+          "spreadPct": 55.06,
+          "values": [
+            5717.802,
+            10062.421
+          ]
+        },
+        "l2OverBaseline": 1.0553,
+        "threads": 64,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 24.23,
+        "baseline": {
+          "max": 10045.277,
+          "mean": 8959.9045,
+          "min": 7874.532,
+          "spreadPct": 24.23,
+          "values": [
+            7874.532,
+            10045.277
+          ]
+        },
+        "l2": {
+          "max": 10298.472,
+          "mean": 9185.8485,
+          "min": 8073.225,
+          "spreadPct": 24.22,
+          "values": [
+            8073.225,
+            10298.472
+          ]
+        },
+        "l2OverBaseline": 1.0252,
+        "threads": 128,
+        "withinNoise": true
+      }
+    ],
+    "postgresql": [
+      {
+        "aaNoisePct": 38.96,
+        "baseline": {
+          "max": 442.299,
+          "mean": 418.658,
+          "min": 395.017,
+          "spreadPct": 11.29,
+          "values": [
+            395.017,
+            442.299
+          ]
+        },
+        "l2": {
+          "max": 443.889,
+          "mean": 371.5235,
+          "min": 299.158,
+          "spreadPct": 38.96,
+          "values": [
+            443.889,
+            299.158
+          ]
+        },
+        "l2OverBaseline": 0.8874,
+        "threads": 1,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 74.49,
+        "baseline": {
+          "max": 4104.803,
+          "mean": 2990.8405,
+          "min": 1876.878,
+          "spreadPct": 74.49,
+          "values": [
+            4104.803,
+            1876.878
+          ]
+        },
+        "l2": {
+          "max": 2852.98,
+          "mean": 2653.0295,
+          "min": 2453.079,
+          "spreadPct": 15.07,
+          "values": [
+            2453.079,
+            2852.98
+          ]
+        },
+        "l2OverBaseline": 0.8871,
+        "threads": 8,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 5.9,
+        "baseline": {
+          "max": 4210.498,
+          "mean": 4129.821,
+          "min": 4049.144,
+          "spreadPct": 3.91,
+          "values": [
+            4210.498,
+            4049.144
+          ]
+        },
+        "l2": {
+          "max": 3847.303,
+          "mean": 3737.055,
+          "min": 3626.807,
+          "spreadPct": 5.9,
+          "values": [
+            3847.303,
+            3626.807
+          ]
+        },
+        "l2OverBaseline": 0.9049,
+        "threads": 32,
+        "withinNoise": false
+      },
+      {
+        "aaNoisePct": 9.65,
+        "baseline": {
+          "max": 4557.665,
+          "mean": 4463.048,
+          "min": 4368.431,
+          "spreadPct": 4.24,
+          "values": [
+            4557.665,
+            4368.431
+          ]
+        },
+        "l2": {
+          "max": 4352.952,
+          "mean": 4152.5875,
+          "min": 3952.223,
+          "spreadPct": 9.65,
+          "values": [
+            4352.952,
+            3952.223
+          ]
+        },
+        "l2OverBaseline": 0.9304,
+        "threads": 64,
+        "withinNoise": true
+      },
+      {
+        "aaNoisePct": 7.61,
+        "baseline": {
+          "max": 4375.373,
+          "mean": 4320.6645,
+          "min": 4265.956,
+          "spreadPct": 2.53,
+          "values": [
+            4375.373,
+            4265.956
+          ]
+        },
+        "l2": {
+          "max": 4305.118,
+          "mean": 4147.2585,
+          "min": 3989.399,
+          "spreadPct": 7.61,
+          "values": [
+            4305.118,
+            3989.399
+          ]
+        },
+        "l2OverBaseline": 0.9599,
+        "threads": 128,
+        "withinNoise": true
+      }
+    ]
+  }
+}
