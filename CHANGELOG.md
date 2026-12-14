@@ -7,6 +7,22 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 验证：#56 判据 4（Druid 低版本量化）——**测量作废，如实记录**
+
+搭建了可用的对比方法（同一份 bench jar，classpath 只换 druid jar，3 轮 × 2 版本），
+但**本次数据不能用于决策**：
+
+- 采集时 `load average: 17.65`（8 核），负载来自**另一个项目的 pytest 进程**（`fault-review`）；
+- 两版本 µs/op 区间完全重叠，甚至出现倒挂（1.2.28 的 r2 = 422µs 比 1.2.25 的 r2 = 338µs 还慢）；
+- 3 轮去掉首轮只剩 2 个样本，不足以算极差。
+
+结论：**1.2.25 vs 1.2.28 的差距在本环境下不可测量**，`DruidVersionGuard` 维持仅告警。
+按 AGENTS.md「宁可得出『不可测量』，也不要给出自信的错误方向」。
+
+脚本与无效数据归档在 `docs/nfr/data/druid-version-2026-12-14/`，
+README 写明了重测的前置条件（空闲机器 + ABBA + ≥5 轮）。
+
+
 ### 测试：#76 连带——三计数合并行的数值纳入可漂移判定
 
 - `Failed+Dropped+RateLimited=N` 这行在 #76 之后**恒定输出**（原先按 N>0 条件输出，
