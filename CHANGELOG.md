@@ -7,6 +7,21 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 文档：交接文档 `docs/交接-2026-12-14.md`
+
+（见下）
+
+### 文档：CONTEXT.md 记录「门禁绿 ≠ 验过」
+
+2026-12-14 发现：JDK/Maven 只在交互 shell 的 PATH 上，git 钩子与 DSH 的 `bash -c`
+都是非登录 shell，门禁因此报 `mvn: command not found`，并把 Gate 1/5/9/13
+**静默降级为 WARN/SKIP**——每行都在说「没验」，整份报告读起来却只是「有点警告」。
+
+已在 `CONTEXT.md`「复核命令」一节写明：判据是看门禁有没有报
+`command not found` / `NOT verified` / `no usable toolchain`，
+而不是看最终有没有红；并补上 `WHALEAUDIT_GATE_ENV` 是复核命令的必需项。
+与 AGENTS.md 的「jscpd 扫了 0 个文件仍打印 Found 0 clones」同属一类缺陷。
+
 ### 测试：#37 测试辅助的引号转义判定显式化 `NO_BACKSLASH_ESCAPES`
 
 issue #37 指出 `MySqlMarkingGoldenTest.skipQuoted` 无条件把 `\` 当转义符，
