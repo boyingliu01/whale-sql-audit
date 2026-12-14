@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -182,11 +183,99 @@ class MySqlReportBaselineTest { // NOPMD UseUtilityClass JUnit 测试类须可�
         assertThat(summaryCount)
                 .as("汇总的规则条数必须等于正文观测到的条数")
                 .isEqualTo(observedCount);
-        assertThat(listedIds)
-                .as("报告列出的规则 ID 必须等于独立字面量 %s；demo 的期望集合被改动而这里没改，"
-                        + "说明 MySQL 规则集合变了，这条会先红",
-                        Arrays.toString(EXPECTED_MYSQL_RULE_IDS))
+        // issue #27：失败消息要能区分两种成因，否则排障者还得再读一遍 diff。
+        //
+        //   1. 合法变更未同步——人改了 demo 的 MYSQL_EXPECTED_RULES，忘了改这里的锚点；
+        //   2. 意外漂移——demo 里某条规则悄悄失效了，报告少列了一条。
+        //
+        // 判据：把「报告实际列出的」与「锚点期望的」做差集——
+        // 报告少了的，是规则失效（方向：查规则）；报告多出来的，是集合扩张（方向：查锚点）。
+        List<String> missing = new ArrayList<String>(Arrays.asList(EXPECTED_MYSQL_RULE_IDS));
+        missing.removeAll(listedIds);
+        List<String> unexpected = new ArrayList<String>(listedIds);
+        unexpected.removeAll(Arrays.asList(EXPECTED_MYSQL_RULE_IDS));
+
+        // listedIds 在循环里被重新赋值，不是 effectively final，不能直接进 lambda——
+        // 取一份副本给它。
+        final List<String> actualIds = listedIds;
+        assertThat(actualIds)
+                .as(() -> diagnoseRuleSetDrift(missing, unexpected, actualIds))
                 .containsExactlyInAnyOrder(EXPECTED_MYSQL_RULE_IDS);
+    }
+
+
+    @Test
+    @DisplayName("★ 诊断区分「报告少了规则」（指向规则失效）与「报告多了规则」（指向集合扩张）")
+    void diagnosisDistinguishesMissingFromUnexpected() {
+        // issue #27 要求补的第二侧：「锚点改、demo 不改」时断言应红，
+        // 且失败消息要能指出该往哪个方向查。
+        List<String> expected = Arrays.asList("WH001", "WH002", "WH003");
+        List<String> missingCase = Arrays.asList("WH001", "WH002");
+        List<String> extraCase = Arrays.asList("WH001", "WH002", "WH003", "WH010");
+
+        List<String> missing = new ArrayList<String>(expected);
+        missing.removeAll(missingCase);
+        List<String> unexpected = new ArrayList<String>(missingCase);
+        unexpected.removeAll(expected);
+
+        String msgMissing = diagnoseRuleSetDrift(missing, unexpected, missingCase);
+        assertThat(msgMissing)
+                .as("报告少了 WH003 时，消息应指向「规则没有产出」，并给出缺的是哪条")
+                .contains("报告少了").contains("WH003").contains("规则是否失效")
+                .doesNotContain("报告多了");
+
+        List<String> missing2 = new ArrayList<String>(expected);
+        missing2.removeAll(extraCase);
+        List<String> unexpected2 = new ArrayList<String>(extraCase);
+        unexpected2.removeAll(expected);
+
+        String msgExtra = diagnoseRuleSetDrift(missing2, unexpected2, extraCase);
+        assertThat(msgExtra)
+                .as("报告多了 WH010 时，消息应指向「集合扩张」，并给出多的是哪条")
+                .contains("报告多了").contains("WH010").contains("集合扩张")
+                .doesNotContain("报告少了");
+    }
+
+    @Test
+    @DisplayName("★ 诊断消息同时给出锚点与报告两侧的实际取值")
+    void diagnosisShowsBothSides() {
+        List<String> listed = Arrays.asList("WH001", "WH009");
+        List<String> expected = Arrays.asList(EXPECTED_MYSQL_RULE_IDS);
+        List<String> missing = new ArrayList<String>(expected);
+        missing.removeAll(listed);
+        List<String> unexpected = new ArrayList<String>(listed);
+        unexpected.removeAll(expected);
+
+        String msg = diagnoseRuleSetDrift(missing, unexpected, listed);
+        assertThat(msg)
+                .as("排障者不该为了知道「锚点是什么」再打开一次文件")
+                .contains("锚点期望").contains("报告实际")
+                .contains("WH001");
+    }
+
+    /**
+     * 把「规则集合对不上」拆成两种可执行的方向（issue #27）。
+     *
+     * <p>两条不同路径产生同一个空断言，是本文件反复出现的问题形态；
+     * 消息里直接给出「少了哪几条 / 多了哪几条」以及各自该去查什么，
+     * 排障者不必再读一遍 diff 才能判断是哪种。</p>
+     */
+    private static String diagnoseRuleSetDrift(List<String> missing, List<String> unexpected,
+            List<String> listedIds) {
+        StringBuilder sb = new StringBuilder("报告列出的规则 ID 与独立字面量锚点不一致。\n");
+        sb.append("  锚点期望: ").append(Arrays.toString(EXPECTED_MYSQL_RULE_IDS)).append('\n');
+        sb.append("  报告实际: ").append(listedIds).append('\n');
+        if (!missing.isEmpty()) {
+            sb.append("  报告少了: ").append(missing)
+                    .append("\n    → 方向一：这些规则本轮没有产出。先查规则是否失效/被关闭；\n")
+                    .append("      确认是预期内的移除，再同步更新本锚点与 demo 的 MYSQL_EXPECTED_RULES。\n");
+        }
+        if (!unexpected.isEmpty()) {
+            sb.append("  报告多了: ").append(unexpected)
+                    .append("\n    → 方向二：规则集合扩张了。若确有新增规则，\n")
+                    .append("      请同步更新本锚点与 demo 的 MYSQL_EXPECTED_RULES。\n");
+        }
+        return sb.toString();
     }
 
     /**
