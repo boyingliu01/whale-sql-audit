@@ -22,7 +22,8 @@ All notable changes to whaleAudit will be documented in this file.
 已反馈上游 #943。baseline **不掩盖新问题**——实测注入 `sql -> rules` 立刻 BLOCKED（229→230）。
 上游修复后删除该文件并复跑。
 
-**#61**：32 个 `.java` 文件补末尾换行（纯换行，无语义变化）。
+**#61**：33 个 `.java` 文件补末尾换行（纯换行，无语义变化）。其中 gate 目录下
+1 个单独提交——GuardInvariantsTest 要求该目录相对 HEAD 零改动，提交后自愈。
 
 
 ### 验证：#55 并发扫描复测脚本（多轮 + A/A 噪声带）
