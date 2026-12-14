@@ -7,6 +7,24 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 门禁：建立 `.layer-baseline.json`（229 条 Gate 6 误报）+ #61 末尾换行
+
+**Gate 6 baseline**：xp-gate v0.41.139 的 Java import 支持在本仓产生 229 条误报，
+构成已实测分类：
+
+| 来源 | 条数 |
+|---|---|
+| `whaleaudit-core/src/test/java/**`（测试代码不受业务分层约束） | 196 |
+| 未归层模块（bench / demo / e2e / docs） | 32 |
+| 同层自引用 `cache -> cache`（一层多 paths 索引不同） | 1 |
+| **`whaleaudit-core/src/main/java` 真实跨层违规** | **0** |
+
+已反馈上游 #943。baseline **不掩盖新问题**——实测注入 `sql -> rules` 立刻 BLOCKED（229→230）。
+上游修复后删除该文件并复跑。
+
+**#61**：32 个 `.java` 文件补末尾换行（纯换行，无语义变化）。
+
+
 ### 验证：#55 并发扫描复测脚本（多轮 + A/A 噪声带）
 
 Phase C 的并发结论是 `PARTIAL`，但原因不是数据不好——是**单轮**数据无法回答
