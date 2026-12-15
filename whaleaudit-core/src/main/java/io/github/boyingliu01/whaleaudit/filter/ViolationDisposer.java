@@ -111,82 +111,31 @@ final class ViolationDisposer {
     /**
      * 构造处置器。
      *
-     * <p><b>为什么按调用时取值而不是被 Filter 长期持有</b>：这三个协作者
-     * （治理控制器 / 佐证器 / 计划指标）都会在 {@code reload()} 与 {@code destroy()}
+     * <p><b>为什么按调用时取值而不是被 Filter 长期持有</b>：处置器的协作者
+     * （治理控制器 / 佐证器 / 计划指标等）都会在 {@code reload()} 与 {@code destroy()}
      * 中被重新赋值或置空。若处置器在 init 时一次捕获，就会持有已被回收的旧对象 ——
      * 典型症状是热加载后降级仍走旧佐证、或 destroy 后仍向已注销的 MBean 计数。
      * 每次处置时新建一个轻量对象（无锁、无分配压力：每条 SQL 一次）反而让
      * 「处置看到的一定是当前装配」成为结构保证。</p>
      *
-     * @param reporter             违规上报器，不可为 null
-     * @param metrics              审计指标，可为 null（未装配则跳过全部计数）
-     * @param governanceController 治理控制器，可为 null（回退违规自带级别）
-     * @param corroborator         WH006 计划佐证器，可为 null（不降级）
-     * @param planMetrics          计划采集指标，可为 null（跳过降级计数）
-     * @param attributionResolver  归因解析器，可为 null（不归因）
-     */
-    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
-                      GovernanceController governanceController,
-                      PlanCorroborator corroborator, PlanMetrics planMetrics,
-                      AttributionResolver attributionResolver) {
-        this(reporter, metrics, governanceController, corroborator, planMetrics,
-                null, PlanEvidenceQuery.none(), attributionResolver);
-    }
-
-    /**
-     * 全参构造：额外注入 WH009 判定器与证据查询（生产路径）。时钟默认 {@link Clock#systemUTC()}。
+     * <p><b>为什么只收一个参数（issue #68）</b>：构造器参数曾由 6 → 8 → 9 → 10 递增，
+     * 触达 PMD {@code ParameterNumberCheck} 的 {@code max=10} 上界——下一个处置参数就会破门，
+     * 而那只是时间问题。协作者统一由 {@link DisposalContext} 承载后，本构造器<b>不再随
+     * 处置能力增长而变宽</b>：新增一个可选协作者只改 {@code DisposalContext}，不动这里。</p>
      *
-     * @param planRuleEvaluator  WH009 判定器，可为 null（不产出 WH009）
-     * @param planEvidenceQuery  计划证据只读查询，可为 null（等价无证据）
+     * @param context 装配期协作者集合，不可为 null
      */
-    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
-                      GovernanceController governanceController,
-                      PlanCorroborator corroborator, PlanMetrics planMetrics,
-                      PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
-                      AttributionResolver attributionResolver) {
-        this(reporter, metrics, governanceController, corroborator, planMetrics,
-                planRuleEvaluator, planEvidenceQuery, attributionResolver, Clock.systemUTC());
-    }
-
-    /**
-     * 注入时钟的全参构造（测试用固定 Clock 锁定到期边界，设计 §3.7 / AC-004-04/07）。
-     * appName 守卫默认 {@link ExemptionAppNameGuard#shared()}（per-JVM 一次性 WARN）。
-     *
-     * @param clock 到期判定时钟，不可为 null（生产路径传 {@link Clock#systemUTC()}）
-     */
-    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
-                      GovernanceController governanceController,
-                      PlanCorroborator corroborator, PlanMetrics planMetrics,
-                      PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
-                      AttributionResolver attributionResolver, Clock clock) {
-        this(reporter, metrics, governanceController, corroborator, planMetrics,
-                planRuleEvaluator, planEvidenceQuery, attributionResolver, clock,
-                ExemptionAppNameGuard.shared());
-    }
-
-    /**
-     * 注入时钟 + appName 守卫的全参构造（测试用独立守卫确定性验证缺失分支接线，设计 §3.8）。
-     *
-     * @param clock        到期判定时钟，不可为 null（生产路径传 {@link Clock#systemUTC()}）
-     * @param appNameGuard appName 缺失守卫；null 回退 {@link ExemptionAppNameGuard#shared()}
-     *                     （生产恒用共享单例保证进程内至多一次 WARN，测试 new 独立实例避免闩锁污染）
-     */
-    ViolationDisposer(ViolationReporter reporter, AuditMetrics metrics,
-                      GovernanceController governanceController,
-                      PlanCorroborator corroborator, PlanMetrics planMetrics,
-                      PlanRuleEvaluator planRuleEvaluator, PlanEvidenceQuery planEvidenceQuery,
-                      AttributionResolver attributionResolver, Clock clock,
-                      ExemptionAppNameGuard appNameGuard) {
-        this.reporter = reporter;
-        this.metrics = metrics;
-        this.governanceController = governanceController;
-        this.corroborator = corroborator;
-        this.planMetrics = planMetrics;
-        this.planRuleEvaluator = planRuleEvaluator;
-        this.planEvidenceQuery = planEvidenceQuery == null ? PlanEvidenceQuery.none() : planEvidenceQuery;
-        this.attributionResolver = attributionResolver;
-        this.clock = clock;
-        this.appNameGuard = appNameGuard == null ? ExemptionAppNameGuard.shared() : appNameGuard;
+    ViolationDisposer(DisposalContext context) {
+        this.reporter = context.reporter();
+        this.metrics = context.metrics();
+        this.governanceController = context.governanceController();
+        this.corroborator = context.corroborator();
+        this.planMetrics = context.planMetrics();
+        this.planRuleEvaluator = context.planRuleEvaluator();
+        this.planEvidenceQuery = context.planEvidenceQuery();
+        this.attributionResolver = context.attributionResolver();
+        this.clock = context.clock();
+        this.appNameGuard = context.appNameGuard();
     }
 
     /**

@@ -86,8 +86,8 @@ class PlanFeedSupplyTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
 
     private static StatementEvaluator evaluator(PlanFeed feed) {
         return new StatementEvaluator(new TemplateCache(16), new AuditMetrics("pf"),
-                DRUID_VERSION, () -> new ViolationDisposer(new ViolationReporter(), null, null,
-                        null, null, null), feed);
+                DRUID_VERSION, () -> new ViolationDisposer(
+                        DisposalContext.builder(new ViolationReporter()).build()), feed);
     }
 
     private java.sql.SQLException evaluate(StatementEvaluator evaluator, String sql) throws Exception {

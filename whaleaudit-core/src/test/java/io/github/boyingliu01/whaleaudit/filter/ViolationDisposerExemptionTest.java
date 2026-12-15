@@ -339,7 +339,8 @@ class ViolationDisposerExemptionTest {
     private ViolationDisposer disposer(ViolationReporter reporter, AuditMetrics metrics, LocalDate today,
                                        ExemptionAppNameGuard guard) {
         Clock clock = Clock.fixed(today.atStartOfDay(ZoneOffset.UTC).toInstant(), ZoneOffset.UTC);
-        return new ViolationDisposer(reporter, metrics, null, null, null, null, null, null, clock, guard);
+        return new ViolationDisposer(DisposalContext.builder(reporter)
+                .metrics(metrics).clock(clock).appNameGuard(guard).build());
     }
 
     private static long warnCount(ListAppender<ILoggingEvent> appender) {

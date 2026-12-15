@@ -220,8 +220,10 @@ class ViolationDisposerPgPlanTest { // NOPMD UseUtilityClass JUnit 测试类须�
                 DIGEST.equals(digest) ? corroborationEvidence : null);
         PlanEvidenceQuery evidenceQuery = digest ->
                 DIGEST.equals(digest) ? wh009Evidence : null;
-        return new ViolationDisposer(new ViolationReporter(), metrics, null, corroborator, planMetrics,
-                new PlanRuleEvaluator(ROWS_THRESHOLD), evidenceQuery, null);
+        return new ViolationDisposer(DisposalContext.builder(new ViolationReporter())
+                .metrics(metrics).corroborator(corroborator).planMetrics(planMetrics)
+                .planEvaluation(new PlanRuleEvaluator(ROWS_THRESHOLD), evidenceQuery)
+                .build());
     }
 
     /** PG 索引定位计划（Index Scan + Index Cond → EFFECTIVE）。 */

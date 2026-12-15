@@ -11,6 +11,7 @@ import io.github.boyingliu01.whaleaudit.metrics.AuditMetrics;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Constructor;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -171,7 +172,8 @@ class ViolationDisposerTest {
     // ---------- 夹具 ----------
 
     private static ViolationDisposer disposer(AuditMetrics metrics, GovernanceController governance) {
-        return new ViolationDisposer(new ViolationReporter(), metrics, governance, null, null, null);
+        return new ViolationDisposer(DisposalContext.builder(new ViolationReporter())
+                .metrics(metrics).governance(governance).build());
     }
 
     private static Violation errorViolation(String ruleId) {
@@ -222,5 +224,56 @@ class ViolationDisposerTest {
         props.setProperty("whale.audit.env", "dev");
         props.setProperty("whale.audit.dbtype", "mysql");
         return new RuleConfigLoader(props).load();
+    }
+
+    // ------------------------------------------------------------------
+    // issue #68：构造器参数上界的结构性守卫
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("issue #68：ViolationDisposer 只保留一个构造器，且参数不超过 1 个")
+    void constructorSurfaceStaysSingleArgument() {
+        // 这条守的不是「现在参数是几个」，而是「它不会再变宽」。
+        // 历史上构造器参数 6→8→9→10，触达 PMD ParameterNumberCheck 的 max=10；
+        // 若有人重新加回多参构造器或给它加参数，这里立刻红——
+        // 否则下一次「加个可选协作者」会一次性破门，而破门发生在提交时而非设计时。
+        Constructor<?>[] ctors = ViolationDisposer.class.getDeclaredConstructors();
+        assertThat(ctors)
+                .as("处置器只应有一个构造器（装配差异由 DisposalContext.Builder 承担）")
+                .hasSize(1);
+        assertThat(ctors[0].getParameterTypes())
+                .as("构造器唯一参数必须是 DisposalContext —— 新增处置能力不得再加参数")
+                .containsExactly(DisposalContext.class);
+    }
+
+    @Test
+    @DisplayName("issue #68：DisposalContext.Builder 未设置的项取生产默认（clock/guard 非空）")
+    void builderFillsProductionDefaults() {
+        DisposalContext ctx = DisposalContext.builder(new ViolationReporter()).build();
+
+        assertThat(ctx.clock()).as("未注入时钟时回退 systemUTC，处置器不必判空").isNotNull();
+        assertThat(ctx.appNameGuard()).as("未注入守卫时回退共享单例（per-JVM 一次性 WARN）").isNotNull();
+        assertThat(ctx.planEvidenceQuery())
+                .as("未给证据查询时归一为 none()，而不是 null —— 下游不必重复判空")
+                .isNotNull();
+        assertThat(ctx.metrics()).as("未装配指标即跳过计数，保持可为 null 的既有语义").isNull();
+        assertThat(ctx.attributionResolver()).as("未装配即不归因").isNull();
+    }
+
+    @Test
+    @DisplayName("issue #68：显式注入的 clock/guard 不被默认值覆盖")
+    void builderKeepsExplicitInjection() {
+        java.time.Clock fixed = java.time.Clock.fixed(
+                java.time.Instant.parse("2026-12-15T00:00:00Z"), java.time.ZoneOffset.UTC);
+        io.github.boyingliu01.whaleaudit.config.ExemptionAppNameGuard guard =
+                new io.github.boyingliu01.whaleaudit.config.ExemptionAppNameGuard();
+
+        DisposalContext ctx = DisposalContext.builder(new ViolationReporter())
+                .clock(fixed).appNameGuard(guard).build();
+
+        assertThat(ctx.clock()).as("测试注入的固定时钟必须原样保留，否则到期边界用例失效")
+                .isSameAs(fixed);
+        assertThat(ctx.appNameGuard()).as("独立守卫必须原样保留，否则共享闩锁会跨用例污染")
+                .isSameAs(guard);
     }
 }

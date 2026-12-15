@@ -7,6 +7,36 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 重构：#68 ViolationDisposer 构造器收口为单一 DisposalContext
+
+`ViolationDisposer` 的构造器参数历史上 6 → 8 → 9 → 10 递增，触达 PMD
+`ParameterNumberCheck` 的 `max=10` 上界——再加一个处置参数就破门。
+
+**改动**：
+
+- 新增 `filter/DisposalContext`：承载 10 个**装配期**协作者（reporter / metrics /
+  governance / corroborator / planMetrics / planRuleEvaluator / planEvidenceQuery /
+  attributionResolver / clock / appNameGuard）；
+- `ViolationDisposer` 的 4 个构造器（6/8/9/10 参）合并为**唯一一个** `(DisposalContext)`；
+- 调用方改用 `DisposalContext.builder(reporter)...build()`。
+
+**为什么用构建器而不是 8 参工厂**：参数对象的目的就是「不再数参数位置」。
+本次第一版写成 `of(...)` / `full(...)` 两个 8/10 参工厂，lint 立刻在新位置
+原样报出 `too-many-params`——那是把问题挪了一层，不是解决。构建器同时消掉了一种
+真实的静默空转组合（传了 `planEvidenceQuery` 却没传 `planRuleEvaluator`）。
+
+**与既有 `SqlContext` 的分工**：`SqlContext` 是**调用期**数据（每条 SQL 的指纹/摘要），
+`DisposalContext` 是**装配期**数据（一次构造、多次处置复用）。两者刻意分开，
+混在一起会让「哪个字段该随 SQL 变化」在类型上无法区分。
+
+**新增 3 个守卫用例**（含变异验证）：
+- `constructorSurfaceStaysSingleArgument`——构造器只允许一个、参数只允许 `DisposalContext`；
+  变异（加回多参构造器）立即红；
+- `builderFillsProductionDefaults`——未设置项取生产默认（clock/guard/evidenceQuery 非空）；
+- `builderKeepsExplicitInjection`——显式注入的 clock/guard 不被默认值覆盖。
+
+设计口径不变：规则层零改动、dispose 单点收口顺序不变。
+
 ### 文档：#62 缺陷台账补齐 issue 出口与报告回填
 
 issue #62 记的是「D 台账的『关联 issue』列仍写『待开』」。核对后发现台账本身早已存在
