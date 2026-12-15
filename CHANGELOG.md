@@ -38,8 +38,14 @@ All notable changes to whaleAudit will be documented in this file.
 **依赖方向**：metrics 层不持有 `RuleConfigLoader`（架构上 metrics 只依赖 api/cache），
 改以 `LongSupplier` 注入。测试因此不必造真的 loader。
 
-**测试**：`AuditMetricsTest` 18 → 19，新增未接线中性值、供给函数抛异常的 fail-soft、
-四种健康度状态、阈值可配、**JMX 属性真能读到**（不只 getter 存在）。
+**测试**：新增 `AuditExemptionHealthMetricsTest`（5 例）：未接线中性值、供给函数抛异常的
+fail-soft、四种健康度状态、阈值可配、**JMX 属性真能读到**（不只 getter 存在）。
+
+> 这 5 例起初并进 `AuditMetricsTest`，使该类方法数 16 → 20，越过 clean-code `god-class` /
+> `solid.srp` 阈值（max=15），Gate 4 从 32 条涨到 48 条。那两条警告在那个位置是**真的**：
+> 该类当时已同时覆盖「计数器累积 / JMX 注册 / 周期汇总日志」三件事。故拆成独立类，
+> 而不是调高阈值。拆分后 Gate 4 新增告警仅来自新类的 `solid.dip`
+> （测试里 `new AuditMetrics()` 属既有模式，全仓同写法）。
 
 ### 修复：#70 台账路径规范化，同一文件不同写法视为同路径
 
