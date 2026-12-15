@@ -9,13 +9,14 @@ package io.github.boyingliu01.whaleaudit.metrics;
  * <ul>
  *   <li>{@link AuditVerdictMXBean} —— 审计<b>看到了什么</b>：评了多少、命中什么、拦了什么；</li>
  *   <li>{@link AuditParseCacheMXBean} —— <b>解析与缓存</b>表现如何；</li>
- *   <li>{@link AuditCoverageMXBean} —— 审计<b>没看到什么</b>（盲区与自检）。</li>
+ *   <li>{@link AuditCoverageMXBean} —— 审计<b>没看到什么</b>（盲区与自检）；</li>
+ *   <li>{@link AuditExemptionHealthMXBean} —— 审计的<b>放行依据</b>还新鲜吗（issue #71）。</li>
  * </ul>
  * <p>共同点是「非零」的含义相反：违规数为 0 是好消息，覆盖盲区为 0 才是好消息。
  * 分段之后，看板与告警可以分别挂在三组上，不会把两者混在一个阈值里。</p>
  *
  * <h3>兼容性</h3>
- * <p>三段合成一个 MBean 注册，{@code ObjectName} 与全部属性名保持不变。
+ * <p>四段合成一个 MBean 注册，{@code ObjectName} 与全部属性名保持不变。
  * 接口拆分只改变组织方式，不改变运维面 —— 这是拆分的前提，
  * 否则 Dashboard 里引用的 {@code getParseFailRate} 等属性名会一起失效。</p>
  *
@@ -24,7 +25,8 @@ package io.github.boyingliu01.whaleaudit.metrics;
  * 保留在顶层接口也让「MXBean 只读、操作可写」这条界线仍然清晰可辨。</p>
  */
 public interface AuditMetricsMXBean
-        extends AuditVerdictMXBean, AuditParseCacheMXBean, AuditCoverageMXBean {
+        extends AuditVerdictMXBean, AuditParseCacheMXBean, AuditCoverageMXBean,
+                AuditExemptionHealthMXBean {
 
     /** 立即输出一次周期汇总日志。 */
     void logSummary();

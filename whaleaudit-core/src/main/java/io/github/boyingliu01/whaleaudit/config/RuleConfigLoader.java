@@ -69,6 +69,16 @@ public final class RuleConfigLoader {
     public static final String KEY_APP_NAME = "whale.audit.appName";
     /** 例外台账 YAML 路径（REQ-002）：未配置→例外特性不启用（空台账）；配置后每 reload 周期无条件重读 */
     public static final String KEY_EXEMPTIONS_PATH = "whale.audit.exemptions.path";
+    /**
+     * 台账陈旧告警阈值（小时，issue #71 FC-02）：JMX {@code ExemptionHealth} 的 {@code STALE} 判据。
+     *
+     * <p>默认 7 天。取这个数的理由：台账的复核周期由 {@code reviewBy} 驱动，
+     * 已有过期扫描兜底；这条阈值管的是另一件事——<b>台账长时间没能成功重载</b>
+     * （文件被删、挂载丢失、权限变更），此时实际生效的是同路径 last-good 的旧内容，
+     * 而「过期扫描」只对已经加载进来的条目生效，覆盖不到这种情况。</p>
+     * <p>运维可调：不同团队的台账变更频率不同，阈值写死在代码里只会让人去改代码。</p>
+     */
+    public static final String KEY_EXEMPTIONS_STALE_ALERT_HOURS = "whale.audit.exemptions.staleAlertHours";
 
     // ---- 归因与染色（v0.5.0）----
     /** 归因总开关（默认 true：只写日志，不改 SQL） */

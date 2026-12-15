@@ -7,6 +7,40 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 可观测性：#71 例外台账健康度接入 JMX + 陈旧告警阈值
+
+例外台账是**放行开关**：它坏掉不会让业务报错，只会让审计悄悄多放行。此前三个观测点
+（加载失败数 / 最后成功时间 / 生效条目数）只在 API 与日志层，按 JMX 采集的监控看不见。
+
+**新增 `AuditExemptionHealthMXBean`**（作为 `AuditMetricsMXBean` 的第 4 段父接口接入）：
+`ExemptionLoadFailureCount` / `LastExemptionSuccessEpochMillis` /
+`LastExemptionSuccessAgeMillis` / `ExemptionEntryCount` / `LastExpiredExemptionCount` /
+`ExemptionHealth` / `StaleThresholdMillis`。
+
+**`ExemptionHealth` 粗判**：`OK` / `STALE` / `NEVER_LOADED` / `ALL_FAILING`，
+判定顺序写死（先「从未成功」再「陈旧」——0 同时意味着「无记录」与「年龄为负」，
+顺序反了会把「刚换路径」误报成「台账极旧」）。
+
+**陈旧阈值**：`whale.audit.exemptions.staleAlertHours`，默认 7 天。
+它管的是 `reviewBy` 过期扫描**覆盖不到**的情况——文件被删/挂载丢失/权限变更导致
+台账长时间没能重载，此时生效的是同路径 last-good 旧内容。
+
+**两个实现约束（都是实测撞出来的）**：
+
+1. **JMX 的 MXBean 约定一棵类只能实现一个 MXBean 接口**。第一版写成
+   `implements AuditMetricsMXBean, AuditExemptionHealthMXBean`，注册直接抛
+   `NotCompliantMBeanException`（原文：「implements more than one MXBean interface」）。
+   改为作为父接口接入，与 verdict/parseCache/coverage 同一模式。
+2. **`@SuppressWarnings` 是本仓登记的「疑似豁免形态」**，`ExemptionReviewTest` fail-closed 拒绝。
+   去掉注解后，`REC_CATCH_EXCEPTION` 出现次数 1→2，需在 `exemptions.yaml` 登记第 2 处
+   （两处是同一段 ObjectName 构造兜底代码）。
+
+**依赖方向**：metrics 层不持有 `RuleConfigLoader`（架构上 metrics 只依赖 api/cache），
+改以 `LongSupplier` 注入。测试因此不必造真的 loader。
+
+**测试**：`AuditMetricsTest` 18 → 19，新增未接线中性值、供给函数抛异常的 fail-soft、
+四种健康度状态、阈值可配、**JMX 属性真能读到**（不只 getter 存在）。
+
 ### 修复：#70 台账路径规范化，同一文件不同写法视为同路径
 
 `parseExemptionsPath` 只做 trim，路径字符串却被**同时**用于两件事：打开文件，

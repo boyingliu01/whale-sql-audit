@@ -298,7 +298,12 @@
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
   rule: "REC_CATCH_EXCEPTION"
-  reason: "构造期指标初始化兜底，捕获宽异常保证 fail-open"
+  reason: "构造期指标初始化兜底，捕获宽异常保证 fail-open（同因第 1/2 处：单参构造器）"
+  reviewBy: "2027-10-20"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/metrics/AuditMetrics.java"
+  rule: "REC_CATCH_EXCEPTION"
+  reason: "构造期指标初始化兜底，捕获宽异常保证 fail-open（同因第 2/2 处：issue #71 新增的接线构造器，ObjectName 构造兜底与单参构造器完全同一段代码，两处都需要）"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/probe/DbTypeProbe.java"
