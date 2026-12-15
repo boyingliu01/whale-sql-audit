@@ -148,7 +148,16 @@ public final class RuleConfigLoader {
     private volatile int lastExpiredExemptionCount;
     /** 台账加载累计失败次数（FC-M06 gauge）：暴露台账腐化频率，配合最后成功时间判断复用台账陈旧度。 */
     private final AtomicLong exemptionLoadFailureCount = new AtomicLong();
-    /** 最近一次台账成功解析的 epoch millis（FC-M06 gauge）：0=从未成功；失败日志据此算陈旧度。 */
+    /**
+     * 当前生效台账路径**最后一次成功解析**的 epoch millis（FC-M06 gauge）：0 = 当前路径从未成功。
+     *
+     * <p><b>语义是「与当前路径同源」（issue #69）</b>：它必须与 {@link #lastGoodExemptionSet} /
+     * {@link #lastGoodExemptionPath} 同生命周期，路径切换或取消配置时**一并清零**。
+     * 否则运维会读到一个矛盾组合——{@code entryCount=0}（当前无生效条目）却
+     * {@code lastSuccess} 停在很久以前，看起来像「台账正在腐化」，实际只是换过路径。
+     * 失败日志里的 {@code lastSuccessAgeMillis} 也据此算，清零后该字段回落 -1
+     * （「无同路径成功记录可比较」），而不是拿上一路径的时间戳算出一个假的陈旧度。</p>
+     */
     private volatile long lastExemptionSuccessEpochMillis;
 
     public RuleConfigLoader() {
@@ -322,8 +331,7 @@ public final class RuleConfigLoader {
         String path = parseExemptionsPath(props);
         if (path == null) {
             // 取消配置 = 应急旁路：清空 lastGood，全部例外失效；后续重新配置坏文件不得复活旧台账（MC-01）
-            this.lastGoodExemptionSet = null;
-            this.lastGoodExemptionPath = null;
+            clearLastGood();
             return ExemptionSet.empty();
         }
         try {
@@ -335,6 +343,18 @@ public final class RuleConfigLoader {
         } catch (IOException | RuntimeException e) {
             return handleExemptionLoadFailure(path, e);
         }
+    }
+
+    /**
+     * 清空「当前路径的 lastGood 三件套」：台账 + 路径 + 最后成功时间（issue #69）。
+     *
+     * <p>三者同源，必须一起失效。此前是两处各写两行赋值，成功时间被漏在
+     * 两处之外——收成一个方法后，「新加一个同源字段」只会被提醒到这里。</p>
+     */
+    private void clearLastGood() {
+        this.lastGoodExemptionSet = null;
+        this.lastGoodExemptionPath = null;
+        this.lastExemptionSuccessEpochMillis = 0L;
     }
 
     /** 台账路径解析：trim 后非空才生效；null/空白→null（未配置，例外特性不启用）。 */
@@ -361,9 +381,10 @@ public final class RuleConfigLoader {
         boolean firstLoad = lastGood == null;
         ExemptionSet result = firstLoad ? ExemptionSet.empty() : lastGood;
         if (!samePath) {
-            // 路径已变：丢弃旧路径台账，避免下次同路径失败时复活已退役豁免
-            this.lastGoodExemptionSet = null;
-            this.lastGoodExemptionPath = null;
+            // 路径已变：丢弃旧路径台账，避免下次同路径失败时复活已退役豁免。
+            // 成功时间同属「旧路径的同源数据」，必须一起清（issue #69）——
+            // 留着它会让本方法的 lastSuccessAgeMillis 拿上一路径的时间算陈旧度。
+            clearLastGood();
         }
         long lastSuccess = this.lastExemptionSuccessEpochMillis;
         long ageMillis = (!firstLoad && lastSuccess != 0L) ? System.currentTimeMillis() - lastSuccess : -1L;
@@ -409,7 +430,12 @@ public final class RuleConfigLoader {
         return exemptionLoadFailureCount.get();
     }
 
-    /** 最近一次台账成功解析的 epoch millis（FC-M06 gauge）：0=从未成功加载。 */
+    /**
+     * 当前生效台账路径最后一次成功解析的 epoch millis（FC-M06 gauge）：0 = 当前路径从未成功。
+     *
+     * <p>路径切换或取消配置时清零，故与 {@link #getExemptionEntryCount()} 同源——
+     * 不会出现「当前无生效条目、最后成功时间却停在很久以前」的矛盾组合（issue #69）。</p>
+     */
     public long getLastExemptionSuccessEpochMillis() {
         return lastExemptionSuccessEpochMillis;
     }

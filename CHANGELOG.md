@@ -7,6 +7,28 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#69 台账「最后成功时间」与 lastGood 同生命周期
+
+`RuleConfigLoader.lastExemptionSuccessEpochMillis` 在路径切换 / 取消配置时**不重置**，
+而 `lastGoodExemptionSet` / `lastGoodExemptionPath` 会清空。结果是两个 gauge 语义不同源：
+`entryCount=0`（当前无生效条目）却 `lastSuccess` 停在上一路径的时间，
+运维会把它读成「台账正在腐化」，实际只是换过路径。
+
+**已确认非安全影响**（issue 原文）：`ageMillis` 已被守卫为 -1，且路径切换后回落为空台账。
+本次修的是**可观测性口径**。
+
+**改动**：
+- 新增 `clearLastGood()`，把「台账 + 路径 + 成功时间」三件套一起清，
+  替换原来两处各写两行赋值的写法（成功时间正是那两处都漏掉的第三个）；
+- 取消配置路径、失败且路径已变的路径都改调它；
+- 字段与 getter 的 javadoc 写明语义是「**当前生效台账路径**的最后一次成功时间」，
+  并说明清零后失败日志的 `lastSuccessAgeMillis` 回落 -1 而不是算出假的陈旧度。
+
+**新增 2 例**（含变异验证，两者都只在旧行为下变红）：
+- `lastSuccessResetsWhenLedgerPathCancelled`——取消配置后 entryCount 与 lastSuccess 同时归零；
+- `lastSuccessResetsOnPathSwitchThenReflectsNewPath`——切到从未成功过的新路径后清零，
+  新路径修好后才重新记录。
+
 ### 重构：#68 ViolationDisposer 构造器收口为单一 DisposalContext
 
 `ViolationDisposer` 的构造器参数历史上 6 → 8 → 9 → 10 递增，触达 PMD

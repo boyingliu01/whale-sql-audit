@@ -398,6 +398,55 @@ class RuleConfigLoaderExemptionTest {
         assertThat(loader.current().getExemptionSet().size()).isEqualTo(1);
     }
 
+    // ---------- issue #69：最后成功时间与 lastGood 同生命周期 ----------
+
+    @Test
+    void lastSuccessResetsWhenLedgerPathCancelled() throws IOException {
+        // 取消配置 = 应急旁路。若只清 lastGood 不清成功时间，gauge 会停在旧路径的时间上，
+        // 与 entryCount=0 形成「当前没有台账、却显示很久以前成功过」的矛盾组合。
+        File ledger = ledgerFile("cancel-gauge.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        Properties jdbc = jdbcWithLedger(ledger);
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        loader.load();
+        assertThat(loader.getLastExemptionSuccessEpochMillis()).isGreaterThan(0L);
+
+        jdbc.remove(RuleConfigLoader.KEY_EXEMPTIONS_PATH);
+        assertThat(loader.reload()).isTrue();
+
+        assertThat(loader.getExemptionEntryCount()).as("取消配置后无生效条目").isZero();
+        assertThat(loader.getLastExemptionSuccessEpochMillis())
+                .as("成功时间必须与 lastGood 一起清零，否则两个 gauge 语义不同源")
+                .isZero();
+    }
+
+    @Test
+    void lastSuccessResetsOnPathSwitchThenReflectsNewPath() throws IOException {
+        File ledgerA = ledgerFile("switch-a.yaml");
+        File ledgerB = ledgerFile("switch-b.yaml");
+        write(ledgerA, entry("EX-A", FP, "2099-12-31"));
+
+        Properties jdbc = jdbcWithLedger(ledgerA);
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        loader.load();
+        long successA = loader.getLastExemptionSuccessEpochMillis();
+        assertThat(successA).isGreaterThan(0L);
+
+        // 切到 B，但 B 尚未成功解析 → 成功时间必须清零（不能沿用 A 的时间）
+        jdbc.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH, ledgerB.getAbsolutePath());
+        write(ledgerB, "- id: \"BROKEN\"\n");
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.getExemptionEntryCount()).as("B 首次加载失败 → 空台账").isZero();
+        assertThat(loader.getLastExemptionSuccessEpochMillis())
+                .as("B 从未成功过，成功时间必须是 0 而不是 A 的时间").isZero();
+
+        // B 修好后成功 → 记录的是 B 的成功时间（> 0 且可继续推进）
+        write(ledgerB, entry("EX-B", FP, "2099-12-31"));
+        assertThat(loader.reload()).isTrue();
+        assertThat(loader.getExemptionEntryCount()).isEqualTo(1);
+        assertThat(loader.getLastExemptionSuccessEpochMillis()).isGreaterThan(0L);
+    }
+
     // ---------- FC-M06（走查 R1 可行性 major）：台账健康度 gauge + 失败日志陈旧度 ----------
 
     @Test
