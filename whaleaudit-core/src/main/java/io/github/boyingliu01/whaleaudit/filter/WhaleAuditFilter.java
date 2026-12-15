@@ -190,7 +190,15 @@ public class WhaleAuditFilter extends FilterAdapter {
             this.negativeCache = new NegativeCache(ac.getNegativeCacheMaxEntries(),
                     ac.getNegativeCacheTtlSeconds() * 1000L);
             String dsId = jdbcParams == null ? null : jdbcParams.getProperty(KEY_DATA_SOURCE_ID);
-            this.metrics = new AuditMetrics(dsId);
+            // issue #71：把例外台账的健康度接到 JMX。用供给函数注入而不是传 loader 实例，
+            // 是为了让 metrics 层不认识 config 层的具体类（架构上 metrics 只依赖 api/cache）。
+            final RuleConfigLoader ledgerLoader = this.loader;
+            this.metrics = new AuditMetrics(dsId,
+                    () -> ledgerLoader.getExemptionLoadFailureCount(),
+                    () -> ledgerLoader.getLastExemptionSuccessEpochMillis(),
+                    () -> ledgerLoader.getExemptionEntryCount(),
+                    () -> ledgerLoader.getLastExpiredExemptionCount());
+            this.metrics.setStaleThresholdHours(readStaleAlertHours(jdbcParams, dsId));
             this.reporter = new ViolationReporter();
             registerJmx(dsId);
 
@@ -940,6 +948,36 @@ public class WhaleAuditFilter extends FilterAdapter {
         if (m != null) {
             m.incCallbackCoverageGap();
         }
+    }
+
+    /**
+     * 读取台账陈旧告警阈值（小时，issue #71 FC-02）：缺失或非法一律回落默认 7 天。
+     *
+     * <p>刻意不 fail-closed：这是一个<b>纯观测口径</b>的调参。配错时让审计行为
+     * 受影响（比如因此放宽告警）比「忽略这个值、用默认阈值」更糟——后者至少不会
+     * 因为一个手误改变系统行为。故非法值走 WARN + 默认。</p>
+     */
+    private static long readStaleAlertHours(Properties jdbcParams, String dsId) {
+        long fallback = AuditMetrics.DEFAULT_STALE_THRESHOLD_HOURS;
+        if (jdbcParams == null) {
+            return fallback;
+        }
+        String raw = jdbcParams.getProperty(RuleConfigLoader.KEY_EXEMPTIONS_STALE_ALERT_HOURS);
+        if (raw == null || raw.trim().isEmpty()) {
+            return fallback;
+        }
+        try {
+            long hours = Long.parseLong(raw.trim());
+            if (hours > 0L) {
+                return hours;
+            }
+            LOG.warn("whaleAudit {} 非法（须为正数），回落默认 {} 小时: ds={}",
+                    RuleConfigLoader.KEY_EXEMPTIONS_STALE_ALERT_HOURS, fallback, dsId);
+        } catch (NumberFormatException e) {
+            LOG.warn("whaleAudit {} 非法（非数字），回落默认 {} 小时: ds={}",
+                    RuleConfigLoader.KEY_EXEMPTIONS_STALE_ALERT_HOURS, fallback, dsId);
+        }
+        return fallback;
     }
 
     /**

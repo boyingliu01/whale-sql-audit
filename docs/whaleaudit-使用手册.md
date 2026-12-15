@@ -1104,6 +1104,39 @@ whale.audit.exemptions.path=/etc/whaleaudit/exemptions.yaml
 - **未配 `appName`（null/空白）→ 所有例外一律不生效**（fail-closed），并打**一次性 WARN**（见 §11.6）。
 - 台账路径未配 → 空台账，特性 opt-in，非错误。
 
+#### 11.2.1 台账健康度观测（issue #71）
+
+例外台账是**放行开关**：它坏掉不会让业务报错，只会让审计**悄悄多放行**。
+因此健康度单独暴露成 JMX 属性（`whale.audit:type=Metrics,ds=<id>`）：
+
+| 属性 | 含义 |
+|---|---|
+| `ExemptionLoadFailureCount` | 台账加载累计失败次数 |
+| `LastExemptionSuccessEpochMillis` | **当前路径**最后一次成功解析时间；0 = 从未成功 |
+| `LastExemptionSuccessAgeMillis` | 距上次成功的毫秒数；**-1 = 无从比较**（不是「很旧」） |
+| `ExemptionEntryCount` | 当前生效条目数 |
+| `LastExpiredExemptionCount` | 最近一次过期扫描发现的已过期条目数 |
+| `ExemptionHealth` | 粗判：`OK` / `STALE` / `NEVER_LOADED` / `ALL_FAILING` |
+| `StaleThresholdMillis` | `STALE` 的判据阈值 |
+
+`ExemptionHealth` 的判定顺序（写死在实现里，看板可对读）：
+① 成功时间为 0 → `NEVER_LOADED`；② 年龄 > 阈值 → `STALE`；
+③ 有效条目为 0 → `ALL_FAILING`；④ 其余 `OK`。
+
+> **为什么先判「从未成功」再判「陈旧」**：0 这个值同时意味着「没有成功记录」和
+> 「年龄为负」。若先算年龄，会落到一个无意义的负数分支，把「刚换路径」误报成「台账很旧」。
+
+阈值默认 **7 天**，可调：
+
+```properties
+# 台账多久没成功重载就告警（小时）；非正数/非数字一律回落默认 7 天并 WARN
+whale.audit.exemptions.staleAlertHours=168
+```
+
+> 这条阈值管的是 `reviewBy` 过期扫描**覆盖不到**的情况：文件被删、挂载丢失、权限变更
+> 导致台账**长时间没能重载**——此时实际生效的是同路径 last-good 的旧内容。
+> 过期扫描只对**已经加载进来**的条目生效。
+
 ### 11.3 台账格式：受限 YAML 子集（手写解析器，零新依赖）
 
 台账是**独立 YAML 文件**，但只支持一个**严格受限子集**（项目不引入 SnakeYAML，

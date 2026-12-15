@@ -34,6 +34,12 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(AuditMetrics.class);
 
+    // 注意：本类**只能实现一个 MXBean 接口**。JMX 的 MXBean 约定是「实现多个 MXBean 接口」
+    // 直接判定 NotCompliantMBeanException（实测报错原文：「implements more than one MXBean
+    // interface」）。因此例外台账健康度以 `AuditExemptionHealthMXBean` 作为
+    // `AuditMetricsMXBean` 的**父接口**接入（与 verdict/parseCache/coverage 同一模式），
+    // 而不是在这里再 implements 一次。
+
     /** parse-fail 占比告警阈值（覆盖率塌缩信号，设计 §3.4） */
     static final double PARSE_FAIL_RATE_WARN_THRESHOLD = 0.05;
 
@@ -58,8 +64,50 @@ public class AuditMetrics implements AuditMetricsMXBean {
 
     private volatile ScheduledExecutorService scheduler;
 
+    /**
+     * 例外台账健康度的只读来源（issue #71）。
+     *
+     * <p>用 {@link LongSupplier} 而不是直接持有 {@code RuleConfigLoader}：metrics 层
+     * 不认识 config 层的具体类（架构上 metrics 只依赖 api/cache），而且这里需要的只是
+     * 几个「读出来就是当前值」的标量。以供给函数注入，既守住了依赖方向，也让测试
+     * 不必造一个真的 loader。为 null 表示未接线（JMX 属性返回 0 / -1，不抛异常）。</p>
+     */
+    private final java.util.function.LongSupplier exemptionLoadFailures;
+    private final java.util.function.LongSupplier exemptionLastSuccessEpochMillis;
+    private final java.util.function.LongSupplier exemptionEntryCount;
+    private final java.util.function.LongSupplier exemptionExpiredCount;
+
+    /** 台账陈旧阈值（毫秒）：{@code whale.audit.exemptions.staleAlertHours}，默认 7 天（issue #71 FC-02）。 */
+    public static final long DEFAULT_STALE_THRESHOLD_HOURS = 168L;
+    private static final long MILLIS_PER_HOUR = 3_600_000L;
+    private volatile long staleThresholdMillis = DEFAULT_STALE_THRESHOLD_HOURS * MILLIS_PER_HOUR;
+
     @SuppressFBWarnings(value = "REC_CATCH_EXCEPTION", justification = "构造期初始化兜底：捕获宽异常保证指标对象构造成功（fail-open）")
     public AuditMetrics(String dataSourceId) {
+        this(dataSourceId, null, null, null, null);
+    }
+
+    /**
+     * 接线例外台账健康度来源（issue #71）。
+     *
+     * <p>参数全部可为 null（未接线时对应 JMX 属性返回 0/-1，不抛异常）——
+     * metrics 必须能在「还没有 loader」的早期装配阶段构造出来。</p>
+     *
+     * @param loadFailures             台账加载累计失败次数
+     * @param lastSuccessEpochMillis   当前路径最后一次成功解析时间
+     * @param entryCount               当前生效台账条目数
+     * @param expiredCount             最近一次过期扫描的过期条目数
+     */
+    @SuppressFBWarnings(value = "REC_CATCH_EXCEPTION", justification = "构造期初始化兜底：捕获宽异常保证指标对象构造成功（fail-open）")
+    public AuditMetrics(String dataSourceId,
+                        java.util.function.LongSupplier loadFailures,
+                        java.util.function.LongSupplier lastSuccessEpochMillis,
+                        java.util.function.LongSupplier entryCount,
+                        java.util.function.LongSupplier expiredCount) {
+        this.exemptionLoadFailures = loadFailures;
+        this.exemptionLastSuccessEpochMillis = lastSuccessEpochMillis;
+        this.exemptionEntryCount = entryCount;
+        this.exemptionExpiredCount = expiredCount;
         this.dataSourceId = dataSourceId == null || dataSourceId.isEmpty() ? "default" : dataSourceId;
         ObjectName name = null;
         try {
@@ -277,6 +325,86 @@ public class AuditMetrics implements AuditMetricsMXBean {
             LOG.warn("whaleAudit parse-fail 率 {} 超过 {} 阈值（审计覆盖率塌缩信号，检查方言配置与未支持语法）",
                     String.format(Locale.ROOT, "%.1f%%", rate * 100),
                     String.format(Locale.ROOT, "%.0f%%", PARSE_FAIL_RATE_WARN_THRESHOLD * 100));
+        }
+    }
+
+    // ---------- 例外台账健康度（issue #71） ----------
+
+    /**
+     * 取一个供给值；未接线或供给函数抛异常时返回 fallback。
+     *
+     * <p>JMX 属性的 getter <b>绝不允许抛异常</b>：一次抛异常会让整个 MBean 属性读取失败，
+     * 看板拿到的是「取不到」而不是「异常的大」——后者才是可告警的。故这里统一 fail-soft。</p>
+     */
+    private long supply(java.util.function.LongSupplier supplier, long fallback) {
+        if (supplier == null) {
+            return fallback;
+        }
+        try {
+            return supplier.getAsLong();
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    @Override
+    public long getExemptionLoadFailureCount() {
+        return supply(exemptionLoadFailures, 0L);
+    }
+
+    @Override
+    public long getLastExemptionSuccessEpochMillis() {
+        return supply(exemptionLastSuccessEpochMillis, 0L);
+    }
+
+    @Override
+    public long getLastExemptionSuccessAgeMillis() {
+        long lastSuccess = getLastExemptionSuccessEpochMillis();
+        // 0 表示「当前路径从未成功」——此时没有可比较的时间点，返回 -1 而不是
+        // 一个巨大的年龄值。混成一个大数会让「刚换路径」被误报成「台账极旧」。
+        return lastSuccess == 0L ? -1L : Math.max(0L, System.currentTimeMillis() - lastSuccess);
+    }
+
+    @Override
+    public int getExemptionEntryCount() {
+        return (int) supply(exemptionEntryCount, 0L);
+    }
+
+    @Override
+    public int getLastExpiredExemptionCount() {
+        return (int) supply(exemptionExpiredCount, 0L);
+    }
+
+    @Override
+    public long getStaleThresholdMillis() {
+        return staleThresholdMillis;
+    }
+
+    /**
+     * 台账健康度粗判（口径见 {@link AuditExemptionHealthMXBean#getExemptionHealth()}）。
+     *
+     * <p>顺序是判定的关键：<b>先判「从未成功」再判「陈旧」</b>。0 这个值同时意味着
+     * 「没有成功记录」与「年龄为负」，若先算年龄会落到无意义的负数分支。</p>
+     */
+    @Override
+    public String getExemptionHealth() {
+        long lastSuccess = getLastExemptionSuccessEpochMillis();
+        if (lastSuccess == 0L) {
+            return "NEVER_LOADED";
+        }
+        if (getLastExemptionSuccessAgeMillis() > staleThresholdMillis) {
+            return "STALE";
+        }
+        if (getExemptionEntryCount() == 0) {
+            return "ALL_FAILING";
+        }
+        return "OK";
+    }
+
+    /** 设置台账陈旧阈值（小时）；非正值忽略并保留默认（issue #71 FC-02）。 */
+    public void setStaleThresholdHours(long hours) {
+        if (hours > 0L) {
+            this.staleThresholdMillis = hours * MILLIS_PER_HOUR;
         }
     }
 
