@@ -51,8 +51,9 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
             queriedKey.set(key);
             return effectiveEvidence();
         });
-        ViolationDisposer disposer = new ViolationDisposer(new ViolationReporter(), null, null,
-                corroborator, null, null, PlanEvidenceQuery.none(), null);
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(new ViolationReporter())
+                .corroborator(corroborator)
+                .planEvaluation(null, PlanEvidenceQuery.none()).build());
 
         disposer.dispose(Collections.singletonList(wh006Warn()), loaded(), dev(),
                 new SqlContext("SELECT * FROM T WHERE DATE(c) = ?", DIGEST));
@@ -73,9 +74,10 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         io.github.boyingliu01.whaleaudit.explain.PlanMetrics planMetrics =
                 new io.github.boyingliu01.whaleaudit.explain.PlanMetrics("wh009", true);
         List<Violation> reported = new ArrayList<Violation>();
-        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), metrics, null,
-                null, planMetrics, new PlanRuleEvaluator(10_000L),
-                digest -> fullScanEvidence(50_000L), null);
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(collectingReporter(reported))
+                .metrics(metrics)
+                .planMetrics(planMetrics)
+                .planEvaluation(new PlanRuleEvaluator(10_000L), digest -> fullScanEvidence(50_000L)).build());
 
         disposer.dispose(Collections.<Violation>emptyList(), wh009Loaded(), dev(),
                 new SqlContext("SELECT * FROM T", DIGEST));
@@ -93,9 +95,8 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("type=RANGE（非全表扫）→ 不产出 WH009")
     void nonFullScanProducesNoWh009() {
         List<Violation> reported = new ArrayList<Violation>();
-        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), null, null,
-                null, null, new PlanRuleEvaluator(10_000L),
-                digest -> rangeEvidence(999_999L), null);
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(collectingReporter(reported))
+                .planEvaluation(new PlanRuleEvaluator(10_000L), digest -> rangeEvidence(999_999L)).build());
 
         disposer.dispose(Collections.<Violation>emptyList(), wh009Loaded(), dev(),
                 new SqlContext("SELECT * FROM T", DIGEST));
@@ -107,8 +108,8 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("无证据（query 返回 null）→ 不产出 WH009（fail-open）")
     void noEvidenceProducesNoWh009() {
         List<Violation> reported = new ArrayList<Violation>();
-        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), null, null,
-                null, null, new PlanRuleEvaluator(10_000L), digest -> null, null);
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(collectingReporter(reported))
+                .planEvaluation(new PlanRuleEvaluator(10_000L), digest -> null).build());
 
         disposer.dispose(Collections.<Violation>emptyList(), wh009Loaded(), dev(),
                 new SqlContext("SELECT * FROM T", DIGEST));
@@ -120,11 +121,10 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     @DisplayName("证据查询抛异常 → 不产出且不抛（fail-open 边界）")
     void queryExceptionIsSwallowed() {
         List<Violation> reported = new ArrayList<Violation>();
-        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), null, null,
-                null, null, new PlanRuleEvaluator(10_000L),
-                digest -> {
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(collectingReporter(reported))
+                .planEvaluation(new PlanRuleEvaluator(10_000L), digest -> {
                     throw new IllegalStateException("boom");
-                }, null);
+                }).build());
 
         disposer.dispose(Collections.<Violation>emptyList(), wh009Loaded(), dev(),
                 new SqlContext("SELECT * FROM T", DIGEST));
@@ -137,12 +137,11 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
     void nullDigestProducesNoWh009() {
         List<Violation> reported = new ArrayList<Violation>();
         boolean[] queried = new boolean[1];
-        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), null, null,
-                null, null, new PlanRuleEvaluator(10_000L),
-                digest -> {
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(collectingReporter(reported))
+                .planEvaluation(new PlanRuleEvaluator(10_000L), digest -> {
                     queried[0] = true;
                     return fullScanEvidence(999_999L);
-                }, null);
+                }).build());
 
         disposer.dispose(Collections.<Violation>emptyList(), wh009Loaded(), dev(),
                 new SqlContext("SELECT * FROM T", null));
@@ -159,12 +158,13 @@ class PlanRuleWiringTest { // NOPMD UseUtilityClass JUnit 测试类须可实例�
         io.github.boyingliu01.whaleaudit.explain.PlanMetrics planMetrics =
                 new io.github.boyingliu01.whaleaudit.explain.PlanMetrics("wh009off", true);
         AtomicReference<String> queriedKey = new AtomicReference<String>();
-        ViolationDisposer disposer = new ViolationDisposer(collectingReporter(reported), metrics, null,
-                null, planMetrics, new PlanRuleEvaluator(10_000L),
-                digest -> {
+        ViolationDisposer disposer = new ViolationDisposer(DisposalContext.builder(collectingReporter(reported))
+                .metrics(metrics)
+                .planMetrics(planMetrics)
+                .planEvaluation(new PlanRuleEvaluator(10_000L), digest -> {
                     queriedKey.set(digest);
                     return fullScanEvidence(50_000L);
-                }, null);
+                }).build());
 
         // loaded() 未设置 WH009.level → 取 DEFAULT_RULE_LEVELS 中的 OFF（默认关闭）。
         disposer.dispose(Collections.<Violation>emptyList(), loaded(), dev(),

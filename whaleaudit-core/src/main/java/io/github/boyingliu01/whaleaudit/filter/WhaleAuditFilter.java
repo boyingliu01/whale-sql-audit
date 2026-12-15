@@ -950,8 +950,14 @@ public class WhaleAuditFilter extends FilterAdapter {
      * 重新赋值或置空，长期持有会让处置看到已回收的旧对象。</p>
      */
     private ViolationDisposer disposer() {
-        return new ViolationDisposer(reporter, metrics, governanceController, corroborator, planMetrics,
-                planRuleEvaluator, planEvidenceQuery, attributionResolver);
+        return new ViolationDisposer(DisposalContext.builder(reporter)
+                .metrics(metrics)
+                .governance(governanceController)
+                .corroborator(corroborator)
+                .planMetrics(planMetrics)
+                .planEvaluation(planRuleEvaluator, planEvidenceQuery)
+                .attribution(attributionResolver)
+                .build());
     }
 
     /** fail-open 统一出口：放行 + 计数 + 日志，绝不让审计器自身故障影响业务 SQL */
