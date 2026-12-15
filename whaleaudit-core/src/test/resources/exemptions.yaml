@@ -141,74 +141,9 @@
   reason: "构造期 fail-fast 校验，属设计意图"
   reviewBy: "2027-10-20"
 
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
-  reviewBy: "2027-10-20"
-
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluator.java"
   rule: "AvoidCatchingThrowable"
   reason: "fail-open 安全网：单规则异常只放行该规则，不影响其他规则（自 WhaleAuditFilter 迁入的规则评估）"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CloseResource"
-  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CloseResource"
-  reason: "生命周期对象，统一在 destroy/finally 关闭路径释放"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CRLF_INJECTION_LOGS"
-  reason: "日志实参为数据源标识/异常消息，内部生成，无日志注入面"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CRLF_INJECTION_LOGS"
-  reason: "日志实参为数据源标识/异常消息，内部生成，无日志注入面"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CRLF_INJECTION_LOGS"
-  reason: "日志实参为数据源标识/异常消息，内部生成，无日志注入面"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CRLF_INJECTION_LOGS"
-  reason: "日志实参为数据源标识/异常消息，内部生成，无日志注入面"
-  reviewBy: "2027-10-20"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CRLF_INJECTION_LOGS"
-  reason: "日志实参为数据源标识/异常消息，内部生成，无日志注入面"
   reviewBy: "2027-10-20"
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/StatementEvaluator.java"
@@ -450,7 +385,6 @@
   rule: "UnusedFormalParameter"
   reason: "签名必须与 DispatchRegistry.Handler<N> 接口及同类 handler 保持一致（walker/ctx 由分发层统一传入）；个别 handler 当前未使用 ctx，保持签名统一便于后续扩展与机械核对"
   reviewBy: "2027-10-20"
-
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/rules/AstWalker.java"
   rule: "UnusedFormalParameter"
@@ -1106,7 +1040,6 @@
   reason: "调用线程池在 finally 中 shutdownNow；Java 8 字节码下 ExecutorService 未实现 AutoCloseable，不能用 try-with-resources"
   reviewBy: "2027-10-22"
 
-
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectionCircuitBreaker.java"
   rule: "CRLF_INJECTION_LOGS"
   reason: "熔断状态日志参数为 cause 的可读文本（reasonOf 已剥离堆栈），不含 SQL/口令；格式串运行期拼接触发 SpotBugs 保守告警（同因第 1/2 处）"
@@ -1125,7 +1058,6 @@
   rule: "CRLF_INJECTION_LOGS"
   reason: "日志实参为失败分类与异常简单类名，内部生成，无日志注入面"
   reviewBy: "2027-10-20"
-
 
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollector.java"
   rule: "AvoidCatchingThrowable"
@@ -1217,7 +1149,6 @@
   reason: "动态代理 InvocationHandler 的 equals 语义即引用比较（与 java.lang.reflect.Proxy 契约一致）（同因第 4/4 处）"
   reviewBy: "2027-10-22"
 
-
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanMetrics.java"
   rule: "CloseResource"
   reason: "ScheduledExecutorService 在 stopSummaryLog 中统一 shutdownNow；Java 8 字节码下未实现 AutoCloseable"
@@ -1238,7 +1169,6 @@
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"
 
-
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/explain/PlanCollectorFactory.java"
   rule: "REC_CATCH_EXCEPTION"
   reason: "装配属于旁路能力：任何异常都必须降级为「不采集」而非打断 Filter 初始化（HC-1 fail-open）"
@@ -1249,12 +1179,10 @@
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"
 
-
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/ExplainEndToEndH2Test.java"
   rule: "UseUtilityClass"
   reason: "JUnit 5 测试类须可被框架实例化且不能为 final/私有构造器"
   reviewBy: "2027-10-22"
-
 
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/explain/PlanCorroboratorTest.java"
   rule: "UseUtilityClass"
@@ -1415,11 +1343,6 @@
   reason: "新增 12 参构造器承载归因配置；保留 11 参构造器以兼容 0.1/0.2 API，后续增参必须改用 builder"
   reviewBy: "2027-10-26"
 
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "AvoidCatchingThrowable"
-  reason: "染色步骤失败必须放行原始 SQL：染色只增加归因线索，绝不改变业务语句"
-  reviewBy: "2027-10-26"
-
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/attribution/AttributionResolverTest.java"
   rule: "AvoidCatchingThrowable"
   reason: "并发测试的工作线程需兜住 Error，否则线程静默死亡会导致用例永久挂起而非明确失败"
@@ -1542,16 +1465,6 @@
 - file: "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoaderTest.java"
   rule: "CloseResource"
   reason: "DCL 并发用例的线程池在 finally 块中 shutdownNow()，PMD 认不出 try/finally 成对释放"
-  reviewBy: "2027-10-30"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "CRLF_INJECTION_LOGS"
-  reason: "dbType 探测不匹配告警的日志实参为配置项与数据库自报产品名，内部来源，无日志注入面"
-  reviewBy: "2027-10-30"
-
-- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
-  rule: "GuardLogStatement"
-  reason: "logProbeMismatch 方法开头已 early-return 判过 LOG.isWarnEnabled()，PMD 未识别守卫与日志调用之间的 return 分支；内联 if 会抬高 runDbTypeProbe 的 CCN"
   reviewBy: "2027-10-30"
 
 - file: "e2e-verify/src/main/java/demo/VerifyMain.java"
@@ -1896,9 +1809,6 @@
   reason: "JMX 属性探测：缺失/未注册属预期分支，返回 -1 让调用方继续轮询"
   reviewBy: "2027-12-03"
 
-
-
-
 - file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/DruidVersionGuard.java"
   rule: "ReturnEmptyCollectionRatherThanNull"
   reason: "版本解析失败返回 null 表示无法解析，空数组则表示解析出零段版本，两者语义必须区分"
@@ -1962,3 +1872,69 @@
   rule: "UseUtilityClass"
   reason: "JUnit 测试类须可实例化且非 final"
   reviewBy: "2027-12-04"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-20"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢，不打断连接池主流程"
+  reviewBy: "2027-10-20"
+
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢（随代码从 Filter 迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢（随代码从 Filter 迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢（随代码从 Filter 迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢（随代码从 Filter 迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "AvoidCatchingThrowable"
+  reason: "fail-open 安全网：审计路径异常绝不外溢（随代码从 Filter 迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为内部状态/配置值/异常消息，无日志注入面（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为内部状态/配置值/异常消息，无日志注入面（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为内部状态/配置值/异常消息，无日志注入面（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为内部状态/配置值/异常消息，无日志注入面（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为内部状态/配置值/异常消息，无日志注入面（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CRLF_INJECTION_LOGS"
+  reason: "日志实参为内部状态/配置值/异常消息，无日志注入面（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy 关闭路径释放（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "CloseResource"
+  reason: "生命周期对象，统一在 destroy 关闭路径释放（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
+- file: "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/AuditEngine.java"
+  rule: "GuardLogStatement"
+  reason: "日志级别守卫为 early-return 形式，PMD 只认外层 if（随代码迁入 engine）"
+  reviewBy: "2027-10-20"
