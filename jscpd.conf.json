@@ -5,7 +5,10 @@
   "maxSize": "200kb",
   "absolute": true,
   "gitignore": true,
-  "reporters": ["console", "json"],
+  "reporters": [
+    "console",
+    "json"
+  ],
   "output": "target/jscpd",
   "ignore": [
     "**/node_modules/**",
@@ -25,10 +28,29 @@
   ],
   "threshold": 5,
   "formatsExts": {
-    "java": ["java"],
-    "javascript": ["js", "jsx", "mjs", "cjs"],
-    "typescript": ["ts", "tsx", "mts", "cts"],
-    "shell": ["sh", "bash"],
-    "yaml": ["yml", "yaml"]
-  }
+    "java": [
+      "java"
+    ],
+    "javascript": [
+      "js",
+      "jsx",
+      "mjs",
+      "cjs"
+    ],
+    "typescript": [
+      "ts",
+      "tsx",
+      "mts",
+      "cts"
+    ],
+    "shell": [
+      "sh",
+      "bash"
+    ],
+    "yaml": [
+      "yml",
+      "yaml"
+    ]
+  },
+  "_threshold_note": "threshold=5 是 jscpd 自身的固定阈值，它只是『别太烂』的下限，**不是**本项目的重复率判据。真正的判据是 scripts/jscpd-ratchet.cjs 的棘轮（同族、按比例、含 0.5% 容差），见 issue #79 子问题 2 / #80 第 2 块。保留此值是为了让裸 `jscpd .` 仍有一个安全网，而不是让它决定门禁结果。"
 }

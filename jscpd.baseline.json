@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2026-12-15T01:39:56.102Z",
+  "reason": "初始棘轮基线：在棘轮脚本与其测试入库后按当前工作树实测（issue #80 要求当场实测值）",
+  "commit": "6e6763a0c6c52d499ae739cc5a53f0a28c11ff08",
+  "lines": 85170,
+  "duplicatedLines": 1384,
+  "clones": 96,
+  "tolerance": 0.005,
+  "history": [
+    {
+      "recordedAt": "2026-12-15T01:38:33.818Z",
+      "commit": null,
+      "reason": "建立初始棘轮基线：按当前工作树实测（issue #80 要求用当场实测值）",
+      "lines": 84544,
+      "duplicatedLines": 1384
+    },
+    {
+      "recordedAt": "2026-12-15T01:38:36.576Z",
+      "commit": "6e6763a0c6c52d499ae739cc5a53f0a28c11ff08",
+      "reason": "建立初始棘轮基线：按当前工作树实测（issue #80 要求用当场实测值）",
+      "lines": 84544,
+      "duplicatedLines": 1384
+    }
+  ]
+}
