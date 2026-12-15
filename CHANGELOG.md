@@ -7,6 +7,32 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 重构：#72 last-good 三件套收成不可变快照
+
+`lastGoodExemptionSet` / `lastGoodExemptionPath` 原是两个独立 volatile 字段，靠
+「只在 `synchronized load()/reload()` 里成对写、且没有外部读者」这个**约定**保持成对。
+issue 判断正确：当前不构成 torn read，但约定一旦被下一次重构破坏，症状是并发下
+「路径不匹配却复用了旧台账」——**只在并发下出现，测试很难稳定复现**。
+
+**改动**：收成 `private volatile LastGood lastGood`，`LastGood` 是携带
+`{set, path, successEpochMillis}` 的不可变快照。
+
+- 成对性从**约定**变成**类型保证**：读者要么看到旧的完整快照，要么看到新的，没有中间态；
+- 顺带把 #69 的 `lastExemptionSuccessEpochMillis` 也纳入快照——它本来就是「这次成功」
+  的一部分，分开存会重演同一类问题；
+- `clearLastGood()` 从三行赋值变成一次 `= null`，「只清了其中两个」这种缺陷写不出来了；
+- 写侧仍由 `synchronized` 串行化（写整份快照，不依赖 CAS 重试），volatile 只负责发布。
+
+**新增 2 个结构守卫**（含变异验证）：`lastGoodIsSingleImmutableSnapshot`、
+`lastGoodSnapshotCoversAllThreeFacts`。
+
+> **守卫生效前我差点交付一个假绿**：第一版守卫用
+> `doesNotContain("private volatile " + name)` 做断言，变异测试（把独立字段加回去）
+> **没红**。原因有二：①断言依赖修饰符的**字面顺序**，换个写法就失效；
+> ②测试用相对路径读源码，工作目录换了就会读到另一个文件——且**读错文件不报错**。
+> 改为正则匹配字段声明 + 绝对路径 + 先断言文件存在后，变异测试才真的红。
+> 这正是 AGENTS.md 里「探针假阳性」的形态：检查执行了，但检查的不是它声称的东西。
+
 ### 可观测性：#71 例外台账健康度接入 JMX + 陈旧告警阈值
 
 例外台账是**放行开关**：它坏掉不会让业务报错，只会让审计悄悄多放行。此前三个观测点
