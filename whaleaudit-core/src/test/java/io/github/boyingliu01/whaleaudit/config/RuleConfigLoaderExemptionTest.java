@@ -398,6 +398,51 @@ class RuleConfigLoaderExemptionTest {
         assertThat(loader.current().getExemptionSet().size()).isEqualTo(1);
     }
 
+    // ---------- issue #70：同一文件的不同写法视为同路径 ----------
+
+    @Test
+    void sameFileWrittenDifferentlyStillReusesLastGood() throws IOException {
+        // 关键点：路径字符串同时参与 samePath 判定，不只是拿来打开文件。
+        // 若不做规范化，'./x.yaml' 与 'x.yaml' 会被当成两个路径 → 不复用 last-good。
+        File ledger = ledgerFile("slash-dot.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+
+        Properties jdbc = jdbcWithLedger(ledger);
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+
+        // 换成带 ./ 与 .. 的等价写法：同一文件、不同文本
+        File parent = ledger.getParentFile();
+        String dotted = parent.getAbsolutePath() + "/./" + parent.getName() + "/../" + ledger.getName();
+        jdbc.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH, dotted);
+        write(ledger, brokenYaml());
+        assertThat(loader.reload()).isTrue();
+
+        assertThat(loader.current().getExemptionSet().size())
+                .as("同一文件的不同写法必须判为同路径，坏台账时仍复用上一份")
+                .isEqualTo(1);
+        assertThat(loader.getExemptionLoadFailureCount()).isEqualTo(1L);
+    }
+
+    @Test
+    void relativeAndAbsolutePathToSameFileCountAsSamePath() throws IOException {
+        File ledger = ledgerFile("rel-abs.yaml");
+        write(ledger, entry("EX-1", FP, "2099-12-31"));
+        Properties jdbc = jdbcWithLedger(ledger);
+        RuleConfigLoader loader = new RuleConfigLoader(NO_CLASSPATH, jdbc);
+        assertThat(loader.load().getExemptionSet().size()).isEqualTo(1);
+
+        // 用绝对路径的成功记录，再用「路径首段冗余化」的等价写法触发失败
+        jdbc.setProperty(RuleConfigLoader.KEY_EXEMPTIONS_PATH,
+                ledger.getAbsolutePath().replace("/", "//"));
+        write(ledger, brokenYaml());
+        assertThat(loader.reload()).isTrue();
+
+        assertThat(loader.current().getExemptionSet().size())
+                .as("重复分隔符属于同一路径的等价写法，必须复用 last-good")
+                .isEqualTo(1);
+    }
+
     // ---------- issue #69：最后成功时间与 lastGood 同生命周期 ----------
 
     @Test

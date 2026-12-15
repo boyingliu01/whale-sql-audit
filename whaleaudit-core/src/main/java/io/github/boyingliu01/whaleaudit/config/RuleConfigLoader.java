@@ -12,6 +12,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -357,13 +358,47 @@ public final class RuleConfigLoader {
         this.lastExemptionSuccessEpochMillis = 0L;
     }
 
-    /** 台账路径解析：trim 后非空才生效；null/空白→null（未配置，例外特性不启用）。 */
+    /**
+     * 台账路径解析：trim 后非空才生效；null/空白→null（未配置，例外特性不启用）。
+     *
+     * <p><b>生效路径必须规范化（issue #70）</b>：路径字符串不只是「拿来打开文件」，
+     * 它还参与 {@code samePath} 判定（见 {@link #handleExemptionLoadFailure}）——
+     * 「失败路径是不是上次成功的那一个」。若不做规范化，{@code ./a.yaml} 与
+     * {@code a.yaml}、相对路径与绝对路径指向**同一个文件**却被当成两个路径，
+     * 结果是不复用 last-good、回落空台账。方向上是 fail-closed（多失效而非多放行），
+     * 但它把「同路径坏台账仍保留上一份」这条可用性保证悄悄作废了——
+     * 运维只会看到「台账明明没改名，为什么一次失败就全没了」。</p>
+     *
+     * <p>规范化用 {@code toAbsolutePath().normalize()}：
+     * <ul>
+     *   <li>{@code toAbsolutePath} 统一相对/绝对两种写法（打印好，便于日志对读）；</li>
+     *   <li>{@code normalize} 消解 {@code .} / {@code ..} 与重复分隔符。</li>
+     * </ul>
+     * <b>刻意不做</b> {@code toRealPath()}：它要求文件存在，而路径解析必须能在
+     * 「文件不存在」时正常返回（首次加载不存在的路径正是要报 firstLoad 的情形）。
+     * 也不解析符号链接——那会让「运维换了个软链指向」显得与原来同路径，
+     * 而软链换指向确实可能是指向另一份台账。</p>
+     */
     private static String parseExemptionsPath(Properties props) {
         String raw = props.getProperty(KEY_EXEMPTIONS_PATH);
         if (raw == null || raw.trim().isEmpty()) {
             return null;
         }
-        return raw.trim();
+        return normalizePath(raw.trim());
+    }
+
+    /**
+     * 把配置里的路径文本规范化为绝对、无冗余段的路径（issue #70）。
+     *
+     * <p>路径非法（如含 NUL 字节）时退回原文本：让后续打开文件时报出真实的
+     * 文件错误，而不是在解析阶段抛一个与用户操作无关的异常。</p>
+     */
+    private static String normalizePath(String path) {
+        try {
+            return Paths.get(path).toAbsolutePath().normalize().toString();
+        } catch (InvalidPathException e) {
+            return path;
+        }
     }
 
     /**
