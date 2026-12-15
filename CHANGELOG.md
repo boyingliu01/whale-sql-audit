@@ -7,6 +7,40 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 门禁：#75 PMD 噪声治理 + 违规棘轮（本仓库侧）
+
+xp-gate 的 legacy Java 臂跑 `pmd check -d .`，而 **PMD 7 用退出码 4 表示「发现违规」**，
+适配器把「任一非零」并进阻塞 → **仓库里只要有一条存量违规，每次提交都被卡**，
+与改动无关。正常应对变成 `--no-verify`，那等于抽掉整条门禁链。
+
+实测本仓 **1195 条**发现，其中近三分之一根本不是代码问题：
+
+| 类别 | 条数 | 处置 |
+|---|---|---|
+| `target/` 下 JMH 注解处理器生成代码 | **339** | A1：排除（构建产物，改不了也不该改） |
+| 4 条规则在本仓的误报 | **776** | A2：登记理由后不计入未登记总数 |
+| 其余真违规 | **80** | A3：冻结为基线，**不增长** |
+
+**A1 `scripts/gen-pmd-exclude-list.sh` + `.pmd-exclude-list`**
+PMD 7 的 `--exclude-file-list` 只认**精确路径**（`**/target/**` 这类 glob 不生效，实测确认）。
+所以清单从**实际扫描输出**生成，而不是猜文件名——构建产物名带哈希，猜不准。
+
+**A2 `config/pmd-exclusions.yaml`**
+登记 5 条规则的误报理由与「何时重新审视」，关键一条：
+`AvoidFieldNameMatchingMethodName`（213 条）命中的是 `private final X dataSource;` +
+`X dataSource()` —— **包内访问器 + private final 字段**的惯用写法，字段对外不可见，
+不存在该规则针对的「`obj.x` 与 `obj.x()` 混淆」。另列 5 条**主源码为 0、明确不排除**的规则。
+
+**A3 `scripts/pmd-ratchet.cjs` + `.pmd-baseline.json`**（20 条测试）
+两条判据，任一成立即红：① 未登记违规数上升；② **任一规则**命中上升
+（覆盖「总数持平但删误报加真违规」的结构变差）。刷新基线须写原因，旧基线进 `history`。
+
+**实测验证**：注入 1 条未登记违规 → 退出 1；删 1 条误报加 1 条真违规（总数不变）→ 仍退出 1。
+
+**一处自查**：CSV 解析器第一版把字段内 `"` 当结束符，含逗号的消息会让 `rule` 读成
+`c appears 3 times`——**不崩、照常绿，但每条违规的规则名都是错的**。测试发现后改为
+RFC4180，并把表头识别从「第 0 行」改为**按内容判定**（按位置会吃掉一条真实违规）。
+
 ### 门禁：#79/#80 第三方 import 禁止门禁（子问题 1）
 
 拆出 `AuditEngine` 之后，这条规则**第一次有了真实对象**：engine 必须保持池中性。

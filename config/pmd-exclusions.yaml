@@ -1,0 +1,71 @@
+# PMD 误报排除登记（issue #75 本仓侧）
+#
+# 本文件登记的是「规则在本仓库属于误报」的**理由**，不是「把这些规则关掉」。
+# 每一条都必须写出：命中了什么形态、为什么在这个代码库里不是缺陷、以及
+# 「什么情况下要重新审视」。没有理由的排除等于静默关闭门禁。
+#
+# 读取方：scripts/pmd-ratchet.cjs（A3）。本文件只影响**存量计数**的归类，
+# 不影响 PMD 本身的执行——被排除的命中仍会计入 .pmd-baseline.json，
+# 所以将来有人滥用这条规则把它当橡皮擦时，基线会看见。
+
+excludedRules:
+
+  AvoidFieldNameMatchingMethodName:
+    hits: 213           # 2026-12-15 实测（排除构建产物后）
+    form: "private final 字段 + 同名包内访问器，如 `private final X dataSource;` 与 `X dataSource()`"
+    why: >
+      该规则针对的是 JavaBean 的「公共 field + 同名方法」组合——那种写法会让
+      `obj.x` 与 `obj.x()` 在阅读时分不清哪个是值、哪个是调用。本仓库的形态是
+      **package-private 访问器 + private final 字段**：字段对外不可见，同名方法
+      就是它唯一的读取入口，不存在歧义。这是本仓库统一的数据隐藏写法
+      （AuditConfig / ExplainConfig / DisposalContext / Violation / ExemptionEntry 等
+      全部如此），把它改名为 getX() 会与本仓既有风格冲突，收益为零。
+    revisit: "若将来有类把字段提升为 public（或改用 getX() 命名），本条应重新核对是否仍适用。"
+
+  AvoidDuplicateLiterals:
+    hits: 264
+    form: "测试与夹具里重复出现的期望值字面量，如 \"WH001\" / \"blocked\""
+    why: >
+      测试中的重复字面量是**期望值**，不是待提取的常量。把它们抽成常量会让断言变成
+      `isEqualTo(EXPECTED)` 这种恒真式——那正是本仓 .principlesrc 里 magic-numbers
+      排除项已经论证过的同一个理由（测试价值来自「把文档里的数字逐字写进断言」）。
+      主源码侧仅 29 条，且多为规则 ID 常量字符串。
+    revisit: "主源码侧若显著增长，应单独审视而不是继续套用本排除。"
+
+  AvoidLiteralsInIfCondition:
+    hits: 178
+    form: "`if (x > 0)` / `if (n == 1)` 之类的边界比较"
+    why: >
+      规则本意是防止魔法数字散落。但本仓的主源码这类字面量集中在三处：
+      边界判断（0 / 1 / -1）、HTTP/指标口径常量、以及 null/空串以外的显式比较。
+      把它们提成具名常量会得到 `if (x > ZERO)` 这类**信息量为零**的变体；
+      真正的魔法数（如 256 KiB / 10000 项 / 200 层）本仓早已是具名常量。
+    revisit: "若出现与业务口径相关的裸数字（如超时毫秒数），应具名而非套用本排除。"
+
+  AvoidCatchingGenericException:
+    hits: 94
+    form: "`catch (Exception e)` / `catch (Throwable t)` —— fail-open 安全网"
+    why: >
+      本仓的审计组件有一条**贯穿全局的硬性要求**：审计器自身故障绝不能影响业务 SQL
+      （fail-open）。因此主路径上刻意捕获宽异常，并配 `// NOPMD` 与理由。
+      这不是疏忽，是不能收窄的——收窄成具体异常类型会让未预期的异常外溢到连接池。
+      （测试侧的 30 条是测试夹具的同类写法。）
+    revisit: "若某处捕获宽异常**没有** fail-open 理由，应直接修代码而不是套用本排除。"
+
+  NullAssignment:
+    hits: 27
+    form: "显式置 null 表示「本阶段之后不可用」"
+    why: >
+      本仓用 null 表达「组件未装配 / 已销毁」，并在每个使用点判空
+      （见 ViolationDisposer / AuditEngine 的 dispose 语义）。这些置 null 是
+      生命周期状态转移，不是遗漏初始化。
+    revisit: "若出现「先 null 后必须判空」的易错链，应考虑 Optional 或显式状态对象。"
+
+maintains:
+  # 这些规则主源码侧实测为 0，保持**不排除**：将来一旦出现就是新问题。
+  notExcluded:
+    - CloseResource
+    - InvalidLogMessageFormat
+    - DoNotThrowExceptionInFinally
+    - MoreThanOneLogger
+    - UseLocaleWithCaseConversions

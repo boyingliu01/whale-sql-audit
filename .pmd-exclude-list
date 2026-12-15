@@ -1,0 +1,15 @@
+# 构建产物与 JMH 注解处理器生成代码（非手写源码，PMD 命中无法修复）
+# 由 scripts/gen-pmd-exclude-list.sh 从实际扫描输出生成，勿手改
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/CacheBenchmark_getHit_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/CacheBenchmark_getOrLoadHit_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/CacheContentionBenchmark_getHit_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/CacheContentionBenchmark_getOrLoadHit_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/FilterOverheadBenchmark_executeQuery_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/FilterOverheadBenchmark_prepareStatement_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/FingerprintBenchmark_dialectOf_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/FingerprintBenchmark_parameterizeString_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/FingerprintBenchmark_parseAndParameterize_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/FingerprintBenchmark_sha256Hex_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/ParseBenchmark_parse_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/ParseBenchmark_scanLongLegal_jmhTest.java
+./whaleaudit-bench/target/generated-sources/annotations/io/github/boyingliu01/whaleaudit/bench/jmh_generated/ParseBenchmark_scanSimple_jmhTest.java
