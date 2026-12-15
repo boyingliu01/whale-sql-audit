@@ -239,7 +239,7 @@ R1 两席同时指出的两难：一次性口头结论会沦为注释；而把�
 |---|---|---|
 | `GATE_DIR` | `whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/` | 新增测试类内的 `private static final String` |
 | `BASE_SHA` | `f5fdf19` | 同上一处 |
-| `GATE_FILES` | 17 项显式 `List<String>`（名字集合，逐字符） | 同上一处 |
+| `GATE_FILES` | 21 项显式 `List<String>`（名字集合，逐字符） | 同上一处 |
 | `RULES_STARTERS` | 8 条启动清单（== `WhaleRules.defaults()` 当前注册的 Whale001–Whale008；反射校验器要求清单与注册表逐条相等，缺项或多项都红。原始 brief 的「扩到 33 条」属后续 M0 阶段，本 sprint 不预留空条目） | 同上一处 |
 | `MATRIX_IDS` | 主矩阵 1–40 ∪ `SPI-①…SPI-⑩` = 50 | 同上一处 |
 | `FAIL_CLOSED_IDS` | 15 条 | 同上一处 |

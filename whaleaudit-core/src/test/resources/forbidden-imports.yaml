@@ -1,0 +1,32 @@
+# 第三方 import 禁止规则（issue #79 子问题 1 / #80 第 1 块）
+#
+# 由 whaleaudit-core 的 ForbiddenImportGateTest 执行（fail-closed）。
+#
+# ─────────────────────────────────────────────────────────────────────────────
+# 为什么禁止面是「子包」而不是整个 groupId
+#
+# Druid 在本项目有两个角色：
+#   · SQL AST 解析器（com.alibaba.druid.DbType / SQLUtils）——核心引擎，与连接池无关，
+#     接入 HikariCP 时照用；
+#   · 连接池拦截（com.alibaba.druid.filter / .proxy 包）——只属于 Druid 适配器。
+#
+# 所以禁止「com.alibaba.druid」会把解析器一起禁掉，等于要求重写引擎。
+# 本配置禁止的是「连接池接入面」那几个子包，颗粒度由真实边界决定，不由 groupId 决定。
+# ─────────────────────────────────────────────────────────────────────────────
+
+# 适配器自身当然要引用连接池类型——按**文件精确**豁免，而不是豁免整个目录：
+# 「适配器可以引用」与「适配器目录下任何文件都可以引用」是两件事，
+# 后者会让新增一个同目录工具类时又悄悄把耦合带回来。
+exemptions:
+  - "src/main/java/io/github/boyingliu01/whaleaudit/filter/WhaleAuditFilter.java"
+
+rules:
+  - name: druid-pool-api-outside-adapter
+    prefixes: ["com.alibaba.druid.filter", "com.alibaba.druid.proxy", "com.alibaba.druid.pool", "com.alibaba.druid.stat"]
+    scope: ["src/main/java"]
+    reason: "连接池接入面只能出现在 WhaleAuditFilter 适配器里；AuditEngine 必须池中性，否则接入第二个连接池时只能复制一份审计逻辑"
+
+  - name: hikari-api-confined-to-adapter
+    prefixes: ["com.zaxxer.hikari"]
+    scope: ["src/main/java"]
+    reason: "HikariCP 的接入方案是 JDBC 装饰器，刻意保持零 Hikari 编译依赖；一旦有 import 就违背该设计"

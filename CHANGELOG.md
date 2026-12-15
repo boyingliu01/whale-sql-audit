@@ -7,6 +7,43 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 门禁：#79/#80 第三方 import 禁止门禁（子问题 1）
+
+拆出 `AuditEngine` 之后，这条规则**第一次有了真实对象**：engine 必须保持池中性。
+
+**新增（`gate` 包，4 文件）**：
+
+| 文件 | 作用 |
+|---|---|
+| `ForbiddenImportRules` | `forbidden-imports.yaml` 的严格解析器，超 schema 一律抛错 |
+| `ForbiddenImportScanner` | 前缀扫描（点分段边界匹配） |
+| `JavaLexical` | Unicode 转义解码 + 注释/字面量剥离（**顺序不可换**） |
+| `ForbiddenImportGateTest` | 23 例，覆盖 #80 验收清单 7 类 |
+
+**关键设计判断：禁止面是「子包」而不是整个 groupId。**
+Druid 在本项目有两个角色——SQL AST 解析器（`DbType` / `SQLUtils`，属引擎，接 Hikari 时照用）
+与连接池拦截（`.filter` / `.proxy`，只属适配器）。禁整个 `com.alibaba.druid` 会把解析器
+一起禁掉，**等于要求重写引擎**。规则颗粒由真实边界决定，不由 groupId 决定——
+这正是 #80 问的「重做时请先确认实际边界」的答案。
+
+**为什么 Unicode 转义必须先于剥注释**：Java 规范规定转义在<b>任何词法元素之前</b>处理。
+先剥注释再解转义，会漏掉 `// <转义换行> import ...` 这类形态；只在纯文本上搜包名，
+则 `...jdbc.<转义>C onnectionProxy` 能绕过。
+
+**实现过程中踩到并修掉的两个真实缺陷**：
+
+1. **路径坐标系错误**：测试用相对 `CORE_MAIN` 的路径去匹配 `scope: ["src/main/java"]`，
+   导致每条规则都在静默跳过——门禁「扫了全部文件、一条没命中」。
+   **变异测试发现的**（内联 FQCN 注入 engine 时门禁仍然绿）。已修正并加
+   「至少命中一个文件」空跑守卫。
+2. **源码里的字面转义序列会被 javac 先解码**，让门禁自己的文件编译失败。
+   已改用运行期拼接——这正好是「转义先于词法」的旁证。
+
+**变异验证**：engine 内联 `com.alibaba.druid.proxy`（不 import）→ 门禁报出精确行号。
+
+**配套**：`GATE_FILES` 常量 17 → 21 并同步设计文档（该清单是 gate 目录的唯一权威源，
+新增门禁文件必须显式登记）。
+
 ### 重构：#79/#80 拆出池中性 AuditEngine（多连接池支持的前置）
 
 用户已明确范围：**只支持 Druid 与 HikariCP 两个，无明确需求不再扩充**。这让 #79 里

@@ -64,6 +64,13 @@ class GuardInvariantsTest {
             "ExemptionReviewTest.java",
             "ExemptionsParser.java",
             "ExemptionsParserTest.java",
+            // issue #79 子问题 1：第三方 import 禁止门禁（#80 第 1 块）。
+            // 登记在此是因为 GATE_FILES 是 gate 目录的**唯一权威清单**——
+            // 新增门禁文件必须显式登记，否则「gate 目录零改动」这条不变量会把它当成篡改。
+            "ForbiddenImportGateTest.java",
+            "ForbiddenImportRules.java",
+            "ForbiddenImportScanner.java",
+            "JavaLexical.java",
             "JvmConfigGuardTest.java",
             "MetricsDocConsistencyTest.java",
             "PgRealProfileConsistencyTest.java",
@@ -131,7 +138,7 @@ class GuardInvariantsTest {
     /**
      * @test REQ-M0A-01
      * @covers AC-M0A-01-1
-     * @intent ls-tree 名字集合与 17 项常量全等；HEAD 与索引相对 HEAD 在该目录均无任何记录（A/M/D/R/C/T 任一即红）
+     * @intent ls-tree 名字集合与 21 项常量全等；HEAD 与索引相对 HEAD 在该目录均无任何记录（A/M/D/R/C/T 任一即红）
      *
      * <p>判的是「相对于 HEAD 的 gate 目录零改动」，不再绑定某个写死的 sprint 起点：
      * 后者把一次提交的历史事实当成永久判据，对之后的每个正常提交都没有判别力。
@@ -143,7 +150,7 @@ class GuardInvariantsTest {
     void gateDirectoryIsUnchanged() {
         Set<String> names = lsTreeFiles("HEAD", GATE_DIR);
         assertEquals(new LinkedHashSet<>(GATE_FILES), names,
-                "gate 目录的文件集与 17 项常量不等。常量有/基线无=" + minus(GATE_FILES, names)
+                "gate 目录的文件集与 21 项常量不等。常量有/基线无=" + minus(GATE_FILES, names)
                         + "；基线有/常量无=" + minus(names, GATE_FILES));
         List<String> records = new ArrayList<>();
         records.addAll(diffNameStatus("HEAD", GATE_DIR));
@@ -190,8 +197,8 @@ class GuardInvariantsTest {
     @Test
     @DisplayName("REQ-M0A-05 常量表自洽")
     void constantsAreSelfConsistent() {
-        assertEquals(17, GATE_FILES.size(), "GATE_FILES 必须恰 17 项");
-        assertEquals(17, new LinkedHashSet<>(GATE_FILES).size(), "GATE_FILES 不得有重复");
+        assertEquals(21, GATE_FILES.size(), "GATE_FILES 必须恰 21 项");
+        assertEquals(21, new LinkedHashSet<>(GATE_FILES).size(), "GATE_FILES 不得有重复");
         assertTrue(RULES_STARTERS.size() > 1, "RULES_STARTERS 必须有实际条目");
         assertEquals(RULES_STARTERS.size(), new LinkedHashSet<>(RULES_STARTERS).size(),
                 "RULES_STARTERS 不得有重复");
