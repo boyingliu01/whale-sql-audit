@@ -144,32 +144,46 @@ public final class RuleConfigLoader {
     /** 上次成功加载的 merged 配置内容签名（F3：仅内容真实变化时递增 configVersion） */
     private String lastMergedSignature;
     /**
-     * 上次成功解析的例外台账（REQ-002 / DD-010）：volatile 保证跨线程可见性，
-     * <b>同路径</b>解析失败时复用此值（fail-closed，绝不放行）。{@code null} 表示当前路径从未成功加载过。
-     * 仅在 reload 单线程写、处置热路径读，配合 {@link ExemptionSet} 不可变实现原子发布无 torn read。
-     * 与 {@link #lastGoodExemptionPath} 成对：路径切换/取消时清空，避免复活已退役台账（MC-01）。
+     * 「当前生效台账路径的 last-good 快照」（issue #72）。
+     *
+     * <p><b>为什么是一个对象而不是几个 volatile 字段</b>：台账、路径、成功时间是
+     * <b>同一次解析的同一份事实</b>。此前它们是分立的 volatile，靠「只在
+     * {@code synchronized load()/reload()} 里成对写、且没有外部读者」这个**约定**保持成对。
+     * 约定本身没错，但它有两个问题：①不写下来就没人知道；②一旦有人新增一个非同步
+     * 读取入口（比如某个 gauge 直接读字段）、或把某次更新移到锁外，成对性就静默失效，
+     * 而症状是「路径不匹配却短暂复用了旧集」——<b>只在并发下出现，测试很难稳定复现</b>。</p>
+     *
+     * <p>收成一个不可变对象后，成对性变成<b>类型上的保证</b>：读者要么看到旧的完整快照，
+     * 要么看到新的完整快照，不存在「新路径 + 旧台账」的中间态。
+     * 这与 {@code null}（从未成功）的语义也更清楚——一个 {@code null} 就代表全部失效。</p>
+     *
+     * <p>写侧仍由 {@code synchronized load()/reload()} 串行化（写入的仍是整份快照，
+     * 不依赖 CAS 重试）；本字段的 volatile 只负责<b>安全发布</b>给读侧。</p>
      */
-    private volatile ExemptionSet lastGoodExemptionSet;
+    private volatile LastGood lastGood;
+
     /**
-     * {@link #lastGoodExemptionSet} 对应的台账路径（MC-01）：仅当失败路径与此相同才复用 lastGood；
-     * 路径切换或取消配置时清空 lastGood，使「当前配置意图已退役的豁免」不会因新文件损坏而重新放行。
+     * 一次成功解析的快照：台账 + 路径 + 成功时间，三者同源、不可变。
+     *
+     * <p>把成功时间也放进来（issue #69 的结论）：它就是「这次成功」的一部分，
+     * 分开存会重演同一类问题——两个字段必须一起更新才成立。</p>
      */
-    private volatile String lastGoodExemptionPath;
+    private static final class LastGood {
+        private final ExemptionSet set;
+        private final String path;
+        private final long successEpochMillis;
+
+        LastGood(ExemptionSet set, String path, long successEpochMillis) {
+            this.set = set;
+            this.path = path;
+            this.successEpochMillis = successEpochMillis;
+        }
+    }
+
     /** 最近一次 reload 过期扫描的过期条目数（REQ-002 / AC-002-06 gauge）：无流量也暴露台账腐化。 */
     private volatile int lastExpiredExemptionCount;
     /** 台账加载累计失败次数（FC-M06 gauge）：暴露台账腐化频率，配合最后成功时间判断复用台账陈旧度。 */
     private final AtomicLong exemptionLoadFailureCount = new AtomicLong();
-    /**
-     * 当前生效台账路径**最后一次成功解析**的 epoch millis（FC-M06 gauge）：0 = 当前路径从未成功。
-     *
-     * <p><b>语义是「与当前路径同源」（issue #69）</b>：它必须与 {@link #lastGoodExemptionSet} /
-     * {@link #lastGoodExemptionPath} 同生命周期，路径切换或取消配置时**一并清零**。
-     * 否则运维会读到一个矛盾组合——{@code entryCount=0}（当前无生效条目）却
-     * {@code lastSuccess} 停在很久以前，看起来像「台账正在腐化」，实际只是换过路径。
-     * 失败日志里的 {@code lastSuccessAgeMillis} 也据此算，清零后该字段回落 -1
-     * （「无同路径成功记录可比较」），而不是拿上一路径的时间戳算出一个假的陈旧度。</p>
-     */
-    private volatile long lastExemptionSuccessEpochMillis;
 
     public RuleConfigLoader() {
         this(null);
@@ -334,7 +348,7 @@ public final class RuleConfigLoader {
      * 解析例外台账（REQ-002 / Fork3A）：每 reload 周期无条件重读重解析（不做 mtime/签名短路）。
      *
      * <p>未配置路径→空台账并清空 lastGood（特性 opt-in / 应急旁路，非错误）；解析成功→记录
-     * {@link #lastGoodExemptionSet} + 路径 + 成功时间；解析/IO 失败→{@link #handleExemptionLoadFailure}
+     * {@link LastGood} 快照（台账 + 路径 + 成功时间）；解析/IO 失败→{@link #handleExemptionLoadFailure}
      * 隔离（仅同路径复用旧值，否则空台账 + ERROR），<b>不外抛 doLoad</b>，故 rules 仍正常更新不冻结
      * （fail-closed 体现在保留同路径旧台账绝不放行，且绝不复活已切换/取消路径的退役台账）。</p>
      */
@@ -347,9 +361,8 @@ public final class RuleConfigLoader {
         }
         try {
             ExemptionSet parsed = ExemptionSet.of(ExemptionsParser.parse(Paths.get(path)));
-            this.lastGoodExemptionSet = parsed;
-            this.lastGoodExemptionPath = path;
-            this.lastExemptionSuccessEpochMillis = System.currentTimeMillis();
+            // 一次写入整份快照：台账 / 路径 / 成功时间同时生效（issue #72）。
+            this.lastGood = new LastGood(parsed, path, System.currentTimeMillis());
             return parsed;
         } catch (IOException | RuntimeException e) {
             return handleExemptionLoadFailure(path, e);
@@ -357,15 +370,13 @@ public final class RuleConfigLoader {
     }
 
     /**
-     * 清空「当前路径的 lastGood 三件套」：台账 + 路径 + 最后成功时间（issue #69）。
+     * 清空 last-good 快照（issue #69 / #72）：台账 + 路径 + 成功时间一次失效。
      *
-     * <p>三者同源，必须一起失效。此前是两处各写两行赋值，成功时间被漏在
-     * 两处之外——收成一个方法后，「新加一个同源字段」只会被提醒到这里。</p>
+     * <p>因为三者现在同属一个不可变对象，这里只剩一次赋值——
+     * 「只清了其中两个」这种缺陷在类型上已经写不出来。</p>
      */
     private void clearLastGood() {
-        this.lastGoodExemptionSet = null;
-        this.lastGoodExemptionPath = null;
-        this.lastExemptionSuccessEpochMillis = 0L;
+        this.lastGood = null;
     }
 
     /**
@@ -421,8 +432,10 @@ public final class RuleConfigLoader {
     private ExemptionSet handleExemptionLoadFailure(String path, Exception e) {
         long failures = this.exemptionLoadFailureCount.incrementAndGet();
         // MC-01：仅同路径失败才复用；路径切换/首次加载一律空台账（fail-closed 对当前配置意图）
-        boolean samePath = path.equals(this.lastGoodExemptionPath);
-        ExemptionSet lastGood = samePath ? this.lastGoodExemptionSet : null;
+        // 一次读整份快照：不会出现「读到的是新路径、拼上的是旧台账」（issue #72）
+        LastGood snapshot = this.lastGood;
+        boolean samePath = snapshot != null && path.equals(snapshot.path);
+        ExemptionSet lastGood = samePath ? snapshot.set : null;
         boolean firstLoad = lastGood == null;
         ExemptionSet result = firstLoad ? ExemptionSet.empty() : lastGood;
         if (!samePath) {
@@ -431,7 +444,7 @@ public final class RuleConfigLoader {
             // 留着它会让本方法的 lastSuccessAgeMillis 拿上一路径的时间算陈旧度。
             clearLastGood();
         }
-        long lastSuccess = this.lastExemptionSuccessEpochMillis;
+        long lastSuccess = samePath && snapshot != null ? snapshot.successEpochMillis : 0L;
         long ageMillis = (!firstLoad && lastSuccess != 0L) ? System.currentTimeMillis() - lastSuccess : -1L;
         if (LOG.isErrorEnabled()) {
             LOG.error("whaleAudit 例外台账加载失败（fail-closed，绝不放行）path={} exceptionType={} reusedLastGood={} firstLoad={} "
@@ -482,7 +495,8 @@ public final class RuleConfigLoader {
      * 不会出现「当前无生效条目、最后成功时间却停在很久以前」的矛盾组合（issue #69）。</p>
      */
     public long getLastExemptionSuccessEpochMillis() {
-        return lastExemptionSuccessEpochMillis;
+        LastGood snapshot = lastGood;
+        return snapshot == null ? 0L : snapshot.successEpochMillis;
     }
 
     /** 当前生效台账条目数（FC-M06 gauge）：失败复用/空台账时反映实际生效规模。 */

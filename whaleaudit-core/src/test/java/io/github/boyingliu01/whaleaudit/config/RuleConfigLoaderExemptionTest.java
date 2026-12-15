@@ -15,7 +15,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -396,6 +398,65 @@ class RuleConfigLoaderExemptionTest {
         write(ledger, brokenYaml());
         assertThat(loader.reload()).isTrue();
         assertThat(loader.current().getExemptionSet().size()).isEqualTo(1);
+    }
+
+    // ---------- issue #72：last-good 快照成对发布（结构守卫） ----------
+
+    @Test
+    void lastGoodIsSingleImmutableSnapshot() throws IOException {
+        // 这条守的是**结构**：台账 / 路径 / 成功时间必须"同生共死"。
+        // 它们是同一次解析的同一份事实，若拆成多个字段，就只能靠「只在 synchronized
+        // 块里成对写、且没有外部读者」这个约定维持——约定一旦被下一次重构破坏，
+        // 症状是并发下"路径不匹配却复用了旧台账"，测试很难稳定复现。
+        String source = readSource();
+
+        // 用正则匹配"独立的字段声明"，与修饰符/换行/空白写法无关。
+        // 第一版用 `doesNotContain("private volatile " + name)`——那种断言只要换个
+        // 修饰符顺序（final / transient / 换行断行）或改下缩进就静默失效。
+        List<String> forbidden = Arrays.asList(
+                "lastGoodExemptionSet", "lastGoodExemptionPath", "lastExemptionSuccessEpochMillis");
+        for (String name : forbidden) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("(?:^|[\\s;{])(?:private|protected|public|static|final|volatile|transient)"
+                            + "[\\w\\s]*?\\b" + name + "\\s*[;=]", java.util.regex.Pattern.MULTILINE)
+                    .matcher(source);
+            assertThat(m.find())
+                    .as("字段 %s 不应再作为独立字段存在——它必须与同源数据一起发布（issue #72）。"
+                            + "若确需拆开，请先说明并发契约并更新本守卫", name)
+                    .isFalse();
+        }
+        assertThat(source)
+                .as("last-good 必须由一个不可变快照持有")
+                .contains("LastGood lastGood")
+                .contains("private static final class LastGood");
+    }
+
+    @Test
+    void lastGoodSnapshotCoversAllThreeFacts() throws IOException {
+        // 快照必须同时携带三者，否则"成对"只是换了个地方继续靠约定。
+        String source = readSource();
+        int start = source.indexOf("private static final class LastGood");
+        assertThat(start).as("LastGood 快照类必须存在").isPositive();
+        String body = source.substring(start, Math.min(source.length(), start + 900));
+
+        assertThat(body).contains("ExemptionSet set").contains("String path")
+                .contains("long successEpochMillis");
+    }
+
+    /**
+     * 读取主源码文本（供结构守卫断言）。
+     *
+     * <p>用**绝对路径**而不是相对路径：surefire 的 working directory 是模块目录，
+     * 而同一个测试也可能被别的构建方式从仓库根启动——相对路径会随启动方式指向不同文件，
+     * 而「读到另一个文件」不会报错，只会让守卫**看错对象却显示通过**。</p>
+     */
+    private static String readSource() throws IOException {
+        Path path = Paths.get("src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java")
+                .toAbsolutePath();
+        assertThat(Files.exists(path))
+                .as("结构守卫的目标文件必须存在，否则断言会空跑：%s", path)
+                .isTrue();
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 
     // ---------- issue #70：同一文件的不同写法视为同路径 ----------
