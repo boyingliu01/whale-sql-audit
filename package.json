@@ -10,7 +10,11 @@
     "gates:jscpd": "jscpd -c jscpd.conf.json . && node scripts/jscpd-ratchet.cjs",
     "gates:principles": "tsx node_modules/@boyingliu01/xp-gate/principles/index.ts",
     "gates:jscpd:ratchet": "node scripts/jscpd-ratchet.cjs",
-    "test:jscpd-ratchet": "node scripts/jscpd-ratchet.test.cjs"
+    "test:jscpd-ratchet": "node scripts/jscpd-ratchet.test.cjs",
+    "gates:pmd": "pmd check -d . -R category/java/errorprone.xml --exclude-file-list .pmd-exclude-list -f csv > target/pmd-report.csv || true; node scripts/pmd-ratchet.cjs --csv target/pmd-report.csv",
+    "gates:pmd:ratchet": "node scripts/pmd-ratchet.cjs",
+    "test:pmd-ratchet": "node scripts/pmd-ratchet.test.cjs",
+    "gen:pmd-exclude": "bash scripts/gen-pmd-exclude-list.sh"
   },
   "devDependencies": {
     "tsx": "4.20.6"
