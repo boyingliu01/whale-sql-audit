@@ -7,8 +7,10 @@
     "node": ">=18.0.0"
   },
   "scripts": {
-    "gates:jscpd": "jscpd .",
-    "gates:principles": "tsx node_modules/@boyingliu01/xp-gate/principles/index.ts"
+    "gates:jscpd": "jscpd -c jscpd.conf.json . && node scripts/jscpd-ratchet.cjs",
+    "gates:principles": "tsx node_modules/@boyingliu01/xp-gate/principles/index.ts",
+    "gates:jscpd:ratchet": "node scripts/jscpd-ratchet.cjs",
+    "test:jscpd-ratchet": "node scripts/jscpd-ratchet.test.cjs"
   },
   "devDependencies": {
     "tsx": "4.20.6"

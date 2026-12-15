@@ -7,6 +7,35 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 门禁：#79/#80 重复率棘轮（子问题 2）
+
+issue #79 子问题 2 与 #80 第 2 块：jscpd 原来只有 `threshold: 5` 的**固定阈值**，
+重复率低于 5% 就通过——从 1.6% 涨到 4.9% 也**没人会拦**，而 4.9% 是当前水平的 3 倍。
+
+**新增 `scripts/jscpd-ratchet.cjs`**（+ 27 条测试 `jscpd-ratchet.test.cjs`）：
+
+- 按**比率**而非绝对行数比较：`curDup/curLines > baseDup/baseLines × (1+tolerance)` 判红。
+  绝对数会随项目变大而自然上涨，按绝对数要么必然误红、要么放过真实改善；
+- 容差 0.5%（相对）。取值不是「噪声余量」而是**按小于最小克隆块**选的：
+  `minLines: 10`，0.5% 相对上浮对应本仓约 8 行 < 10 行，故**任何真实重复块新增都必然超限**；
+- fail-closed：报告/基线缺字段、零行、重复行 > 总行、schema 不符一律退出 2；
+- **零行当失败**：jscpd「扫了 0 个文件」仍退出 0 并打印 `Found 0 clones`，
+  与「无重复」长得一模一样（AGENTS.md 登记过的陷阱）；
+- 刷新基线须给原因（≥10 字符），旧基线进 `history`，不丢审计链。
+
+**基线用当场实测值**：1,384 / 85,170 行 = **1.625%**（96 个克隆）。
+issue #80 明确要求不得沿用历史数字——而两个历史数字**都不对**：issue #79 说 0.17%，
+#80 引用旧基线说 1.35%，实测 1.625%。这正是它要求重测的理由。
+
+**端到端验证**：注入一个 14 行的真实重复块（1.625% → 1.641%），棘轮**退出 1**；
+删除后回到 0。旧的 5% 阈值对这种变化完全无感。
+
+**与 xp-gate Gate 2 的分工**：Gate 2 源码明写 "duplicates stay a warning"，从不阻断。
+本棘轮补的正是它明确不做的那部分，两者不重复。
+
+**接入**：`npm run gates:jscpd`（jscpd + 棘轮）、新增 CI job `jscpd-ratchet`
+（先跑棘轮自身的测试，再测重复率、再判）。`CONTEXT.md` 补一节说明三条反直觉约定。
+
 ### 重构：#72 last-good 三件套收成不可变快照
 
 `lastGoodExemptionSet` / `lastGoodExemptionPath` 原是两个独立 volatile 字段，靠

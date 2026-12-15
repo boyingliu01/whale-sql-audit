@@ -156,6 +156,31 @@ mvn -B -ntp -pl whaleaudit-core test -Dtest='*Consistency*'   # 文档⇄代码�
 
 ---
 
+## 四点五、重复率棘轮（jscpd）
+
+`jscpd.conf.json` 的 `threshold: 5` 是 **jscpd 自身的固定阈值**，它只说「别太烂」，
+**不是本项目的判据**。真正的判据是 `scripts/jscpd-ratchet.cjs`：
+
+```bash
+npm run gates:jscpd    # 跑 jscpd + 棘轮（CI 同一条命令）
+npm run gates:jscpd:ratchet   # 只判（已生成报告时）
+```
+
+三条**反直觉**的约定，改之前先读：
+
+1. **按比率判，不按绝对行数。** 项目变大时绝对重复行数会自然上涨；若按绝对数设上限，
+   项目一大就必然误红，而按绝对数「没变差」又会放过一次真实的改善。
+2. **容差 0.5% 不是噪声余量，是按「小于最小克隆块」选的。** `minLines: 10`，0.5% 相对上浮
+   对应本仓约 8 行 < 10 行，所以**任何真实重复块新增都必然超出容差**，而遍历顺序差异不会。
+3. **刷新基线必须写原因，旧基线进 `history`。** 基线被悄悄重置过一次，
+   就再也说明不了「没有变差」。这与 `.ccn-baseline.json`「不要改基线」同一思路。
+
+> **与 xp-gate Gate 2 的关系**：Gate 2 把重复块只当 **WARN**（其源码明写
+> "duplicates stay a warning"），从不阻断。所以「重复率上升会被拦住」这件事
+> **只由本棘轮提供**——它不是在重复 Gate 2 的工作，而是在补它明确不做的部分。
+
+---
+
 ## 五、NFR 证据链在哪
 
 NFR 的数据、报告、决策卡都在 `docs/nfr/` 下，**具体的 phase 目录、报告文件名、

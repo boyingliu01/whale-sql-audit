@@ -42,6 +42,39 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  jscpd-ratchet:
+    # issue #79 子问题 2 / #80 第 2 块：重复率棘轮。
+    #
+    # 为什么单开一个 job：它与 Java 构建无关（只需要 node + jscpd），单独跑最快，
+    # 且「重复率变差」与「测试挂了」是两种完全不同的修法，混在同一条红里分不清。
+    #
+    # 判定口径（见 scripts/jscpd-ratchet.cjs）：按**比率**而非绝对行数比较，
+    # 允许 0.5% 相对容差吸收遍历顺序等噪声；超出即红。
+    name: jscpd ratchet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install jscpd
+        run: npm install --no-save jscpd@4
+
+      - name: Verify the ratchet itself
+        # 先证明棘轮「该红的时候会红」。一个恒绿的棘轮比没有棘轮更糟，
+        # 因为它会让「今天不比昨天差」这条性质看起来已经被守住。
+        run: node scripts/jscpd-ratchet.test.cjs
+
+      - name: Measure duplicates
+        run: npx jscpd -c jscpd.conf.json .
+
+      - name: Enforce ratchet
+        run: node scripts/jscpd-ratchet.cjs
+
   pg-bytes:
     # issue #36：PG 跨大版本的字节数口径必须有机器强制，不能只有「文档写明的命令」。
     #
