@@ -7,6 +7,26 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 修复：#70 台账路径规范化，同一文件不同写法视为同路径
+
+`parseExemptionsPath` 只做 trim，路径字符串却被**同时**用于两件事：打开文件，
+以及 `samePath` 判定（「失败路径是不是上次成功的那一个」）。于是 `./a.yaml` 与
+`a.yaml`、相对路径与绝对路径指向同一文件时被判成两个路径，**不复用 last-good、
+回落空台账**——把「同路径坏台账仍保留上一份」这条可用性保证悄悄作废了。
+
+方向上是 fail-closed（多失效而非多放行），属可用性问题，非安全缺陷。
+
+**改动**：生效路径统一 `Paths.get(p).toAbsolutePath().normalize()`。
+
+- 用 `toAbsolutePath` 统一相对/绝对（日志可对读），用 `normalize` 消解 `./`、`..`、重复分隔符；
+- **刻意不用 `toRealPath()`**：它要求文件存在，而路径解析必须能在「文件不存在」时正常返回
+  （首次加载不存在的路径正是要报 `firstLoad` 的情形）；
+- **不解析符号链接**：软链换指向确实可能是指向另一份台账，判成同路径反而是错的；
+- 路径非法（如含 NUL）时退回原文本，让后续打开文件时报出真实的文件错误。
+
+**新增 2 例**（变异验证：去掉规范化后两条都红）：
+`sameFileWrittenDifferentlyStillReusesLastGood`、`relativeAndAbsolutePathToSameFileCountAsSamePath`。
+
 ### 修复：#69 台账「最后成功时间」与 lastGood 同生命周期
 
 `RuleConfigLoader.lastExemptionSuccessEpochMillis` 在路径切换 / 取消配置时**不重置**，
