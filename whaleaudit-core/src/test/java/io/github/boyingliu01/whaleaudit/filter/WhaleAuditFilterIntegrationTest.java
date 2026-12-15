@@ -219,10 +219,11 @@ class WhaleAuditFilterIntegrationTest {
     /** 字段默认值来源必须锁死为运行时 Druid 版本，来源被换掉时立刻失败。 */
     @Test
     void druidVersionDefaultsToRuntimeDruidVersion() throws Exception {
-        WhaleAuditFilter filter = new WhaleAuditFilter();
-        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
-        field.setAccessible(true);
-        assertThat(field.get(filter))
+        // 原用例反射读 WhaleAuditFilter.druidVersion 的默认值。拆 engine 后该字段在 engine 上，
+        // 而 engine 的默认值来源若被换掉（比如改成硬编码常量），L2 的 ≤5% 承诺就会在
+        // 低版本 Druid 上无提示失效 —— 这条锁定必须继续存在，只是换到 engine 上断言。
+        AuditEngine fresh = new AuditEngine(null, null, "ver-default");
+        assertThat(fresh.druidVersionForTest())
                 .isEqualTo(com.alibaba.druid.VERSION.getVersionNumber());
     }
 
@@ -262,10 +263,25 @@ class WhaleAuditFilterIntegrationTest {
         }
     }
 
-    private static void setDruidVersion(WhaleAuditFilter filter, String version) throws Exception {
-        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("druidVersion");
+    /**
+     * 注入运行时 Druid 版本 —— 经由 engine 的**包内测试接缝**，不再反射改私有字段。
+     *
+     * <p>为什么改法：拆 engine 后 {@code druidVersion} 属于 engine，反射改
+     * {@code WhaleAuditFilter} 的字段已无意义。与其让测试反射去戳内部结构
+     * （一改实现就红，且红在「反射找不到字段」而不是「行为不对」），
+     * 不如给一个语义明确的接缝：它表达的正是「模拟运行时 Druid 版本」。</p>
+     */
+    private static void setDruidVersion(WhaleAuditFilter filter, String version) {
+        filter.setDruidVersionForTest(version);
+    }
+
+    /** 取 filter 内部的 engine（测试接缝）。 */
+    private static AuditEngine engineOf(WhaleAuditFilter filter) throws Exception {
+        java.lang.reflect.Field field = WhaleAuditFilter.class.getDeclaredField("engine");
         field.setAccessible(true);
-        field.set(filter, version);
+        AuditEngine engine = (AuditEngine) field.get(filter);
+        assertThat(engine).as("filter 必须已完成 init").isNotNull();
+        return engine;
     }
 
     private static long versionWarns(ListAppender<ILoggingEvent> appender) {

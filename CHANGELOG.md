@@ -7,6 +7,49 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 重构：#79/#80 拆出池中性 AuditEngine（多连接池支持的前置）
+
+用户已明确范围：**只支持 Druid 与 HikariCP 两个，无明确需求不再扩充**。这让 #79 里
+「等在知道 engine 边界前不敢设计 import 约束」的前提消失——边界其实早已定好（归档 TODO §9）。
+
+**拆分**（纯搬迁，行为零变更）：
+
+| 文件 | 行数 | 职责 |
+|---|---|---|
+| `AuditEngine`（新，包内） | 907 | 全部审计状态：配置加载、缓存、判定、治理、指标、旁路、热加载、生命周期 |
+| `WhaleAuditFilter` | 1097 → 392 | 只剩 20 个 Druid 回调 + 委派门面 |
+
+**接缝的判据是可执行的，不是口号**：`AuditEngine` 的 import 里
+**没有任何 `com.alibaba.druid.filter` / `.proxy` / `.pool` / `.stat`**。
+它仍保留 `DbType` / `VERSION`——那是 **SQL AST 解析器**与版本号，属引擎本身，
+接入 Hikari 时照用。
+
+> **这就是为什么 import 禁止规则不能粗到 `com.alibaba.druid` 前缀**：Druid 在本项目
+> 有两个角色，禁整个前缀等于要求重写引擎。规则必须颗粒到 `.filter` / `.proxy` 这类
+> 「连接池接入面」子包。（这正是 #80 说「重做时请先确认实际边界」的答案。）
+
+**新增 `PoolSeamBoundaryTest`**（5 例，含变异验证）：
+引擎不依赖池接入面 / 引擎**仍可**用 Druid AST 核心（反面守卫）/ 适配器确实引用池类型 /
+适配器不持有审计状态 / 面向运维的 logger 名不变。
+
+### 三个必须点出来的取舍
+
+1. **logger 名固定为契约名，不用类名。** 日志原先由 `WhaleAuditFilter` 的类 logger 输出，
+   运维与测试都按那个名字过滤/挂 appender。改用 `AuditEngine.class` 会让
+   **日志还在、但不再落进运维收集的那条流**——静默失效。已固定为
+   `io.github...filter.WhaleAuditFilter`（与本仓 `whale.audit.violation` 等稳定名同理）。
+2. **反射测试改用语义化接缝。** `setDruidVersion` 等原先反射私有字段，拆类后反射
+   `WhaleAuditFilter.druidVersion` 会抛 `NoSuchFieldException`——那是「测试依赖内部结构」
+   的信号，不是行为变化。改为 `setDruidVersionForTest` / `getMetrics()` 等明确入口。
+3. **支持 init 前注入版本。** `druidVersionWarningIsEmittedOnceAtInit` 要在装配前设版本
+   才能验证「init 阶段也告警」；只给 engine 加 setter 会让该用例失去时序，
+   故适配器暂存并在 init 时转交。
+
+**exemptions.yaml 随之重排**（1384 行台账的双向核对守卫发现）：随代码迁入 engine 的
+`NOPMD` / `@SuppressFBWarnings` 标记必须一并迁移登记，否则「源码有、清单无」立即红。
+
+**测试**：core 1912 → **1917**，demo 17 / e2e 63 全绿。
+
 ### 门禁：#79/#80 重复率棘轮（子问题 2）
 
 issue #79 子问题 2 与 #80 第 2 块：jscpd 原来只有 `threshold: 5` 的**固定阈值**，

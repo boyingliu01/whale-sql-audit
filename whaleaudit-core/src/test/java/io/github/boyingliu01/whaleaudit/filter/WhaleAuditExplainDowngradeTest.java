@@ -355,10 +355,17 @@ class WhaleAuditExplainDowngradeTest { // NOPMD UseUtilityClass JUnit 测试类�
         return p;
     }
 
-    private static AuditMetrics metricsOf(WhaleAuditFilter filter) throws Exception {
-        java.lang.reflect.Field f = WhaleAuditFilter.class.getDeclaredField("metrics");
-        f.setAccessible(true);
-        return (AuditMetrics) f.get(filter);
+    /**
+     * 取 filter 的指标对象 —— 走 {@code getMetrics()} 公开入口，不再反射私有字段。
+     *
+     * <p>拆 engine 后 {@code metrics} 字段属于 {@code AuditEngine}，反射
+     * {@code WhaleAuditFilter.class.getDeclaredField("metrics")} 会抛
+     * {@code NoSuchFieldException}——那是「测试依赖了内部结构」的信号，
+     * 而不是「行为变了」。{@code getMetrics()} 本来就是为运维/集成测试准备的入口，
+     * 用它表达的是同一个意思，且不会随内部布局变化而红。</p>
+     */
+    private static AuditMetrics metricsOf(WhaleAuditFilter filter) {
+        return filter.getMetrics();
     }
 
     private static void writeConfig(File file, String... lines) throws IOException {
