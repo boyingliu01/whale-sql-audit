@@ -96,6 +96,12 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install test dependencies
+        # runner 镜像不再预装 pytest（实测 `No module named pytest`）；
+        # 该依赖此前只存在于文档约定里，没有显式声明，属于 CI 缺陷。
+        # 钉在 8.x：与本机证据工具链的 packaging<24 约束一致，避免本地/CI 结果漂移。
+        run: python -m pip install --disable-pip-version-check 'pytest>=8,<9'
+
       - name: Verify the verifier itself
         # 先证明检查器「该红的时候会红」。一个恒绿的检查器比没有检查器更糟，
         # 而这类缺陷正是本 job 要防的形态本身（AGENTS.md「探针假阳性」）。

@@ -301,6 +301,7 @@ Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 
 ```bash
 mvn -B -ntp verify                                          # 全量测试 + 覆盖率棘轮
 wc-java-lint check                                          # 静态分析，预期 0 error
+python -m pip install pytest                                 # 证据工具依赖（一次性，环境未必预装）
 pytest docs -q                                              # Phase B/C 汇总可复算，预期 13 例
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端，退出码即结论
