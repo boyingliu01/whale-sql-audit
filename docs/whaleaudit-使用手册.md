@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.8.9.0（HikariCP 适配版）· 更新日期：2026-12-03
+> 版本：0.8.9.0（HikariCP 适配版）· 更新日期：2026-12-17
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -83,9 +83,9 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治�
 
 ## 3. 接入（Java + 数据库项目）
 
-**前提**：项目的数据库连接使用 Druid 连接池（`DruidDataSource` / druid-spring-boot-starter）。不是 Druid 的连接池（HikariCP、DBCP 等）无法接入本组件。
+**前提**：支持 Druid 与 HikariCP 两种连接池。Druid 使用 Filter 方式；HikariCP 使用 §3.4 的显式 `DataSource` 包装方式。其他连接池（如 DBCP2）当前不在支持范围内。
 
-核心机制：core 的 `META-INF/druid-filter.properties` 已把短名 `whaleAudit` 注册进 Druid，所以**只要在 Druid 的 `filters` 里加上 `whaleAudit` 就完成接入**，无需手工 new Filter。
+核心机制：core 的 `META-INF/druid-filter.properties` 已把短名 `whaleAudit` 注册进 Druid，所以 Druid 接入**只要在 `filters` 里加上 `whaleAudit` 就完成接入**，无需手工 new Filter。
 
 ### 3.1 方式 A：`filters=` 短名（最简，非 Spring 通用）
 
@@ -182,16 +182,16 @@ HikariAuditDataSource audited = HikariAuditDataSource.wrap(hikariDataSource, p);
 // 将 audited 注入 DAO / ORM
 ```
 
-完整入口：`io.github.boyingliu01.whaleaudit.filter.HikariAuditDataSource.wrap(DataSource, Properties)`。
+完整入口：`io.github.boyingliu01.whaleaudit.pool.HikariAuditDataSource.wrap(DataSource, Properties)`。
 包装器不接管底层池的所有权：调用 `audited.close()` **只停止审计（销毁审计引擎）**，不会关闭 `hikariDataSource`；应用仍须按原生命周期关闭底层池。
 
 包装器审计 SQL-bearing 模板入口（例如 `execute*` 与 `addBatch(String)`），不检查绑定变量值。Hikari 模式在 `addBatch(String)` 调用时立即检查，可能当场抛审计异常；Druid Filter 通常在 `executeBatch()` 阶段检查，同一段代码的报错时机不同。通过 `Connection`/`Statement.unwrap(...)` 取得底层实现后，后续调用会绕过包装器审计。
 
-该模式当前定位为模板级接入；不要据此宣称 demo、端到端或 JMX 功能已验证。生产发布仍需通过 L0 门禁，本文不授予生产灰度或真实阻断许可。
+当前版本提供 Hikari 的 H2 单元/集成测试、demo、真实 MySQL/PostgreSQL smoke e2e 与池指标测试；但这些验证不授予生产灰度或真实阻断许可，生产发布仍需通过 L0 门禁。
 
 ### 3.5 接入验证清单
 
-启动 Druid 接入应用后逐项确认（以下清单不宣称 Hikari 包装模式已具备或验证同等 JMX/demo/e2e 能力）：
+接入后逐项确认（以下清单对 Druid 与 Hikari 两种接入均适用；Hikari 的包装方式和关闭语义见 §3.4）：
 
 - [ ] 启动无 `whale.audit` 相关 ERROR 日志（非法配置会 **fail-fast 拒绝启动**，报错信息会指明哪个键非法）；
 - [ ] 启动无 `filter not found` 报错（有的话见 3.1，把缺失的短名去掉）；

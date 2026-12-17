@@ -73,7 +73,7 @@ HikariAuditDataSource audited = HikariAuditDataSource.wrap(hikariDataSource, p);
 DataSource applicationDataSource = audited;
 ```
 
-入口为 `io.github.boyingliu01.whaleaudit.filter.HikariAuditDataSource.wrap(DataSource, Properties)`。
+入口为 `io.github.boyingliu01.whaleaudit.pool.HikariAuditDataSource.wrap(DataSource, Properties)`。
 `audited.close()` **只停止审计，不关闭底层 Hikari 池**；底层池仍由原所有者关闭。
 仅审计通过包装器提交的 SQL 模板，不检查绑定参数值；通过 `unwrap(...)` 获取底层对象后，后续调用会绕过审计。
 Hikari 在 `addBatch(String)` 时立即检查并可能抛异常；Druid Filter 通常在 `executeBatch()` 时检查，报错时机可能不同。
