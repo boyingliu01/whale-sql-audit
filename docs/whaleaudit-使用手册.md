@@ -1,6 +1,6 @@
 # whaleAudit 使用手册
 
-> 版本：0.8.8.0（方言单一来源版）· 更新日期：2026-12-03
+> 版本：0.8.9.0（HikariCP 适配版）· 更新日期：2026-12-03
 > 适用对象：需要在 Java + 数据库项目中接入 SQL 审计的开发/运维人员。
 > 本手册自包含：安装、接入、功能开关、分阶段治理、排障，不依赖其他文档即可上手。
 
@@ -8,7 +8,7 @@
 
 ## 1. whaleAudit 是什么 / 不是什么
 
-**是**：Druid 连接池 Filter 形态的 SQL 审计组件。它挂在 Druid filter 链上，对**程序发出的 SQL** 做语法树（AST）级形态检查（规则 WH001–WH009），支持三种处置：
+**是**：SQL 审计组件。Druid 通过 Filter 链接入，HikariCP 通过显式 `DataSource` 包装接入；对**程序发出的 SQL 模板**做语法树（AST）级形态检查（规则 WH001–WH009），支持三种处置：
 
 | 级别 | 行为 |
 |---|---|
@@ -18,7 +18,7 @@
 
 **不是**：值级注入防护（不检查绑定变量值）；防注入归 Druid WallFilter 负责，两者并存互补，推荐链序 `stat,whaleAudit,wall`（whaleAudit 在 wall 之前，wall 拦的 SQL 也先被审计观测）。其中 `stat`/`wall` 是 Druid 扩展短名，需 classpath 上有 `druid-spring-boot-starter` 或全量包；只依赖核心包时用 `whaleAudit` 单挂即可（见 §3.1）。
 
-**覆盖边界**：只覆盖「Java + Druid 连接池」通道的程序侧 SQL。原生 JDBC 直连、非 Java 应用、定时任务/ETL、库内存储过程等**不在覆盖范围**。
+**覆盖边界**：覆盖经 Druid Filter 或本手册 §3.4 Hikari 显式包装器提交的程序侧 SQL 模板。原生 JDBC 直连、非 Java 应用、定时任务/ETL、库内存储过程等不在覆盖范围内。Hikari 模式不检查绑定变量值；通过 `unwrap(...)` 取得底层对象后会绕过审计。
 
 ---
 
@@ -41,9 +41,9 @@ whaleAudit 未发布到中央仓库，需先从项目源码构建并安装到本
 mvn install -DskipTests
 ```
 
-成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.8.8/`。
+成功后，`whaleaudit-core` 的 jar 会进入本地仓库 `~/.m2/repository/io/github/boyingliu01/whaleaudit-core/0.8.9/`。
 
-> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.8.8.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
+> 分发给团队：把 `whaleaudit-core/target/whaleaudit-core-0.8.9.jar` 上传到公司 Nexus/Artifactory 即可，接入方只依赖这一个 jar。
 
 ### 2.3 在接入项目中声明依赖
 
@@ -51,7 +51,7 @@ mvn install -DskipTests
 <dependency>
     <groupId>io.github.boyingliu01</groupId>
     <artifactId>whaleaudit-core</artifactId>
-    <version>0.8.8</version>
+    <version>0.8.9</version>
 </dependency>
 ```
 
@@ -70,7 +70,7 @@ mvn install -DskipTests
 #   场景 7 = PostgreSQL 方言端到端）
 mvn -pl whaleaudit-demo package -DskipTests
 
-# jar 名用 pom 的三段式版本（如 0.8.8），而 VERSION 是四段式（0.8.8.0），故先裁掉末段
+# jar 名用 pom 的三段式版本（如 0.8.9），而 VERSION 是四段式（0.8.9.0），故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar            # 全部 7 场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5  # 只看治理流程
@@ -170,9 +170,28 @@ public DruidDataSource dataSource() throws SQLException {
 
 等价写法：`new WhaleAuditFilter()` 后 `druidDataSource.addFilter(filter)` 手工挂链（适合需要自定义 filter 顺序的场景）。
 
-### 3.4 接入验证清单
+### 3.4 HikariCP：显式包装（模板级）
 
-启动应用后逐项确认：
+HikariCP 没有 Druid Filter SPI，使用 `HikariAuditDataSource` 显式包装已有 `DataSource`：
+
+```java
+Properties p = new Properties();
+p.setProperty("whale.audit.env", "dev");
+p.setProperty("whale.audit.dataSourceId", "orders");
+HikariAuditDataSource audited = HikariAuditDataSource.wrap(hikariDataSource, p);
+// 将 audited 注入 DAO / ORM
+```
+
+完整入口：`io.github.boyingliu01.whaleaudit.filter.HikariAuditDataSource.wrap(DataSource, Properties)`。
+包装器不接管底层池的所有权：调用 `audited.close()` **只停止审计（销毁审计引擎）**，不会关闭 `hikariDataSource`；应用仍须按原生命周期关闭底层池。
+
+包装器审计 SQL-bearing 模板入口（例如 `execute*` 与 `addBatch(String)`），不检查绑定变量值。Hikari 模式在 `addBatch(String)` 调用时立即检查，可能当场抛审计异常；Druid Filter 通常在 `executeBatch()` 阶段检查，同一段代码的报错时机不同。通过 `Connection`/`Statement.unwrap(...)` 取得底层实现后，后续调用会绕过包装器审计。
+
+该模式当前定位为模板级接入；不要据此宣称 demo、端到端或 JMX 功能已验证。生产发布仍需通过 L0 门禁，本文不授予生产灰度或真实阻断许可。
+
+### 3.5 接入验证清单
+
+启动 Druid 接入应用后逐项确认（以下清单不宣称 Hikari 包装模式已具备或验证同等 JMX/demo/e2e 能力）：
 
 - [ ] 启动无 `whale.audit` 相关 ERROR 日志（非法配置会 **fail-fast 拒绝启动**，报错信息会指明哪个键非法）；
 - [ ] 启动无 `filter not found` 报错（有的话见 3.1，把缺失的短名去掉）；
@@ -1188,7 +1207,7 @@ fail-closed by construction）。schema 外任何结构都抛异常带 1-based �
 # 主类 io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool
 # classpath 需含 whaleaudit-core + Druid + commons-lang3 + slf4j-api。
 # 最省事：用 e2e-verify 的 fat jar（已含全部依赖）：
-java -cp e2e-verify/target/whaleaudit-e2e-verify-0.8.8-jar-with-dependencies.jar \
+java -cp e2e-verify/target/whaleaudit-e2e-verify-0.8.9-jar-with-dependencies.jar \
   io.github.boyingliu01.whaleaudit.fingerprint.SqlFingerprintTool \
   mysql "UPDATE orders SET status = 0"
 # 输出（含外层双引号，可直接粘贴台账 fingerprint 字段）：

@@ -1383,6 +1383,42 @@
       "from": "",
       "to": "governance",
       "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/governance/RuleGovernanceStatus.java"
+    },
+    {
+      "file": "e2e-verify/src/test/java/demo/HikariRealDatabaseIntegrationTest.java",
+      "from": "",
+      "to": "pool",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/HikariWrapperDemo.java",
+      "from": "",
+      "to": "pool",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/test/java/io/github/boyingliu01/whaleaudit/demo/HikariWrapperDemoTest.java",
+      "from": "",
+      "to": "pool",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
+    },
+    {
+      "file": "e2e-verify/src/test/java/demo/HikariRealDatabaseIntegrationTest.java",
+      "from": "pool",
+      "to": "pool",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/main/java/io/github/boyingliu01/whaleaudit/demo/HikariWrapperDemo.java",
+      "from": "pool",
+      "to": "pool",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
+    },
+    {
+      "file": "whaleaudit-demo/src/test/java/io/github/boyingliu01/whaleaudit/demo/HikariWrapperDemoTest.java",
+      "from": "pool",
+      "to": "pool",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
     }
   ]
 }

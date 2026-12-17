@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "measuredAt": "2026-12-15T01:39:56.102Z",
-  "reason": "初始棘轮基线：在棘轮脚本与其测试入库后按当前工作树实测（issue #80 要求当场实测值）",
-  "commit": "6e6763a0c6c52d499ae739cc5a53f0a28c11ff08",
-  "lines": 85170,
-  "duplicatedLines": 1384,
-  "clones": 96,
+  "measuredAt": "2026-12-17T00:45:53.717Z",
+  "reason": "新增显式 JDBC 接口委派适配器与 pool facade；接口契约要求重复转发样板，已由全量签名完整性测试覆盖",
+  "commit": null,
+  "lines": 91026,
+  "duplicatedLines": 1498,
+  "clones": 105,
   "tolerance": 0.005,
   "history": [
     {
@@ -20,6 +20,13 @@
       "commit": "6e6763a0c6c52d499ae739cc5a53f0a28c11ff08",
       "reason": "建立初始棘轮基线：按当前工作树实测（issue #80 要求用当场实测值）",
       "lines": 84544,
+      "duplicatedLines": 1384
+    },
+    {
+      "recordedAt": "2026-12-15T01:39:56.102Z",
+      "commit": "6e6763a0c6c52d499ae739cc5a53f0a28c11ff08",
+      "reason": "初始棘轮基线：在棘轮脚本与其测试入库后按当前工作树实测（issue #80 要求当场实测值）",
+      "lines": 85170,
       "duplicatedLines": 1384
     }
   ]
