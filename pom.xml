@@ -39,7 +39,7 @@
         <spotbugs-annotations.version>4.8.4</spotbugs-annotations.version>
         <commons-lang3.version>3.18.0</commons-lang3.version>
         <junit-jupiter.version>5.10.2</junit-jupiter.version>
-        <assertj.version>3.25.3</assertj.version>
+        <assertj.version>3.27.7</assertj.version>
         <mockito.version>4.11.0</mockito.version>
         <h2.version>2.2.224</h2.version>
         <logback.version>1.2.13</logback.version>
@@ -49,7 +49,7 @@
           PostgreSQL JDBC 驱动：仅 test scope，且只在 whaleaudit-core 的 pg-real profile 内声明。
           默认构建不激活该 profile，因此默认 mvn verify 既不解析驱动、也不依赖任何外部 PG 实例。
         -->
-        <postgresql.version>42.7.11</postgresql.version>
+        <postgresql.version>42.7.12</postgresql.version>
         <!--
           覆盖率棘轮（jacoco-check）的默认水位；各模块可按实测基线覆盖。
 
