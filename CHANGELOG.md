@@ -769,6 +769,15 @@ Phase C 的并发结论是 `PARTIAL`，但原因不是数据不好——是**单
   引入新插件会让所有离线构建在首次联网前失败——小摩擦换大摩擦。
 
 
+## [0.8.9.0] - 2026-12-17
+
+### 新增：HikariCP 显式 JDBC 适配器
+
+- 新增 `HikariAuditDataSource.wrap(DataSource, Properties)`，无需 HikariCP 生产编译依赖。
+- 覆盖标准 JDBC 的连接、Statement、PreparedStatement、CallableStatement、批处理、SQL 染色与方言探测入口。
+- 新增真实 Hikari + H2 集成测试、MySQL/PostgreSQL smoke e2e、demo、L0 制品隔离检查与使用文档。
+- Hikari 的 `Statement.addBatch(String)` 在 addBatch 时审计并阻断；这与 Druid 在 executeBatch 阻断的时机不同。
+
 ## [0.8.8.0] - 2026-12-03
 
 ### 破坏性变更：#31 删除 `whale.audit.explain.dialect`，方言唯一来源是 `whale.audit.dbtype`

@@ -17,8 +17,8 @@ CASES=0
 
 trap 'rm -rf "$TMP"' EXIT
 
-if [ ! -x "$GATE" ]; then
-    echo "错误：门禁脚本不可执行：$GATE" >&2
+if [ ! -r "$GATE" ]; then
+    echo "错误：门禁脚本不可读：$GATE" >&2
     exit 2
 fi
 
@@ -122,7 +122,7 @@ reset_good() {
 OUT=""
 RC=0
 run_gate() {
-    OUT="$("$GATE" "$@" 2>&1)"
+    OUT="$(bash "$GATE" "$@" 2>&1)"
     RC=$?
 }
 
@@ -173,7 +173,30 @@ run_gate "${GATE_ARGS[@]}"
 expect_rc "制品违规必须失败" 1
 expect_result "制品违规定位正确" L0-ARTIFACT FAIL
 
-echo "== 4. 生效 filters 含组件 =="
+echo "== 4. 制品含 Hikari adapter 类名（无包路径） =="
+mkdir -p "$TMP/bad-hikari-class"
+: > "$TMP/bad-hikari-class/HikariAuditDataSource.class"
+reset_good; ARTIFACT="$TMP/bad-hikari-class"; build_args
+run_gate "${GATE_ARGS[@]}"
+expect_rc "独立 Hikari adapter 类名必须失败" 1
+expect_result "Hikari adapter 类名违规定位正确" L0-ARTIFACT FAIL
+
+echo "== 4b. 制品含 Hikari pool 包 =="
+mkdir -p "$TMP/bad-hikari-pool/com/zaxxer/hikari"
+: > "$TMP/bad-hikari-pool/com/zaxxer/hikari/HikariDataSource.class"
+reset_good; ARTIFACT="$TMP/bad-hikari-pool"; build_args
+run_gate "${GATE_ARGS[@]}"
+expect_rc "Hikari pool 包必须失败" 1
+expect_result "Hikari pool 包违规定位正确" L0-ARTIFACT FAIL
+
+echo "== 4c. 依赖树含 Hikari pool =="
+printf '%s\n' '[INFO] +- com.zaxxer:HikariCP:jar:5.1.0:compile' > "$TMP/bad-hikari-dep.txt"
+reset_good; DEP_TREE="$TMP/bad-hikari-dep.txt"; build_args
+run_gate "${GATE_ARGS[@]}"
+expect_rc "Hikari pool 依赖必须失败" 1
+expect_result "Hikari pool 依赖定位正确" L0-DEP-TREE FAIL
+
+echo "== 5. 生效 filters 含组件 =="
 cat > "$TMP/bad-filters.properties" <<'EOF'
 druid.filters=stat,whaleAudit,wall
 EOF

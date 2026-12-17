@@ -69,7 +69,24 @@ java -jar e2e-verify/target/whaleaudit-e2e-verify-0.7.0-jar-with-dependencies.ja
 
 不需要外部数据库：默认用 H2（`MODE=MySQL`）内存库。
 
+## HikariCP explicit wrapper
+
+The e2e module also contains an opt-in real-database smoke test of the explicit `HikariAuditDataSource.wrap(DataSource, Properties)` integration. HikariCP 4.0.3 is test-only here; MySQL and PostgreSQL JDBC drivers are provided by the operator at test runtime. The tests use only an ordinary `SELECT 1` plus a blocked SQL template, so no test table or write permission is needed.
+
+```bash
+# Set URLs and optional credentials through the environment; never commit credentials.
+WHALEAUDIT_HIKARI_MYSQL_URL='jdbc:mysql://127.0.0.1:3306/database' \
+WHALEAUDIT_HIKARI_MYSQL_USER='user' WHALEAUDIT_HIKARI_MYSQL_PASSWORD='...' \
+WHALEAUDIT_HIKARI_PG_URL='jdbc:postgresql://127.0.0.1:5432/database' \
+WHALEAUDIT_HIKARI_PG_USER='user' WHALEAUDIT_HIKARI_PG_PASSWORD='...' \
+mvn -pl e2e-verify -am -Dtest=HikariRealDatabaseIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+Each database test is skipped when its URL is absent; a skipped test is not evidence of a real-database pass. The test asserts a live audited borrow, a `WA001`/93001 block, and that closing the audit wrapper leaves the Hikari pool usable. Supply the matching JDBC driver on the test classpath when running against real databases.
+
 ## ⚠️ 它验证不了什么
+
+
 
 **真实 MySQL 上的执行计划判定。** 这是刻意说明的边界，不是遗漏：
 

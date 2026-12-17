@@ -63,7 +63,11 @@ layers:
     #     由 filter 层装配。这样归因逻辑本身可以脱离指标实现独立测试。
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/attribution/**"]
     allowed_imports: [api, config, cache, sql]
-  - name: filter       # Druid Filter 入口编排（唯一允许依赖所有层的层）
+  - name: pool       # Public connection-pool adapter facades
+    paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/**"]
+    # Only core packages are owned here; demo/e2e are separate consumer modules.
+    allowed_imports: [filter, metrics, governance]
+  - name: filter       # Druid Filter entry orchestration plus pool adapter implementation
     paths: ["whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/filter/**"]
     allowed_imports: [api, config, cache, sql, rules, probe, metrics, governance, explain, attribution]
 
