@@ -31,3 +31,16 @@ scripts/measure-java-principles-adapter.cjs
 whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/DruidFilterRegistrationTest.java
 whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/gate/ExemptionReviewTest.java
 whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/spike/ExplainSpikeProbeTest.java
+
+# 4) JaCoCo→Cobertura 转换器及其测试的 `use-defused-xml` 命中（逐条复核过）
+#    - scripts/jacoco-to-cobertura.py:30          import xml.etree.ElementTree
+#    - docs/nfr/data/jacoco-to-cobertura_test.py:16  同上
+#    解析对象是**同一次 Maven 构建里 JaCoCo 自己生成的** jacoco.xml（以及写死的
+#    测试夹具），没有外部/网络输入；能往这个文件里塞 billion-laughs 的攻击者
+#    早已拥有改写构建产物的权限，defusedxml 在此不减少任何攻击面。
+#    该脚本被 whaleaudit-core/pom.xml 的 exec 插件绑在 verify 阶段、失败即构建
+#    失败（fail-closed），给它加硬依赖 defusedxml 会让所有没装过它的机器
+#    （CI runner / 新人本地）构建直接红——为一个不减少风险的规则去破坏
+#    构建可移植性，是负收益。若日后该脚本改为解析不受信输入，再引入 defusedxml。
+scripts/jacoco-to-cobertura.py
+docs/nfr/data/jacoco-to-cobertura_test.py
