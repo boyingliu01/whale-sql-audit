@@ -12,6 +12,10 @@
 set -uo pipefail
 
 TOKEN="whaleaudit"
+# Hikari adapter must be absent even when its class is relocated or stripped of
+# the whaleAudit package name; the pool package is also a release-time signal.
+ARTIFACT_PATTERN="${TOKEN}|HikariAuditDataSource|com[./]zaxxer[./]hikari"
+FORBIDDEN_PATTERN="${ARTIFACT_PATTERN}|com\.zaxxer:HikariCP"
 PROJECT_ROOT="."
 DEP_TREE=""
 FILTERS_FILE=""
@@ -139,9 +143,9 @@ check_dep_tree() {
         record "$id" MISSING "依赖树文件不存在或为空：$DEP_TREE"
         return
     fi
-    if grep -Eiq "$TOKEN" "$DEP_TREE"; then
+    if grep -Eiq "$FORBIDDEN_PATTERN" "$DEP_TREE"; then
         local hit
-        hit="$(grep -Ei "$TOKEN" "$DEP_TREE" | head -n 1)"
+        hit="$(grep -Ei "$FORBIDDEN_PATTERN" "$DEP_TREE" | head -n 1)"
         record "$id" FAIL "依赖树含组件：$hit"
     else
         record "$id" PASS "依赖树未命中 $TOKEN"
@@ -172,7 +176,7 @@ check_artifact() {
             return
         fi
         scanned=$((scanned + 1))
-        hit="$(printf '%s\n' "$entries" | grep -Ei "$TOKEN" | head -n 1)"
+        hit="$(printf '%s\n' "$entries" | grep -Ei "$ARTIFACT_PATTERN" | head -n 1)"
         if [ -n "$hit" ]; then
             record "$id" FAIL "制品 $path 含组件条目：$hit"
             return
@@ -192,7 +196,7 @@ check_artifact() {
         while IFS= read -r layer; do
             [ -n "$layer" ] || continue
             layers=$((layers + 1))
-            hit="$(tar -xOf "$path" "$layer" 2>/dev/null | tar -tf - 2>/dev/null | grep -Ei "$TOKEN" | head -n 1)"
+            hit="$(tar -xOf "$path" "$layer" 2>/dev/null | tar -tf - 2>/dev/null | grep -Ei "$ARTIFACT_PATTERN" | head -n 1)"
             if [ -n "$hit" ]; then
                 record "$id" FAIL "镜像 $path 的层 $layer 含组件条目：$hit"
                 return

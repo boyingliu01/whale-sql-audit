@@ -6,8 +6,8 @@
 
 > **把 SQL 规范检查从「代码评审时靠人看」变成「运行时由连接池自动拦」。**
 
-whaleAudit 是一个 **Druid Filter 形态的 SQL 审计组件**：挂在连接池 filter 链上，
-对**程序侧真实执行的 SQL** 做 AST 级规范检查（WH001–WH009），
+whaleAudit 是一个 **SQL 审计组件**：通过 Druid Filter 链或 HikariCP 显式 DataSource 包装接入，
+对**程序侧提交的 SQL 模板**做 AST 级规范检查（WH001–WH009），
 在脏 SQL 到达数据库**之前**就把它拦住或记录下来。
 
 ```java
@@ -35,7 +35,7 @@ stmt.executeUpdate("DELETE FROM orders");   // ← 没有 WHERE
 
 ```properties
 # 1. 加依赖（Java 8+ 运行时均可）
-#    io.github.boyingliu01:whaleaudit-core:0.8.8
+#    io.github.boyingliu01:whaleaudit-core:0.8.9
 
 # 2. 在 filters= 里加上 whaleAudit，放在 wall 之前
 druid.filters=stat,whaleAudit,wall
@@ -61,6 +61,23 @@ druid.validation-query=SELECT 1
 要把本工具推给别的团队先试用？先看 [工程质量报告](#工程质量报告) 里的门禁与实测证据，
 再看 **[`docs/试用指引-产品线-2026-10-25.md`](docs/试用指引-产品线-2026-10-25.md)**
 ——它讲清了不接业务库怎么先看效果、试用期盯什么、以及**哪些结论现在还下不了**。
+
+### HikariCP：显式包装接入
+
+HikariCP 没有 Druid 的 Filter SPI；请在创建连接池后显式包装：
+
+```java
+Properties p = new Properties();
+p.setProperty("whale.audit.env", "dev");
+HikariAuditDataSource audited = HikariAuditDataSource.wrap(hikariDataSource, p);
+DataSource applicationDataSource = audited;
+```
+
+入口为 `io.github.boyingliu01.whaleaudit.filter.HikariAuditDataSource.wrap(DataSource, Properties)`。
+`audited.close()` **只停止审计，不关闭底层 Hikari 池**；底层池仍由原所有者关闭。
+仅审计通过包装器提交的 SQL 模板，不检查绑定参数值；通过 `unwrap(...)` 获取底层对象后，后续调用会绕过审计。
+Hikari 在 `addBatch(String)` 时立即检查并可能抛异常；Druid Filter 通常在 `executeBatch()` 时检查，报错时机可能不同。
+生产发布采用 **L0 门禁**：确保发布制品不包含组件；不要将此接入方式视为生产灰度或真实阻断许可。
 
 ## 四步收敛：不让存量不合规 SQL 一次打死你
 
@@ -331,7 +348,7 @@ java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端�
 <dependency>
   <groupId>io.github.boyingliu01</groupId>
   <artifactId>whaleaudit-core</artifactId>
-  <version>0.8.8</version>
+  <version>0.8.9</version>
 </dependency>
 ```
 
@@ -677,8 +694,8 @@ mvn -pl whaleaudit-core verify
 demo 可独立运行（场景断言失败 → 退出码非 0；场景 5 为分阶段治理端到端，场景 6 为 dialog-survey 真实 SQL 端到端）：
 
 ```bash
-# jar 名用的是 pom 的三段式版本（0.8.8），而 VERSION 是四段式（0.8.8.0）——
-# 直接 $(cat VERSION) 会拼出不存在的 0.8.8.0.jar，故先裁掉末段
+# jar 名用的是 pom 的三段式版本（0.8.9），而 VERSION 是四段式（0.8.9.0）——
+# 直接 $(cat VERSION) 会拼出不存在的 0.8.9.0.jar，故先裁掉末段
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar           # 全部场景
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar scenario5 # 单场景重放（治理 rollout）
