@@ -301,3 +301,23 @@ JaCoCo（分模块实测）：
 - issue 被修复：从 §2 移到 §3，注明修复版本与验证方式。
 - **不直接修改 xp-gate 源码**——上游在快速迭代重构中，直接改会引发合并冲突。
   一律走 issue + PR。
+
+---
+
+## 七、2026-11-12 盘点（issue #60）的 6 处缺口——现状（2026-12-24，xp-gate v0.41.154 复验）
+
+> 对应 [issue #60](https://github.com/boyingliu01/whale-sql-audit/issues/60)。本节只记录
+> **在本仓库复验的现状与处置**，不改变上游判定。对象是「门禁结果可信度」，不是产品缺陷。
+
+| # | 缺口 | 现状（v0.41.154 实测） | 处置 |
+|---|---|---|---|
+| 1 | `gate-coverage` 崩溃被吞、退出码 0 | **仍存在**：`npx xp-gate gate-coverage` 打印 `ERR_MODULE_NOT_FOUND ... /src/principles/index.ts` 后仍输出覆盖表并 `rc=0` | 已在上游跟踪；本仓库引用门禁全貌时**必须同时给 commit 号**（`<结论> @ <commit>`），不单信 exit 0 |
+| 2 | 覆盖表 STALE | **仍存在**（`.xp-gate/quality-status/main.json` 总是「上一次提交」的产物） | 固定写法：`<结论> @ <commit>`；STALE 警告出现时按「描述的是旧 commit」读 |
+| 3 | Gate 4（Principles）对 Java 空跑 | **已部分改善**：单文件 / 目录经 `xp-gate check 4 <path>` 时 `Files checked > 0`（如 `Violation.java` 显示 `Files checked: 1`）；全树扫描耗时较长（约 20 分钟，README §5 已说明） | Gate 4 的「空集 PASS」不再作为证据；本仓库以 `mvn verify` 里的 `DocNumericConsistencyTest` / `ArchitectureConstraintTest` 等本地守卫为准 |
+| 4 | `crap` 对 Java 仓库永远不可测 | **仍存在**：只认 JS 覆盖率产物（`coverage-final.json` / `--experimental-test-coverage`），无 JaCoCo 支持 | 本仓库**固定标注为 NOT MEASURABLE**，禁止在任何汇报里写成 PASS |
+| 5 | 直推 main 时多模型走查门禁（MW / MP）未执行 | **仍存在**：`.xp-gate/audit.jsonl` 无 MW/MP 记录；直接 push 到 main 不会触发 | 后续变更走 PR 路径取得走查证据；已推送历史的「MW/MP 未执行」如实披露，不补写 |
+| 6 | 4 个门禁根本没跑（Gate 0/7/10/11 SKIP） | **仍存在**（「no result recorded — runs via…」） | Gate 7/10/11 属 not-applicable（无 IaC / 非 JS 构建 / 非 sprint-flow）；Gate 0 在每次有版本相关改动时实跑 |
+
+**净结论**：这 6 处是上游 xp-gate 的可信度缺口，**不阻断 L0 试用**（产品代码与门禁脚本无改动），
+但**阻断把「门禁全绿」当作质量承诺对外引用**。本仓库的对外质量证据以
+`mvn verify`（2045 例 / 覆盖率棘轮）与归档 NFR 证据为准。
