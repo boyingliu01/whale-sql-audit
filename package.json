@@ -1,6 +1,6 @@
 {
   "name": "whale-sql-audit-quality-toolchain",
-  "version": "0.8.8.0",
+  "version": "0.8.9.0",
   "private": true,
   "description": "whaleAudit 的质量门禁工具链（xp-gate Gate 2/3/4 的本地依赖）。本工程是 Maven 项目，这个 package.json 只为让门禁拿到固定版本的工具，不产出任何 Rust/JS 代码。",
   "engines": {

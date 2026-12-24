@@ -58,8 +58,9 @@
 
 - **版本号**：pom 三段式 `X.Y.Z`，`VERSION` 为四段式且**第四段固定 `.0`**
   （`DruidFilterRegistrationTest` fail-closed 校验）。改版本要同步
-  pom / `VERSION` / `package.json` / `package-lock.json` / 活文档依赖坐标，
-  `DocNumericConsistencyTest` 会逐一校验。
+  pom / `VERSION` / `package.json` / `package-lock.json` / 活文档依赖坐标。
+  `DocNumericConsistencyTest` 校验 README / 使用手册 / CONTRIBUTING 中的三段式坐标与
+  `VERSION` 一致；`package.json` / `package-lock.json` 不在其扫描范围内，需人工同步。
 - **豁免登记**：新增测试类若要豁免 PMD 规则，必须在
   `whaleaudit-core/src/test/resources/exemptions.yaml` 登记，按 `file+rule` **精确计数**
   （同一规则命中 N 次就要登记 N 条）。只认 `NOPMD` / `@SuppressFBWarnings` / `-@cs`，

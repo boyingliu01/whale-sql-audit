@@ -86,7 +86,7 @@ docs/                             # 使用手册与设计/评估文档
 | `DocNumericConsistencyTest` | 活文档数字 ⇄ 权威来源：README 的 jacoco 阈值 ⇄ `pom.xml` 的 `coverage.*.minimum`、活文档中的项目版本号 ⇄ `VERSION`。改阈值/升版本时忘记同步文档会失败 |
 | `ArchitectureConstraintTest` | `architecture.yaml` 分层声明 ⇄ 实际 import 的 6 项强制检查（新增包必须先归层） |
 | `ExemptionReviewTest` | 豁免清单评审工作树守卫 |
-| VERSION ↔ pom ↔ CHANGELOG 一致性 | 版本三处一致由测试锁定 |
+| VERSION ↔ 活文档数字一致性 | 活文档中的三段式版本号 / 覆盖率阈值与 `VERSION`、`pom.xml` 一致由测试锁定 |
 
 ## 5. Issue / PR 流程
 
@@ -101,8 +101,9 @@ docs/                             # 使用手册与设计/评估文档
 
 ## 6. 版本与发布
 
-- 版本号 `MAJOR.MINOR.PATCH`，三处同步：`VERSION` / 三个 `pom.xml` / `CHANGELOG.md`。
-- 发布流程：PR 合并 → 打 tag（`v<major>.<minor>.<patch>.0`）→ GitHub Release（core/demo 两个 jar）。
+- 版本号 `MAJOR.MINOR.PATCH`，**五处同步**：`VERSION` / 三个 `pom.xml` / `CHANGELOG.md` /
+  `package.json` + `package-lock.json`（后者为内部质量工具链包，与发布 jar 无关但须同版本）。
+- 发布流程：PR 合并 → 打 tag（`v<major>.<minor>.<patch>.0`）→ GitHub Release（自动收集除 bench 外的全部 jar，见 `.github/workflows/release.yml`）。
 
 ## 7. 行为约定
 

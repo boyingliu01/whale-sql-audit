@@ -186,7 +186,7 @@ Hikari 在 `addBatch(String)` 时立即检查并可能抛异常；Druid Filter �
 ## 工程质量报告
 
 > 面向对象：正在评估「要不要拿一个非生产环境试一下」的产品线 / 架构同学。
-> 结论日期：2026-11-03 ｜ 对应版本：0.8.4.0。
+> 复核日期：2026-12-24 ｜ 对应版本：0.8.9.0（真库 NFR 证据基线：0.8.4.0）。
 > 一句话：**工程质量有据可查，能力边界如实标注；当前定位是「可内部试用」，不是「生产验收完成」。**
 
 ### 先回答三个担心
@@ -201,10 +201,24 @@ Hikari 在 `addBatch(String)` 时立即检查并可能抛异常；Druid Filter �
 显式 `prod + shadow=false` 直接拒绝启动；解析失败默认放行；审计盲区
 （`UnknownNodeCounts` / `CallbackCoverageGapCount`）作为一等指标上报；存量 SQL 用四步治理逐步收敛。
 
+### 当前状态（0.8.9.0 · 2026-12-24 本机实跑）
+
+> 下列数字来自干净工作区上 `WHALEAUDIT_GATE_ENV=local-dev mvn -B -ntp verify` 与 `pytest docs -q` 的现场输出；
+> 环境变更或版本升级后以复跑结果为准，不在文档中写死为长期承诺。
+
+| 维度 | 结果（0.8.9.0） | 权威来源（可复跑） |
+|---|---|---|
+| 构建 / 发布 | BUILD SUCCESS；`VERSION` 0.8.9.0 ↔ `pom.xml` 0.8.9 ↔ tag / Release `v0.8.9.0` | `mvn -B -ntp verify`、`cat VERSION`、`gh release list` |
+| 测试 | **2045 例**（core 1962 / demo 18 / e2e 65），0 失败 / 0 错误 / 5 跳过 | surefire 报告 |
+| 覆盖率 | core 行 92.63% / 分支 83.50%；demo 行 91.39% / 分支 63.07%（均高于 `pom.xml` 棘轮） | `whaleaudit-core/target/site/jacoco/jacoco.csv` |
+| 证据可复算 | `pytest docs -q` **57 passed** | `pyproject.toml`、`docs/nfr/data/` |
+| 端到端 | demo 7 场景全部 PASS，退出码 0 | `java -jar whaleaudit-demo/target/whaleaudit-demo-0.8.9.jar` |
+| 真库 NFR / 人工验收 | **仍以 0.8.4.0 基线为准，未在 0.8.9.0 上全量复验**；35 项真实 MySQL 专项清单与生产验收缺口未闭环 | 下表「历史快照」、[试用指引 §五](docs/试用指引-产品线-2026-10-25.md#五试用能验证什么不能验证什么请务必读完) |
+
 ### 质量快照（0.8.4.0 发布验收 — **历史快照，非当前状态**）
 
 > **下表的数字属于 0.8.4.0 那一次发布验收，不代表当前版本。**
-> 当前状态请现场跑 `mvn -B -ntp verify`（看末尾摘要）与 `cat VERSION`。
+> 当前版本状态见上一节；随时可用下方「你可以自己复核」现场复跑。
 > 之所以保留这张表而不是删掉：它是**已签署的验收记录**，需要可追溯；
 > 之所以标注「非当前」，是因为过时的数字比没有数字更容易误导。
 
@@ -299,10 +313,11 @@ Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 
 不需要相信本文档的任何一句话，按下面命令复跑即可：
 
 ```bash
+export WHALEAUDIT_GATE_ENV=local-dev                         # 本地复核；CI 为 ci / Release 为 release，缺失即红
 mvn -B -ntp verify                                          # 全量测试 + 覆盖率棘轮
-wc-java-lint check                                          # 静态分析，预期 0 error
+wc-java-lint check                                          # 静态分析（xp-gate 工具链，需单独安装；预期 0 error）
 python -m pip install pytest                                 # 证据工具依赖（一次性，环境未必预装）
-pytest docs -q                                              # Phase B/C 汇总可复算，预期 13 例
+pytest docs -q                                              # 证据可复算，预期 57 例
 V=$(cut -d. -f1-3 VERSION)
 java -jar whaleaudit-demo/target/whaleaudit-demo-$V.jar     # 7 场景端到端，退出码即结论
 ```

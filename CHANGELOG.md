@@ -7,6 +7,24 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 发布后维护（`v0.8.9.0` 之后的 5 个提交）
+
+- `ci`：PG bytes job 显式安装 pytest（runner 镜像不再预装）。
+- `ci`：workflow 权限更新后重触发。
+- `security`：`.semgrepignore` 登记已复核的 defusedxml 发现。
+- `docs`：Hikari 适配器指南与公开 API 对齐。
+- `build(deps)`：assertj-core 3.25.3 → 3.27.7、postgresql 42.7.11 → 42.7.12（均为测试/开发依赖）。
+
+
+## [0.8.9.0] - 2026-12-17
+
+### 新增：HikariCP 显式 JDBC 适配器
+
+- 新增 `HikariAuditDataSource.wrap(DataSource, Properties)`，无需 HikariCP 生产编译依赖。
+- 覆盖标准 JDBC 的连接、Statement、PreparedStatement、CallableStatement、批处理、SQL 染色与方言探测入口。
+- 新增真实 Hikari + H2 集成测试、MySQL/PostgreSQL smoke e2e、demo、L0 制品隔离检查与使用文档。
+- Hikari 的 `Statement.addBatch(String)` 在 addBatch 时审计并阻断；这与 Druid 在 executeBatch 阻断的时机不同。
+
 ### 门禁：#75 PMD 噪声治理 + 违规棘轮（本仓库侧）
 
 xp-gate 的 legacy Java 臂跑 `pmd check -d .`，而 **PMD 7 用退出码 4 表示「发现违规」**，
@@ -767,16 +785,6 @@ Phase C 的并发结论是 `PARTIAL`，但原因不是数据不好——是**单
   与「CONTRIBUTING 必须写明前置检查」，防止有人把 release 调低后无人察觉。
 - **不引入 `maven-enforcer-plugin`**：本仓日常 `mvn -o` 离线构建，
   引入新插件会让所有离线构建在首次联网前失败——小摩擦换大摩擦。
-
-
-## [0.8.9.0] - 2026-12-17
-
-### 新增：HikariCP 显式 JDBC 适配器
-
-- 新增 `HikariAuditDataSource.wrap(DataSource, Properties)`，无需 HikariCP 生产编译依赖。
-- 覆盖标准 JDBC 的连接、Statement、PreparedStatement、CallableStatement、批处理、SQL 染色与方言探测入口。
-- 新增真实 Hikari + H2 集成测试、MySQL/PostgreSQL smoke e2e、demo、L0 制品隔离检查与使用文档。
-- Hikari 的 `Statement.addBatch(String)` 在 addBatch 时审计并阻断；这与 Druid 在 executeBatch 阻断的时机不同。
 
 ## [0.8.8.0] - 2026-12-03
 
