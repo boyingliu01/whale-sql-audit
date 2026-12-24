@@ -279,7 +279,7 @@ Phase B 在 0.8.2 的产品代码上测量、随 0.8.3.0 归档（两者主代�
 | 故障注入（fail-open） | 16/16 通过 | 配置缺失/非法/热加载损坏、EXPLAIN 队列满、方言不支持、数据库报错、生产强制影子、审计目标不可达……每一种都只让审计自己降级，业务 SQL 正常返回 |
 | JDBC 语义契约 | 16/16 一致 | 结果集内容与元数据、批处理、事务回滚、生成键、异常 `SQLState` 等 8 项 × 2 个库，与无 Filter 基线逐项一致 |
 | 资源生命周期 | 10 次 init/destroy + 30s 稳态观察 | 线程 / MBean 回到基线，`destroy()` 未观察到残留 |
-| 性能 | 2ms RTT 饱和吞吐 −0.66% / −0.71% | Filter 固定成本 19–31µs/句；5% 盈亏平衡 RTT 约 0.4–0.6ms |
+| 性能 | 2ms RTT 饱和吞吐 −0.66% / −0.71% | Filter 固定成本 19–31µs/句；**「≤5%」只对 RTT ≥0.5ms 成立**（盈亏平衡 RTT 约 0.4–0.6ms），同机 / 0-RTT 场景不承诺 |
 
 Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 `de2c736` 上以干净工作区重跑，**`PASS_WITH_DEFECT`**：
 32/32 断言通过，30 例 clean / 2 例 degraded）：
@@ -287,7 +287,7 @@ Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 
 | 验证 | 结果 | 说明 |
 |---|---|---|
 | 安全日志 | 字面量 / CRLF / JMX 全 0 命中 | 修复了「解析失败日志原样打印 SQL」与「指纹/归因可注入 CRLF」两个问题（D-06）；生产日志管道未测 |
-| 病态 SQL | 业务 8/8 正常返回，上界已量化 | 2026-11-03 跑的是修复前代码：269KB 的 `OR` 链让审计解析每次执行抛 `StackOverflowError`。现已加解析前规模预检（`maxSqlBytes`/`maxBooleanTerms`/`maxParenDepth`，超限 fail-open 放行 + `OversizeSkipCount`，issue #50），**但修复后尚未在 MySQL 8.4 + PG 16 复测**，故 D-07 保持开放、R14 不能关 |
+| 病态 SQL | 业务 8/8 正常返回，上界已量化 | 2026-11-03 跑的是修复前代码：269KB 的 `OR` 链让审计解析每次执行抛 `StackOverflowError`。现已加解析前规模预检（`maxSqlBytes`/`maxBooleanTerms`/`maxParenDepth`，超限 fail-open 放行 + `OversizeSkipCount`，issue #50），**两库复测（MySQL 8.4.13 / PG 16.15）已从 degraded 变 clean pass**，D-07 已关闭、R14 关闭（2026-12-12） |
 | 多数据源 | 8/8 通过 | 计数隔离、销毁隔离、`dsId` 冲突告警降级；多副本共享状态未测 |
 | EXPLAIN 池 | 旁路峰值 6.25% | 池容量 16、负载停止后连接归零、0 错误 |
 | 高基数缓存 | 20,000 模板 / 上限 1,000 | 淘汰 19,004 次，堆增量约 1.38MiB；长跑稳定性未测 |
@@ -297,7 +297,7 @@ Phase C 在同类真库上补齐了安全与容量边界（0.8.4.0 代码提交 
 
 - p99 有一项按预登记首轮判 FAIL（PostgreSQL 写路径 +22.4ms），复测不可复现、
   基线自身出现同量级尖峰，登记为 D-04 未关闭；
-- 同机部署（RTT≈0）两组因基线漂移判废，没有吞吐结论；
+- 同机部署（RTT≈0）两组因基线漂移判废，没有吞吐结论；**同机 / 0-RTT 场景明确不承诺「≤5%」**（D-03 / issue #52 已接受这一限定，不另测）；
 - 运行期测过 JDK 17（Phase B）与 JDK 21（Phase C），字节码目标仍是 Java 8；JDK 8 运行期未测；
 - Phase C 只完成了本地六项：**72 小时浸泡 / 并发扫描 / K8s/CFS / 止血演练 / 目标环境 p99 复测仍未执行**，
   生产灰度条件不变；
@@ -374,7 +374,7 @@ Druid filter 短名 `whaleAudit` 与全部 `whale.audit.*` 配置键保持不变
 ### 环境与模块
 - 模块：`whaleaudit-core`（Filter/SPI/规则/缓存/配置/指标，运行时依赖 Druid 1.2.28 + SLF4J，外加一个**有据偏离**的 commons-lang3——原因见下）、`whaleaudit-demo`（Spring Boot 2.7.18 + H2，7 场景可重放 harness，可本地一键重放）。
   - **Druid 版本要求：≥ 1.2.28**。1.2.25 的 `SQLDialect.of` 每次调用都重读方言与关键字资源（约 130µs/句），
-    L2 兜底场景的「性能损耗 ≤5%」不成立；1.2.28 改为静态缓存后约 2µs/句。版本低于下限时
+    L2 兜底场景的「性能损耗 ≤5%」（且仅 RTT ≥0.5ms 时成立）不成立；1.2.28 改为静态缓存后约 2µs/句。版本低于下限时
     `WhaleAuditFilter` 会在启动日志打印 WARN（不阻断连接池），见 `config.DruidVersionGuard`。
     升级 Druid 后请重跑 `PostgresParseMatrixTest`——1.2.28 把数组切片从盲区变为了可解析。
   - commons-lang3 说明：Druid 1.2.28 的 `SQLExprParser.parseSelectItemIdentifier` 仍在方法体内使用 `org.apache.commons.lang3.tuple.Pair`，但该依赖在其 pom 中被声明为 `optional`。特定 select-item 解析路径（含 Oracle ROWNUM 三层包裹——WH005 必须识别的形态）在无 commons-lang3 时会抛 `NoClassDefFoundError`，故 whaleaudit-core 显式声明。看到 core 的依赖树里多出 commons-lang3 属预期，请勿在依赖收敛时剔除。
