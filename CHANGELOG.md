@@ -7,6 +7,11 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 文档收口：open issues 清零（2026-12-24）
+
+- 新增 [人工验收清单-0.8.5.0.md](docs/人工验收清单-0.8.5.0.md)：例外/豁免机制的 5 项人工验收行为（issue #77）。
+- 文档同步：D-07 关闭（风险册 R14 / 缺陷台账 / 决策卡-签署清单）、#23 #54 证据入账、#19 指标保真度说明（手册 §8.5）。
+
 ### 发布后维护（`v0.8.9.0` 之后的 5 个提交）
 
 - `ci`：PG bytes job 显式安装 pytest（runner 镜像不再预装）。
