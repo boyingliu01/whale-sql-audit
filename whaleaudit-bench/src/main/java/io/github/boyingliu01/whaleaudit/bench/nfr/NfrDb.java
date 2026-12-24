@@ -98,6 +98,18 @@ final class NfrDb {
         if (options.has("explain-dialect")) {
             props.setProperty("whale.audit.explain.dialect", options.get("explain-dialect", ""));
         }
+        // issue #59：开启染色形态验证。默认关闭，只有显式 --marking=true 才打开。
+        if (Boolean.parseBoolean(options.get("marking", "false"))) {
+            props.setProperty("whale.audit.attribution.marking.enabled", "true");
+            if (options.has("marking-dialects")) {
+                props.setProperty("whale.audit.attribution.marking.dialects",
+                        options.get("marking-dialects", ""));
+            }
+            if (options.has("marking-anchor-dialects")) {
+                props.setProperty("whale.audit.attribution.marking.anchor-dialects",
+                        options.get("marking-anchor-dialects", ""));
+            }
+        }
         String configFile = options.get("config-file", "");
         if (!configFile.isEmpty()) {
             System.setProperty("whale.audit.config.path", configFile);

@@ -1,0 +1,7 @@
+16:25:11.586 WARN  i.g.b.w.metrics.AuditMetrics - whaleAudit metrics MBean 已注册（ObjectName 冲突），降级为仅周期日志: whale.audit:type=Metrics,ds="default"
+16:25:11.588 WARN  i.g.b.w.g.GovernanceController - whaleAudit 治理 JMX 注册冲突，本数据源将无法通过 JMX 做治理操作（切治理阶段/清基线等会失效），治理仍按内存态运行。原因：另一个数据源使用了相同的 dataSourceId。修复：为每个连接池配置不同的 whale.audit.dataSourceId。ObjectName=whale.audit:type=Governance,ds="default"
+16:25:11.589 WARN  i.g.b.w.metrics.AttributionMetrics - whaleAudit 归因指标 MBean 已注册（ObjectName 冲突），本次不再注册: whale.audit:type=Attribution,ds="default"
+mode=false n=1000 ok=1000 elapsedMs=1038
+mode=true n=1000 ok=1000 elapsedMs=678
+mode=false n=1000 ok=1000 elapsedMs=597
+mode=true n=1000 ok=1000 elapsedMs=542

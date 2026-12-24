@@ -7,6 +7,11 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 压测台架：`--marking` 选项（issue #59）
+
+- `whaleaudit-bench` 的 `NfrDb` 支持 `--marking=true`（及 `--marking-dialects` / `--marking-anchor-dialects`），用于染色开启形态验证。
+- 新增染色验证探针 `docs/nfr/data/dye-verification-2026-12-24/`（`MarkingProbe` / `MarkingWorkloadProbe`）。
+
 ### 文档收口：open issues 清零（2026-12-24）
 
 - 新增 [人工验收清单-0.8.5.0.md](docs/人工验收清单-0.8.5.0.md)：例外/豁免机制的 5 项人工验收行为（issue #77）。
