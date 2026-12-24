@@ -558,7 +558,7 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 |---|---|---|
 | **MySQL / MariaDB** | ✅ 完整支持 | 执行计划侧采集 `EXPLAIN` 的多列表格形状（`type`/`key`/`rows`） |
 | **PostgreSQL** | ✅ 支持（**0.7 M2 起**） | 采集 `EXPLAIN (FORMAT JSON)` 的节点树，解析后同样产出访问类型/索引证据。**实测记录见[验证清单-真实PG](验证清单-真实PG-2026-10-31.md)** |
-| Oracle / SQLServer | ❌ **不支持**（执行计划侧） | 配置了也不会采集，只计数 `UnsupportedDialect` |
+| Oracle / SQLServer | ❌ **不支持**（执行计划侧） | 配置了也不会采集，只计数 `UnsupportedDialect`。Oracle 的可行性评估结论为**暂不支持**（需 `PLAN_TABLE` 写入/`V$SQL_PLAN` 权限与 OPERATION/OPTIONS 映射，见 issue #82），静态规则（WH001–WH008）不受影响 |
 | `UPDATE` / `DELETE` 的计划 | ❌ 不采集 | 只对 `SELECT` 发起 `EXPLAIN`（见 §8.7 安全） |
 | H2 / 其他内存库 | ⚠️ 不适用 | H2 的 `EXPLAIN` 是无 `type`/`key` 列的文本树，结构上无法判定 |
 
@@ -1396,7 +1396,7 @@ WH001–WH008 在 PG 语法下按 PG 的语义判定，不是「按 MySQL 语法
 |---|---|---|
 | 表值函数 / `VALUES` 表源（`FROM generate_series(...)`） | ❌ 不下降 | 计入 `UnknownNodeCounts` |
 | `WITH x AS (DELETE ... RETURNING id) SELECT ...` | ❌ RETURNING 不参与判定 | Druid 1.2.28 仍只接受裸 `RETURNING *`，该形态走剥离恢复；观测信号是 `ParseRecoveredCount` +1（**不是** `ParseFailCount`） |
-| Oracle / SQLServer 的执行计划侧 | ❌ 不支持 | 计 `UnsupportedDialect`（能力边界，非配置错误；见 §8.5） |
+| Oracle / SQLServer 的执行计划侧 | ❌ 不支持 | 计 `UnsupportedDialect`（能力边界，非配置错误；见 §8.5）。Oracle 可行性评估见 issue #82：结论为暂不支持，静态规则 WH001–WH008 仍可用 |
 | PG 13 / 15 / 16 的真机验证 | ⚠️ 未执行 | 本轮实测仅覆盖 **PG 14.24**；README 声明支持 **PG 13–16**，跨版本差异未在验证清单中逐版执行 |
 
 > **「零告警」仍不等于「SQL 完全合规」**：上表 ❌ 项里的 SQL 没被检查过。
