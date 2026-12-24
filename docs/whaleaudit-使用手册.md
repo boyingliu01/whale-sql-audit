@@ -664,6 +664,14 @@ WH006 是**纯静态**规则：WHERE 条件里列被函数包裹（如 `WHERE DA
 | `QueryTimeoutInvalid` | `whale.audit.explain.query-timeout-seconds` 取值非法，已回落 0 | 改成 `0`（用驱动默认）或 1..86400 的整数（**每 Filter 实例一次**） |
 | `QueryTimeoutGuardrailDisabled` | **超时护栏装不上**：配置本身合法，但驱动拒绝 `setQueryTimeout`（不支持该方法的驱动） | 采集照样成功（不受影响），但 `EXPLAIN` 可能长时间跑、占住采样线程。换驱动/连接池，或把 `whale.audit.explain.query-timeout-seconds` 摘掉改用驱动默认；每次发生计一次（**累计频次**），日志只提示一次 |
 
+> **指标保真度说明（issue #19 L-01 / L-02，已登记的已知边界）**：
+> - `Succeeded` 表示「`EXPLAIN` 执行成功且拿到了计划文本」，**不保证计划可解析**。
+>   若计划 JSON 有行但解析不出节点，仍计入 `Succeeded`（此时访问类型落到 `UNKNOWN`，
+>   下游按「无证据」处理、不降级）。接入方看到 `Succeeded` 增长不代表 WH006 一定能佐证。
+> - PG 下纯索引计划的 `AccessType` 可能落到 `UNKNOWN`（PG 节点类型与 MySQL 的 `type` 列无
+>   一一对应）。**`AccessType` 只有 MySQL 口径有意义；PG 的降级判定以下游 `IndexUsage` 为准**，
+>   不要把 `AccessType` 当作跨方言的通用字段。
+
 周期汇总日志默认每 **5 分钟**输出一次（INFO 级），走 `PlanMetrics` 的类 logger
 （即 `io.github.boyingliu01.whaleaudit.explain.PlanMetrics`）。想单独调它的级别用：
 
