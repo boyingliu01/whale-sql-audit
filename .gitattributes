@@ -1,0 +1,4 @@
+# docs/nfr/data/** 是归档证据：按 SHA-256 被报告/Delphi 引用，analyze-*_test.py 逐字比对汇总。
+# 不得为“统一格式”补末尾换行或改行尾——那会改哈希、破坏可复算性（issue #61）。
+# -text：禁止 git 对归档数据做换行归一化。
+docs/nfr/data/** -text
