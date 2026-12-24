@@ -182,6 +182,34 @@ A:
 # ---------------------------------------------------------------------------
 # 浸泡（所有状态的资源稳定性）
 # ---------------------------------------------------------------------------
+# D-05（issue #53）：conclusion_levels.trial_ready 要求「24h 浸泡无泄漏」，此前 soak 只有
+# 72h 窗口、没有 24h 的独立指标 ID。trial_soak 即该 24h 窗口定义——复用 SOAK-* 指标口径。
+trial_soak:
+  duration_hours: 24
+  warmup_hours: 0
+  metrics:
+    - id: SOAK-HEAP
+      name: "Full GC 后堆增长"
+      budget: 0.05
+      unit: "ratio"
+      measure: "复用 soak.SOAK-HEAP：GC 日志逐次 Full GC 后 used heap，比较起点与 24h 结束时"
+    - id: SOAK-THREADS
+      name: "线程数变化"
+      budget_abs: 2
+      unit: "count"
+    - id: SOAK-FD
+      name: "文件描述符增长"
+      budget_abs: 0
+      unit: "count"
+    - id: SOAK-CONNECTIONS
+      name: "连接池泄漏"
+      budget_abs: 0
+      unit: "count"
+    - id: SOAK-ERRORS
+      name: "组件内部异常（非业务 SQL 异常）"
+      budget: 0
+      unit: "count"
+
 soak:
   duration_hours: 72
   warmup_hours: 4
@@ -398,3 +426,10 @@ changelog:
       (4) SEC-CRLF 覆盖范围扩到指纹/表名/归因与引号标识符；
       (5) SEC-CVE 明确只扫 runtime scope，PASS 不得用于关闭 R15。
       适用版本改为 0.8.3.x + Phase C 未发布修复（D-06/D-08）。
+
+  - version: "0.8"
+    date: "2026-12-24"
+    change: >-
+      D-05 收口（issue #53）：新增 trial_soak（24h 窗口、复用 SOAK-* 指标口径）与结论分级
+      conclusion_levels.trial_ready 的「24h 浸泡无泄漏」对应；阈值（SOAK-* 的 budget）未变。
+      浸泡本身仍未执行（已按 issue #63 的预研期收口标为已接受/延后），不得读作通过。
