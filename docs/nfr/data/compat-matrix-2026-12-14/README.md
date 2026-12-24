@@ -40,6 +40,11 @@ $ docker images | grep jdk → eclipse-temurin:17-jre
 且 issue 明确要求「至少覆盖 L2 饱和吞吐与固定开销量级」——那是一次完整的 bench 跑批，
 不是启动一下就行。**未完成，如实登记。**
 
+> **2026-12-24 补充（issue #56 收口）**：找到 JDK 8（`~/.local/opt/jdk8`，Corretto 1.8.0_514）。
+> **功能冒烟通过**：`~/.local/opt/jdk8/bin/java -jar whaleaudit-demo/target/whaleaudit-demo-0.8.9.jar`
+> → 7 个场景全部断言通过、退出码 0。**性能冒烟仍未做**（需完整 bench 跑批 + 低负载机器），
+> 如实保留为未完成项；JDK 8 运行期可用的**功能**证据已补上。
+
 判据 1（K8s/CFS）、判据 4（Druid 低版本量化，另见 `../druid-version-2026-12-14/`）、
 判据 5（SBOM/Trivy，部分完成见 `../deps-scan-2026-12-14/`）同理。
 

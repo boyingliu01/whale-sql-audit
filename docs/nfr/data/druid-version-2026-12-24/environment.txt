@@ -1,0 +1,12 @@
+--- druid ABBA compare 2026-12-24T07:52:10Z ---
+bench_jar_sha256=5c380fdaccfb3b90ae8f3fa4a9e2e31f610fdfa8ff45504bda6f113f43fd8669
+java=openjdk version "21.0.13.1" 2026-11-17 LTS
+load_before=0.87 1.95 2.56 1/641 1829403
+order=1.2.25 1.2.28 1.2.28 1.2.25, rounds=5, threads=8, duration=20, warmup=5, seed=20261224
+db=mysql 8.4.13 port=13306, cpu pinning taskset 0-3
+[15:53:48] round 1 done load=5.33 3.22 2.95 1/644 1835205
+[15:55:28] round 2 done load=7.02 4.37 3.40 2/656 1847574
+[15:57:08] round 3 done load=7.63 5.43 3.89 2/657 1854795
+[15:58:48] round 4 done load=10.85 6.74 4.50 13/794 1878292
+[16:00:32] round 5 done load=18.05 10.68 6.19 5/835 1899466
+[2026-12-24T08:00:32Z] ALL DONE load=18.05 10.68 6.19 11/839 1899472
