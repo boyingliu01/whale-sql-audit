@@ -1419,6 +1419,12 @@
       "from": "pool",
       "to": "pool",
       "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/pool/HikariAuditDataSource.java"
+    },
+    {
+      "file": "whaleaudit-core/src/test/java/io/github/boyingliu01/whaleaudit/filter/DeploymentLifecycleTest.java",
+      "from": "",
+      "to": "config",
+      "imports": "whaleaudit-core/src/main/java/io/github/boyingliu01/whaleaudit/config/RuleConfigLoader.java"
     }
   ]
 }

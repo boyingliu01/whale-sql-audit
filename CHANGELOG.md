@@ -7,6 +7,12 @@ All notable changes to whaleAudit will be documented in this file.
 
 ## [Unreleased]
 
+### 部署形态测试（issue #58 / R13·R01·R05）
+
+- 新增 `DeploymentLifecycleTest`（核心模块接触点测试：只读根 FS 降级、共享状态文件互覆、dsId 冲突业务可用、重复 init/destroy 无残值、N 数据源结构线性）。
+- 新增 `SpringContextDestroyOrderTest`（demo 模块：Spring 上下文关闭后 0 线程 / 0 MBean / 0 连接）。
+- 证据与限制说明：`docs/nfr/data/deployment-2026-12-24/README.md`。
+
 ### 压测台架：`--marking` 选项（issue #59）
 
 - `whaleaudit-bench` 的 `NfrDb` 支持 `--marking=true`（及 `--marking-dialects` / `--marking-anchor-dialects`），用于染色开启形态验证。
